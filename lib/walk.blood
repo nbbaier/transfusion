@@ -1,0 +1,183 @@
+namespace transfusion
+
+/// Visit metadata then body headings in pre-order. Only the level is mutable.
+pub fn walk_headings(mut doc: Document, visit: (mut i64, Attr, Inlines) -> ()) {
+    let values = doc.meta.values_view_mut()
+    for value in mut values { walk_meta(mut value, visit) }
+    walk_blocks(mut doc.blocks, visit)
+}
+
+// Match owned nodes so each callback edits the original payload without
+// copying entire subtrees. The placeholder is replaced before moving on.
+priv fn walk_blocks(mut nodes: Vec<Block>, visit: (mut i64, Attr, Inlines) -> ()) {
+    for node in mut nodes {
+        let old = std.mem.replace(mut node, .HorizontalRule)
+        node = match move old {
+            .Header { heading } => {
+                visit(mut heading.first, heading.second, heading.third)
+                walk_inlines(mut heading.third, visit)
+                .Header { heading: move heading }
+            }
+            .Para { inlines } => {
+                walk_inlines(mut inlines, visit)
+                .Para { inlines: move inlines }
+            }
+            .Plain { inlines } => {
+                walk_inlines(mut inlines, visit)
+                .Plain { inlines: move inlines }
+            }
+            .LineBlock { lines } => {
+                for line in mut lines { walk_inlines(mut line, visit) }
+                .LineBlock { lines: move lines }
+            }
+            .BlockQuote { blocks } => {
+                walk_blocks(mut blocks.items, visit)
+                .BlockQuote { blocks: move blocks }
+            }
+            .Div { division } => {
+                walk_blocks(mut division.second.items, visit)
+                .Div { division: move division }
+            }
+            .BulletList { items } => {
+                walk_items(mut items, visit)
+                .BulletList { items: move items }
+            }
+            .OrderedList { list } => {
+                walk_items(mut list.second, visit)
+                .OrderedList { list: move list }
+            }
+            .DefinitionList { entries } => {
+                for entry in mut entries {
+                    walk_inlines(mut entry.first, visit)
+                    walk_items(mut entry.second, visit)
+                }
+                .DefinitionList { entries: move entries }
+            }
+            .Figure { figure } => {
+                walk_caption(mut figure.second, visit)
+                walk_blocks(mut figure.third.items, visit)
+                .Figure { figure: move figure }
+            }
+            .Table { table } => {
+                walk_caption(mut table.values.second, visit)
+                walk_rows(mut table.values.fourth.values.second, visit)
+                for body in mut table.values.fifth {
+                    walk_rows(mut body.values.third, visit)
+                    walk_rows(mut body.values.fourth, visit)
+                }
+                walk_rows(mut table.values.sixth.values.second, visit)
+                .Table { table: move table }
+            }
+            other => move other
+        }
+    }
+}
+
+priv fn walk_inlines(mut xs: Inlines, visit: (mut i64, Attr, Inlines) -> ()) {
+    for node in mut xs.items {
+        let old = std.mem.replace(mut node, .Space)
+        node = match move old {
+            .Emph { inlines } => {
+                walk_inlines(mut inlines, visit)
+                .Emph { inlines: move inlines }
+            }
+            .Strong { inlines } => {
+                walk_inlines(mut inlines, visit)
+                .Strong { inlines: move inlines }
+            }
+            .Note { blocks } => {
+                walk_blocks(mut blocks, visit)
+                .Note { blocks: move blocks }
+            }
+            .Underline { inlines } => {
+                walk_inlines(mut inlines, visit)
+                .Underline { inlines: move inlines }
+            }
+            .Strikeout { inlines } => {
+                walk_inlines(mut inlines, visit)
+                .Strikeout { inlines: move inlines }
+            }
+            .Superscript { inlines } => {
+                walk_inlines(mut inlines, visit)
+                .Superscript { inlines: move inlines }
+            }
+            .Subscript { inlines } => {
+                walk_inlines(mut inlines, visit)
+                .Subscript { inlines: move inlines }
+            }
+            .SmallCaps { inlines } => {
+                walk_inlines(mut inlines, visit)
+                .SmallCaps { inlines: move inlines }
+            }
+            .Link { content } => {
+                walk_inlines(mut content.second, visit)
+                .Link { content: move content }
+            }
+            .Image { content } => {
+                walk_inlines(mut content.second, visit)
+                .Image { content: move content }
+            }
+            .Span { content } => {
+                walk_inlines(mut content.second, visit)
+                .Span { content: move content }
+            }
+            .Quoted { content } => {
+                walk_inlines(mut content.second, visit)
+                .Quoted { content: move content }
+            }
+            .Cite { content } => {
+                for citation in mut content.first {
+                    walk_inlines(mut citation.prefix, visit)
+                    walk_inlines(mut citation.suffix, visit)
+                }
+                walk_inlines(mut content.second, visit)
+                .Cite { content: move content }
+            }
+            other => move other
+        }
+    }
+}
+priv fn walk_items(mut items: Vec<Blocks>, visit: (mut i64, Attr, Inlines) -> ()) {
+    for item in mut items { walk_blocks(mut item.items, visit) }
+}
+
+priv fn walk_rows(mut rows: Vec<Row>, visit: (mut i64, Attr, Inlines) -> ()) {
+    for row in mut rows {
+        for cell in mut row.values.second {
+            walk_blocks(mut cell.values.fifth.items, visit)
+        }
+    }
+}
+
+priv fn walk_caption(mut caption: Caption, visit: (mut i64, Attr, Inlines) -> ()) {
+    let short = std.mem.replace(mut caption.values.first, .None)
+    if move short is .Some(words) {
+        walk_inlines(mut words, visit)
+        caption.values.first = .Some(move words)
+    }
+    walk_blocks(mut caption.values.second.items, visit)
+}
+
+priv fn walk_meta(mut value: MetaValue, visit: (mut i64, Attr, Inlines) -> ()) {
+    let old = std.mem.replace(mut value, .MetaBool { value: false })
+    value = match move old {
+        .MetaMap { fields } => {
+            let values = fields.values_view_mut()
+            for child in mut values { walk_meta(mut child, visit) }
+            .MetaMap { fields: move fields }
+        }
+        .MetaList { list } => {
+            for child in mut list.items { walk_meta(mut child, visit) }
+            .MetaList { list: move list }
+        }
+        .MetaInlines { inlines } => {
+            walk_inlines(mut inlines, visit)
+            .MetaInlines { inlines: move inlines }
+        }
+        .MetaBlocks { blocks } => {
+            walk_blocks(mut blocks, visit)
+            .MetaBlocks { blocks: move blocks }
+        }
+        other => move other
+    }
+}

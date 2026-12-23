@@ -1,0 +1,94 @@
+namespace transfusion
+
+test "decode and encode inline formatting and breaks" {
+    let doc = decode("""
+        {"pandoc-api-version":[1,24],"meta":{},"blocks":[{"t":"Para","c":[{"t":"Underline","c":[{"t":"Emph","c":[{"t":"Str","c":"café"}]}]},{"t":"Space"},{"t":"Strikeout","c":[{"t":"Str","c":"deleted"}]},{"t":"SoftBreak"},{"t":"Superscript","c":[{"t":"Str","c":"1"}]},{"t":"LineBreak"},{"t":"Subscript","c":[{"t":"Str","c":"2"}]},{"t":"SmallCaps","c":[{"t":"Str","c":"Caps"}]}]}]}
+        """)?
+    let expected: Vec<Block> = [
+        .Para { inlines: Inlines { items: [
+            .Underline { inlines: Inlines { items: [
+                .Emph { inlines: Inlines { items: [.Str { text: "café" }] } },
+            ] } },
+            .Space,
+            .Strikeout { inlines: Inlines { items: [.Str { text: "deleted" }] } },
+            .SoftBreak,
+            .Superscript { inlines: Inlines { items: [.Str { text: "1" }] } },
+            .LineBreak,
+            .Subscript { inlines: Inlines { items: [.Str { text: "2" }] } },
+            .SmallCaps { inlines: Inlines { items: [.Str { text: "Caps" }] } },
+        ] } },
+    ]
+    assert doc.blocks == expected
+    assert decode(encode(doc))?.blocks == expected
+}
+
+test "decode attributed spans and both quote types" {
+    let doc = decode("""
+        {"pandoc-api-version":[1,24],"meta":{},"blocks":[{"t":"Para","c":[{"t":"Quoted","c":[{"t":"SingleQuote"},[{"t":"Str","c":"single"}]]},{"t":"Quoted","c":[{"t":"DoubleQuote"},[{"t":"Strong","c":[{"t":"Str","c":"double"}]}]]},{"t":"Span","c":[["section",["custom","other"],[["key","café"]]],[{"t":"Strong","c":[{"t":"Str","c":"span"}]}]]}]}]}
+        """)?
+    let attr = Attr {
+        identifier: "section",
+        classes: ["custom", "other"],
+        attributes: [Pair { first: "key", second: "café" }],
+    }
+    let expected: Vec<Block> = [
+        .Para { inlines: Inlines { items: [
+            .Quoted { content: Pair {
+                first: .SingleQuote,
+                second: Inlines { items: [.Str { text: "single" }] },
+            } },
+            .Quoted { content: Pair {
+                first: .DoubleQuote,
+                second: Inlines { items: [
+                    .Strong { inlines: Inlines { items: [.Str { text: "double" }] } },
+                ] },
+            } },
+            .Span { content: Pair {
+                first: move attr,
+                second: Inlines { items: [
+                    .Strong { inlines: Inlines { items: [.Str { text: "span" }] } },
+                ] },
+            } },
+        ] } },
+    ]
+    assert doc.blocks == expected
+    assert decode(encode(doc))?.blocks == expected
+}
+
+test "decode formatted links and image descriptions with Unicode targets and titles" {
+    let doc = decode("""
+        {"pandoc-api-version":[1,24],"meta":{},"blocks":[{"t":"Para","c":[{"t":"Link","c":[["link",["styled"],[["lang","fr"]]],[{"t":"Emph","c":[{"t":"Str","c":"café"}]}],["https://example.com/é","Thé"]]},{"t":"Image","c":[["image",["framed"],[["width","50%"]]],[{"t":"Strong","c":[{"t":"Str","c":"鸟"}]},{"t":"Space"},{"t":"Emph","c":[{"t":"Str","c":"label"}]}],["鸟.png","鳥の画像"]]}]}]}
+        """)?
+    let link_attr = Attr {
+        identifier: "link",
+        classes: ["styled"],
+        attributes: [Pair { first: "lang", second: "fr" }],
+    }
+    let image_attr = Attr {
+        identifier: "image",
+        classes: ["framed"],
+        attributes: [Pair { first: "width", second: "50%" }],
+    }
+    let expected: Vec<Block> = [
+        .Para { inlines: Inlines { items: [
+            .Link { content: Triple {
+                first: move link_attr,
+                second: Inlines { items: [
+                    .Emph { inlines: Inlines { items: [.Str { text: "café" }] } },
+                ] },
+                third: Pair { first: "https://example.com/é", second: "Thé" },
+            } },
+            .Image { content: Triple {
+                first: move image_attr,
+                second: Inlines { items: [
+                    .Strong { inlines: Inlines { items: [.Str { text: "鸟" }] } },
+                    .Space,
+                    .Emph { inlines: Inlines { items: [.Str { text: "label" }] } },
+                ] },
+                third: Pair { first: "鸟.png", second: "鳥の画像" },
+            } },
+        ] } },
+    ]
+    assert doc.blocks == expected
+    assert decode(encode(doc))?.blocks == expected
+}

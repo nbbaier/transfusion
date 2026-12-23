@@ -1,0 +1,43 @@
+namespace transfusion
+
+test "decode inline and block code preserving attributes and literal text" {
+    let doc = decode("""
+        {"pandoc-api-version":[1,24],"meta":{},"blocks":[{"t":"Para","c":[{"t":"Code","c":[["snippet",["lang"],[["key","值"]]],"café  = \\\\path"]}]},{"t":"CodeBlock","c":[["sample",["text","custom"],[["key","café"]]],"  α\\\\beta  \\\\ \\n    bird = \\"鳥\\""]}]}
+        """)?
+    let inline_attr = Attr {
+        identifier: "snippet",
+        classes: ["lang"],
+        attributes: [Pair { first: "key", second: "值" }],
+    }
+    let block_attr = Attr {
+        identifier: "sample",
+        classes: ["text", "custom"],
+        attributes: [Pair { first: "key", second: "café" }],
+    }
+    let expected: Vec<Block> = [
+        .Para { inlines: Inlines { items: [
+            .Code { content: Pair { first: move inline_attr, second: r"café  = \path" } },
+        ] } },
+        .CodeBlock { content: Pair { first: move block_attr, second: "  α\\beta  \\ \n    bird = \"鳥\"" } },
+    ]
+    assert doc.blocks == expected
+    assert decode(encode(doc))?.blocks == expected
+}
+
+test "decode both math modes and raw format tags without interpreting content" {
+    let doc = decode("""
+        {"pandoc-api-version":[1,24],"meta":{},"blocks":[{"t":"Para","c":[{"t":"Math","c":[{"t":"InlineMath"},"\\\\alpha  + β"]},{"t":"Math","c":[{"t":"DisplayMath"},"\\\\frac{1}{2}"]},{"t":"RawInline","c":["html","<i>é</i>"]},{"t":"RawInline","c":["latex","\\\\textit{鳥}"]}]},{"t":"RawBlock","c":["html","<div>café\\\\</div>"]},{"t":"RawBlock","c":["latex","  \\\\begin{quote}\\n    漢字\\n  \\\\end{quote}"]}]}
+        """)?
+    let expected: Vec<Block> = [
+        .Para { inlines: Inlines { items: [
+            .Math { content: Pair { first: .InlineMath, second: r"\alpha  + β" } },
+            .Math { content: Pair { first: .DisplayMath, second: r"\frac{1}{2}" } },
+            .RawInline { content: Pair { first: "html", second: "<i>é</i>" } },
+            .RawInline { content: Pair { first: "latex", second: r"\textit{鳥}" } },
+        ] } },
+        .RawBlock { content: Pair { first: "html", second: r"<div>café\</div>" } },
+        .RawBlock { content: Pair { first: "latex", second: "  \\begin{quote}\n    漢字\n  \\end{quote}" } },
+    ]
+    assert doc.blocks == expected
+    assert decode(encode(doc))?.blocks == expected
+}

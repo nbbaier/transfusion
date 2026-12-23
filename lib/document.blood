@@ -4,21 +4,47 @@ namespace transfusion
 pub struct Document {
     @std.Json(rename: "pandoc-api-version")
     pub version: Vec<u64>,
-    // Preserve metadata as a JSON value until its typed model is available.
-    @std.Json(raw)
-    pub meta: str,
+    pub meta: Map<str, MetaValue>,
     pub blocks: Vec<Block>,
 }
 
 @derive(Eq, std.Json)
-@std.Json(tag: "t")
+@std.Json(tag: "t", deny_unknown_fields: true)
 pub enum Block {
+    CodeBlock { @std.Json(rename: "c") content: Pair<Attr, str> },
+    RawBlock { @std.Json(rename: "c") content: Pair<str, str> },
+    Table { @std.Json(rename: "c") table: Table },
+    Figure { @std.Json(rename: "c") figure: Triple<Attr, Caption, Blocks> },
+    LineBlock { @std.Json(rename: "c") lines: Vec<Inlines> },
+    Div { @std.Json(rename: "c") division: Pair<Attr, Blocks> },
+    HorizontalRule,
+    OrderedList { @std.Json(rename: "c") list: Pair<ListAttributes, Vec<Blocks>> },
+    BulletList { @std.Json(rename: "c") items: Vec<Blocks> },
+    DefinitionList { @std.Json(rename: "c") entries: Vec<Pair<Inlines, Vec<Blocks>>> },
+    Plain { @std.Json(rename: "c") inlines: Inlines },
+    BlockQuote { @std.Json(rename: "c") blocks: Blocks },
+    Header { @std.Json(rename: "c") heading: Triple<i64, Attr, Inlines> },
     Para { @std.Json(rename: "c") inlines: Inlines },
 }
 
 @derive(Eq, std.Json)
-@std.Json(tag: "t")
+@std.Json(tag: "t", deny_unknown_fields: true)
 pub enum Inline {
+    Underline { @std.Json(rename: "c") inlines: Inlines },
+    Strikeout { @std.Json(rename: "c") inlines: Inlines },
+    Superscript { @std.Json(rename: "c") inlines: Inlines },
+    Subscript { @std.Json(rename: "c") inlines: Inlines },
+    SmallCaps { @std.Json(rename: "c") inlines: Inlines },
+    SoftBreak,
+    LineBreak,
+    Quoted { @std.Json(rename: "c") content: Pair<QuoteType, Inlines> },
+    Span { @std.Json(rename: "c") content: Pair<Attr, Inlines> },
+    Link { @std.Json(rename: "c") content: Triple<Attr, Inlines, Pair<str, str>> },
+    Image { @std.Json(rename: "c") content: Triple<Attr, Inlines, Pair<str, str>> },
+    Code { @std.Json(rename: "c") content: Pair<Attr, str> },
+    Math { @std.Json(rename: "c") content: Pair<MathType, str> },
+    RawInline { @std.Json(rename: "c") content: Pair<str, str> },
+    Cite { @std.Json(rename: "c") content: Pair<Vec<Citation>, Inlines> },
     Str { @std.Json(rename: "c") text: str },
     Space,
     Emph { @std.Json(rename: "c") inlines: Inlines },

@@ -39,3 +39,21 @@ where only the selected heading levels change.
 For malformed input, unknown tags, and unsupported API versions, test for
 a nonzero exit, a useful diagnostic on stderr, and no partial document on
 stdout. Decide which additional API versions to support before accepting them.
+
+## Test HTML fragments
+
+Pipe Pandoc JSON into Transfusion with the explicit `--html` flag.
+
+```sh
+printf 'A *café* and **tea**.\n' | pandoc -f markdown -t json | ./transfusion --html
+```
+
+Compare to Pandoc 3.15 with `-f json -t html5 --wrap=none`.
+Transfusion writes one paragraph per line without a surrounding document
+shell, and does not wrap long lines. An empty document produces no bytes,
+and an explicitly empty paragraph produces `<p></p>`, whereas Pandoc omits
+empty paragraphs and ends its empty fragment with a newline.
+
+The initial renderer supports paragraphs containing text, spaces, emphasis,
+and strong text. Unsupported blocks and inlines, including notes, cause
+the entire conversion to fail without writing partial HTML.

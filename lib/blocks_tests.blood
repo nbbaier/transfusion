@@ -1,0 +1,31 @@
+namespace transfusion
+
+test "quotation retains its nested plain blocks and paragraph order" {
+    let doc = decode("""
+        {"pandoc-api-version":[1,24],"meta":{},"blocks":[{"t":"BlockQuote","c":[{"t":"Plain","c":[]},{"t":"Para","c":[{"t":"Str","c":"second"}]}]}]}
+        """)?
+    let .BlockQuote(nested) = doc.blocks[0] else { assert false; return }
+    assert nested.items.len() == 2
+    assert nested.items[0] is .Plain(_)
+    assert nested.items[1] is .Para(_)
+    assert decode(encode(doc))?.blocks == doc.blocks
+}
+
+test "figure captions distinguish absent, empty and populated short captions" {
+    let doc = decode("""
+        {"pandoc-api-version":[1,24],"meta":{},"blocks":[
+          {"t":"Figure","c":[["",[],[]],[null,[]],[]]},
+          {"t":"Figure","c":[["",[],[]],[[],[]],[]]},
+          {"t":"Figure","c":[["",[],[]],[[{"t":"Str","c":"key"}],[]],[]]}
+        ]}
+        """)?
+    let .Figure(without) = doc.blocks[0] else { assert false; return }
+    let .Figure(empty) = doc.blocks[1] else { assert false; return }
+    let .Figure(with_text) = doc.blocks[2] else { assert false; return }
+    assert without.second.values.first is .None
+    let .Some(empty_words) = empty.second.values.first else { assert false; return }
+    assert empty_words.items.is_empty()
+    let .Some(words) = with_text.second.values.first else { assert false; return }
+    assert words.items[0] == Inline.Str { text: "key" }
+    assert decode(encode(doc))?.blocks == doc.blocks
+}

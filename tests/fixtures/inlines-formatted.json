@@ -1,0 +1,257 @@
+{
+    "pandoc-api-version": [
+        1,
+        24
+    ],
+    "meta": {},
+    "blocks": [
+        {
+            "t": "Para",
+            "c": [
+                {
+                    "t": "Emph",
+                    "c": [
+                        {
+                            "t": "Underline",
+                            "c": [
+                                {
+                                    "t": "Str",
+                                    "c": "underlined"
+                                }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "t": "Space"
+                },
+                {
+                    "t": "Strikeout",
+                    "c": [
+                        {
+                            "t": "Str",
+                            "c": "strike"
+                        }
+                    ]
+                },
+                {
+                    "t": "Space"
+                },
+                {
+                    "t": "Str",
+                    "c": "2"
+                },
+                {
+                    "t": "Superscript",
+                    "c": [
+                        {
+                            "t": "Str",
+                            "c": "nd"
+                        }
+                    ]
+                },
+                {
+                    "t": "Space"
+                },
+                {
+                    "t": "Str",
+                    "c": "H"
+                },
+                {
+                    "t": "Subscript",
+                    "c": [
+                        {
+                            "t": "Str",
+                            "c": "2"
+                        }
+                    ]
+                },
+                {
+                    "t": "Space"
+                },
+                {
+                    "t": "SmallCaps",
+                    "c": [
+                        {
+                            "t": "Str",
+                            "c": "Caps"
+                        }
+                    ]
+                },
+                {
+                    "t": "Space"
+                },
+                {
+                    "t": "Quoted",
+                    "c": [
+                        {
+                            "t": "SingleQuote"
+                        },
+                        [
+                            {
+                                "t": "Str",
+                                "c": "single"
+                            }
+                        ]
+                    ]
+                },
+                {
+                    "t": "Space"
+                },
+                {
+                    "t": "Quoted",
+                    "c": [
+                        {
+                            "t": "DoubleQuote"
+                        },
+                        [
+                            {
+                                "t": "Str",
+                                "c": "double"
+                            }
+                        ]
+                    ]
+                }
+            ]
+        },
+        {
+            "t": "Para",
+            "c": [
+                {
+                    "t": "Str",
+                    "c": "First"
+                },
+                {
+                    "t": "SoftBreak"
+                },
+                {
+                    "t": "Str",
+                    "c": "second"
+                },
+                {
+                    "t": "LineBreak"
+                },
+                {
+                    "t": "Str",
+                    "c": "third"
+                },
+                {
+                    "t": "Space"
+                },
+                {
+                    "t": "Span",
+                    "c": [
+                        [
+                            "section",
+                            [
+                                "custom",
+                                "other"
+                            ],
+                            [
+                                [
+                                    "key",
+                                    "café"
+                                ]
+                            ]
+                        ],
+                        [
+                            {
+                                "t": "Strong",
+                                "c": [
+                                    {
+                                        "t": "Str",
+                                        "c": "span"
+                                    }
+                                ]
+                            }
+                        ]
+                    ]
+                }
+            ]
+        },
+        {
+            "t": "Para",
+            "c": [
+                {
+                    "t": "Link",
+                    "c": [
+                        [
+                            "link",
+                            [
+                                "styled"
+                            ],
+                            [
+                                [
+                                    "lang",
+                                    "fr"
+                                ]
+                            ]
+                        ],
+                        [
+                            {
+                                "t": "Emph",
+                                "c": [
+                                    {
+                                        "t": "Str",
+                                        "c": "café"
+                                    }
+                                ]
+                            }
+                        ],
+                        [
+                            "https://example.com/é",
+                            "Thé"
+                        ]
+                    ]
+                },
+                {
+                    "t": "Space"
+                },
+                {
+                    "t": "Image",
+                    "c": [
+                        [
+                            "image",
+                            [
+                                "framed"
+                            ],
+                            [
+                                [
+                                    "width",
+                                    "50%"
+                                ]
+                            ]
+                        ],
+                        [
+                            {
+                                "t": "Strong",
+                                "c": [
+                                    {
+                                        "t": "Str",
+                                        "c": "鸟"
+                                    }
+                                ]
+                            },
+                            {
+                                "t": "Space"
+                            },
+                            {
+                                "t": "Emph",
+                                "c": [
+                                    {
+                                        "t": "Str",
+                                        "c": "label"
+                                    }
+                                ]
+                            }
+                        ],
+                        [
+                            "鸟.png",
+                            "鳥の画像"
+                        ]
+                    ]
+                }
+            ]
+        }
+    ]
+}

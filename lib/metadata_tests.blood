@@ -1,0 +1,9 @@
+namespace transfusion
+
+test "metadata maps retain typed fields" {
+    let doc = decode("""
+        {"pandoc-api-version":[1,24],"meta":{"π":{"t":"MetaString","c":"yes"}},"blocks":[]}
+        """)?
+    let title = doc.meta.get("π")?
+    assert title == MetaValue.MetaString { text: "yes" }
+}

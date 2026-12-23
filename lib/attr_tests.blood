@@ -1,0 +1,10 @@
+namespace transfusion
+
+test "attribute wire shape" {
+    let json = """
+        ["x",["class"],[["a","b"]]]
+        """
+    let attr = std.json.decode<Attr>(json)?
+    assert attr.attributes[0].second == "b"
+    assert std.json.encode(attr) == json.trim()
+}

@@ -1,0 +1,18 @@
+namespace transfusion
+
+@derive(Eq, std.Json)
+@std.Json(tag: "t", deny_unknown_fields: true)
+pub enum MetaValue {
+    MetaBool { @std.Json(rename: "c") value: bool },
+    MetaString { @std.Json(rename: "c") text: str },
+    MetaMap { @std.Json(rename: "c") fields: Map<str, MetaValue> },
+    MetaList { @std.Json(rename: "c") list: MetaListItems },
+    MetaInlines { @std.Json(rename: "c") inlines: Inlines },
+    MetaBlocks { @std.Json(rename: "c") blocks: Vec<Block> },
+}
+
+@derive(Eq, std.Json)
+@std.Json(transparent)
+pub struct MetaListItems {
+    pub items: Vec<MetaValue>,
+}

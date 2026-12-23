@@ -1,0 +1,17 @@
+{
+  "pandoc-api-version": [1,24],
+  "meta": {
+    "π": {"t":"MetaMap","c":{
+      "empty": {"t":"MetaString","c":""},
+      "nested":{"t":"MetaList","c":[
+        {"t":"MetaBool","c":false},
+        {"t":"MetaString","c":"café"},
+        {"t":"MetaMap","c":{}},
+        {"t":"MetaList","c":[]}
+      ]}
+    }},
+    "title":{"t":"MetaInlines","c":[{"t":"Emph","c":[{"t":"Str","c":"Title"}]}]},
+    "abstract":{"t":"MetaBlocks","c":[{"t":"Para","c":[{"t":"Strong","c":[{"t":"Str","c":"Abstract"}]}]}]}
+  },
+  "blocks":[{"t":"Para","c":[{"t":"Str","c":"Body"}]}]
+}

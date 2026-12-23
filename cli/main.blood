@@ -1,9 +1,25 @@
 namespace filter
 
 // Identity is independent of the target format Pandoc passes as an argument.
-pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError, std.Malformed, std.json.Bad, transfusion.HtmlError } {
     let input = std.bytes.Bytes.new()
     while std.sys.Stdio.read_in(mut input)? > 0 {}
     let doc = transfusion.decode(input.to_str()?)?
-    std.sys.Stdio.write_out(transfusion.encode(doc))?
+    if doc.version != [1, 24] {
+        std.sys.Stdio.eprintln("Unsupported pandoc-api-version: ${std.json.encode(doc.version)}. Expected [1,24].")
+        return 1
+    }
+    let args = std.os.args()
+    if args.len() == 1 && args[0] == "--html" {
+        let html = transfusion.render_html(doc)?
+        std.sys.Stdio.write_out(html)?
+    } else {
+        if args.len() > 0 && args[0] == "--promote-headings" {
+            transfusion.walk_headings(mut doc) { mut level, _attr, _inlines =>
+                if level > 1 { level -= 1 }
+            }
+        }
+        std.sys.Stdio.write_out(transfusion.encode(doc))?
+    }
+    0
 }

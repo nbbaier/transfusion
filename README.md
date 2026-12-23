@@ -6,14 +6,10 @@ JSON filter that can transform a document between any reader and writer
 provided by Pandoc.
 
 <!-- Supported document variants and public functions in lib/document.blood -->
-The first working filter reads Pandoc JSON and writes the same document
-back. It supports paragraphs, text, spaces, emphasis, strong text and nested
-notes. Metadata passes through as raw JSON. Other block and inline types
-are unsupported.
-
-The Blood library exposes `transfusion.decode` and `transfusion.encode`.
-Between calls you can inspect or edit the typed blocks and inlines in a
-`Document`.
+By default the filter reads a Pandoc JSON document (API 1.24) and writes
+it back unchanged. The Blood library exposes `transfusion.decode` and
+`transfusion.encode` for working with typed metadata, blocks and inlines,
+including lists, tables, figures, notes, citations and literal content.
 
 ## Build and run
 
@@ -26,17 +22,45 @@ blood build filter.main -o ./transfusion
 printf 'A *word*.^[A **note**.]\n' | pandoc -f markdown --filter ./transfusion -t html
 ```
 
+## Promote headings
+
+<!-- Heading visitor in lib/walk.blood and examples/promote -->
+The example filter moves each heading up one level, leaving level one
+unchanged. Pandoc handles Markdown input and HTML output.
+
+```sh
+printf '# Title\n\n### Section\n' | pandoc -f markdown --filter ./examples/promote -t html
+```
+
+In Blood, `transfusion.walk_headings` visits metadata first, then body blocks,
+including nested notes. The callback receives a mutable level and read-only
+attributes and inlines. It can collect information or edit levels in place.
+
+## Render a paragraph
+
+<!-- HTML mode in cli/main.blood and supported nodes in lib/html.blood -->
+Use `--html` to render a fragment directly. This first writer handles only
+paragraphs containing text, spaces, emphasis and strong text. Unsupported
+nodes fail the conversion without writing a partial fragment. A bare
+`html` argument from Pandoc still selects the JSON identity filter.
+
+```sh
+printf 'A *café* and **tea**.\n' | pandoc -f markdown -t json | ./transfusion --html
+```
+
 ## Verify
 
-After building, run the Blood checks and the Python integration test.
-The latter compares parsed JSON directly, after Pandoc rereads the output,
+<!-- Integration suite in tests/test_*.py -->
+
+After building, run the Blood checks and the Python integration suite.
+The suite compares parsed JSON directly, after Pandoc rereads the output,
 and with Pandoc invoking the filter itself.
 
 ```sh
 blood check
 blood lint
 blood test
-python3 tests/test_filter.py
+python3 -B -m unittest discover -s tests
 ```
 
 ## Project plans

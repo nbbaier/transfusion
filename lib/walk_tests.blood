@@ -1,0 +1,30 @@
+namespace transfusion
+
+test "visit headings in order and change selected levels" {
+    let doc = decode("""
+        {"pandoc-api-version":[1,24],"meta":{},"blocks":[
+          {"t":"Header","c":[1,["first",[],[]],[]]},
+          {"t":"Para","c":[{"t":"Note","c":[{"t":"Header","c":[2,["nested",[],[]],[]]}]}]}
+        ]}
+        """)?
+    let ids: Vec<str> = []
+    walk_headings(mut doc) { mut level, attr, _inlines =>
+        ids.push(attr.identifier.clone())
+        if level == 2 { level = 1 }
+    }
+    assert ids == ["first", "nested"]
+    let levels: Vec<i64> = []
+    walk_headings(mut doc) { mut level, _attr, _inlines => levels.push(level) }
+    assert levels == [1, 1]
+}
+
+test "headings in metadata and list items are reachable" {
+    let doc = decode("""
+        {"pandoc-api-version":[1,24],
+         "meta":{"intro":{"t":"MetaBlocks","c":[{"t":"Header","c":[2,["intro",[],[]],[]]}]}},
+         "blocks":[{"t":"BulletList","c":[[{"t":"Header","c":[3,["item",[],[]],[]]}]]}]}
+        """)?
+    let ids: Vec<str> = []
+    walk_headings(mut doc) { mut _level, attr, _inlines => ids.push(attr.identifier.clone()) }
+    assert ids == ["intro", "item"]
+}

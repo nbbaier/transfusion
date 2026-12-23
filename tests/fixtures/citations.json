@@ -1,0 +1,174 @@
+{
+  "pandoc-api-version": [
+    1,
+    24
+  ],
+  "meta": {},
+  "blocks": [
+    {
+      "t": "Para",
+      "c": [
+        {
+          "t": "Cite",
+          "c": [
+            [
+              {
+                "citationId": "doe",
+                "citationPrefix": [],
+                "citationSuffix": [
+                  {
+                    "t": "Emph",
+                    "c": [
+                      {
+                        "t": "Str",
+                        "c": "p."
+                      }
+                    ]
+                  },
+                  {
+                    "t": "Space"
+                  },
+                  {
+                    "t": "Str",
+                    "c": "12"
+                  }
+                ],
+                "citationMode": {
+                  "t": "AuthorInText"
+                },
+                "citationNoteNum": 1,
+                "citationHash": -200
+              }
+            ],
+            [
+              {
+                "t": "Str",
+                "c": "@doe"
+              },
+              {
+                "t": "Space"
+              },
+              {
+                "t": "Str",
+                "c": "[*p.*"
+              },
+              {
+                "t": "Space"
+              },
+              {
+                "t": "Str",
+                "c": "12]"
+              }
+            ]
+          ]
+        },
+        {
+          "t": "Str",
+          "c": ";"
+        },
+        {
+          "t": "Space"
+        },
+        {
+          "t": "Cite",
+          "c": [
+            [
+              {
+                "citationId": "smith",
+                "citationPrefix": [
+                  {
+                    "t": "Strong",
+                    "c": [
+                      {
+                        "t": "Str",
+                        "c": "see"
+                      }
+                    ]
+                  }
+                ],
+                "citationSuffix": [
+                  {
+                    "t": "Space"
+                  },
+                  {
+                    "t": "Emph",
+                    "c": [
+                      {
+                        "t": "Str",
+                        "c": "chap"
+                      }
+                    ]
+                  },
+                  {
+                    "t": "Str",
+                    "c": "."
+                  },
+                  {
+                    "t": "Space"
+                  },
+                  {
+                    "t": "Str",
+                    "c": "4"
+                  }
+                ],
+                "citationMode": {
+                  "t": "NormalCitation"
+                },
+                "citationNoteNum": 2,
+                "citationHash": 305
+              },
+              {
+                "citationId": "jones",
+                "citationPrefix": [],
+                "citationSuffix": [
+                  {
+                    "t": "Space"
+                  },
+                  {
+                    "t": "Emph",
+                    "c": [
+                      {
+                        "t": "Str",
+                        "c": "appendix"
+                      }
+                    ]
+                  }
+                ],
+                "citationMode": {
+                  "t": "SuppressAuthor"
+                },
+                "citationNoteNum": 2,
+                "citationHash": 123
+              }
+            ],
+            [
+              {
+                "t": "Emph",
+                "c": [
+                  {
+                    "t": "Str",
+                    "c": "Smith"
+                  }
+                ]
+              },
+              {
+                "t": "Space"
+              },
+              {
+                "t": "Str",
+                "c": "(2021);"
+              },
+              {
+                "t": "Space"
+              },
+              {
+                "t": "Str",
+                "c": "2022"
+              }
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

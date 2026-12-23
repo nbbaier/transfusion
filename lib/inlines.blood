@@ -1,0 +1,39 @@
+namespace transfusion
+
+@derive(Copy, Eq, std.Json)
+@std.Json(tag: "t", deny_unknown_fields: true)
+pub enum QuoteType {
+    SingleQuote,
+    DoubleQuote,
+}
+
+@derive(Copy, Eq, std.Json)
+@std.Json(tag: "t", deny_unknown_fields: true)
+pub enum MathType {
+    InlineMath,
+    DisplayMath,
+}
+
+@derive(Copy, Eq, std.Json)
+@std.Json(tag: "t", deny_unknown_fields: true)
+pub enum CitationMode {
+    AuthorInText,
+    NormalCitation,
+    SuppressAuthor,
+}
+
+@derive(Eq, std.Json)
+pub struct Citation {
+    @std.Json(rename: "citationId")
+    pub id: str,
+    @std.Json(rename: "citationPrefix")
+    pub prefix: Inlines,
+    @std.Json(rename: "citationSuffix")
+    pub suffix: Inlines,
+    @std.Json(rename: "citationMode")
+    pub mode: CitationMode,
+    @std.Json(rename: "citationNoteNum")
+    pub note_num: i64,
+    @std.Json(rename: "citationHash")
+    pub hash: i64,
+}

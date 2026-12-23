@@ -1,0 +1,42 @@
+namespace transfusion
+
+@derive(Eq, std.Json)
+@std.Json(transparent)
+pub struct Blocks {
+    pub items: Vec<Block>,
+}
+
+@derive(Eq, std.Json)
+@std.Json(transparent)
+pub struct ListAttributes {
+    // Starting number, numbering style, delimiter.
+    pub values: Triple<i64, ListNumberStyle, ListNumberDelim>,
+}
+
+@derive(Copy, Eq, std.Json)
+@std.Json(tag: "t", deny_unknown_fields: true)
+pub enum ListNumberStyle {
+    DefaultStyle,
+    Example,
+    Decimal,
+    LowerRoman,
+    UpperRoman,
+    LowerAlpha,
+    UpperAlpha,
+}
+
+@derive(Copy, Eq, std.Json)
+@std.Json(tag: "t", deny_unknown_fields: true)
+pub enum ListNumberDelim {
+    DefaultDelim,
+    Period,
+    OneParen,
+    TwoParens,
+}
+
+@derive(Eq, std.Json)
+@std.Json(transparent)
+pub struct Caption {
+    // Optional short caption followed by the long caption's blocks.
+    pub values: Pair<Option<Inlines>, Blocks>,
+}

@@ -1,0 +1,156 @@
+{
+    "pandoc-api-version": [
+        1,
+        24
+    ],
+    "meta": {},
+    "blocks": [
+        {
+            "t": "Para",
+            "c": [
+                {
+                    "t": "Str",
+                    "c": "Code:"
+                },
+                {
+                    "t": "Space"
+                },
+                {
+                    "t": "Code",
+                    "c": [
+                        [
+                            "snippet",
+                            [
+                                "lang"
+                            ],
+                            [
+                                [
+                                    "key",
+                                    "值"
+                                ]
+                            ]
+                        ],
+                        "café  = \\path"
+                    ]
+                },
+                {
+                    "t": "Str",
+                    "c": "."
+                },
+                {
+                    "t": "Space"
+                },
+                {
+                    "t": "Str",
+                    "c": "Math:"
+                },
+                {
+                    "t": "Space"
+                },
+                {
+                    "t": "Math",
+                    "c": [
+                        {
+                            "t": "InlineMath"
+                        },
+                        "\\alpha  + β"
+                    ]
+                },
+                {
+                    "t": "Space"
+                },
+                {
+                    "t": "Str",
+                    "c": "and"
+                },
+                {
+                    "t": "Space"
+                },
+                {
+                    "t": "Math",
+                    "c": [
+                        {
+                            "t": "DisplayMath"
+                        },
+                        "\\frac{1}{2}"
+                    ]
+                },
+                {
+                    "t": "Str",
+                    "c": "."
+                },
+                {
+                    "t": "Space"
+                },
+                {
+                    "t": "Str",
+                    "c": "Raw:"
+                },
+                {
+                    "t": "Space"
+                },
+                {
+                    "t": "RawInline",
+                    "c": [
+                        "html",
+                        "<i>é</i>"
+                    ]
+                },
+                {
+                    "t": "Space"
+                },
+                {
+                    "t": "Str",
+                    "c": "and"
+                },
+                {
+                    "t": "Space"
+                },
+                {
+                    "t": "RawInline",
+                    "c": [
+                        "latex",
+                        "\\textit{鳥}"
+                    ]
+                },
+                {
+                    "t": "Str",
+                    "c": "."
+                }
+            ]
+        },
+        {
+            "t": "CodeBlock",
+            "c": [
+                [
+                    "sample",
+                    [
+                        "text",
+                        "custom"
+                    ],
+                    [
+                        [
+                            "key",
+                            "café"
+                        ]
+                    ]
+                ],
+                "  α\\beta  \\ \n    bird = \"鳥\""
+            ]
+        },
+        {
+            "t": "RawBlock",
+            "c": [
+                "html",
+                "<div>café\\</div>"
+            ]
+        },
+        {
+            "t": "RawBlock",
+            "c": [
+                "latex",
+                "  \\begin{quote}\n    漢字\n  \\end{quote}"
+            ]
+        }
+    ]
+}

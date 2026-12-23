@@ -1,0 +1,10 @@
+{
+  "pandoc-api-version": [1,24],
+  "meta": {},
+  "blocks": [
+    {"t":"Header","c":[1,["title",["main"],[["lang","fr"]]],[{"t":"Emph","c":[{"t":"Str","c":"Titre"}]}]]},
+    {"t":"Para","c":[{"t":"Note","c":[
+      {"t":"Header","c":[2,["note",[],[]],[{"t":"Strong","c":[{"t":"Str","c":"Heading"}]}]]}
+    ]}]}
+  ]
+}

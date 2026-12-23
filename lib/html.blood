@@ -1,0 +1,42 @@
+namespace transfusion
+
+@derive(Copy)
+pub enum HtmlError {
+    UnsupportedInline,
+    UnsupportedBlock,
+}
+
+pub fn render_html(doc: Document) -> str fails { HtmlError } {
+    let html = ""
+    for block in doc.blocks {
+        match block {
+            .Para { inlines } => {
+                html.push("<p>")
+                render_inlines(inlines, mut html)?
+                html.push("</p>\n")
+            }
+            _ => fail .UnsupportedBlock,
+        }
+    }
+    html
+}
+
+priv fn render_inlines(content: Inlines, mut html: str) fails { HtmlError } {
+    for inline in content.items {
+        match inline {
+            .Str { text } => html.push(text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")),
+            .Space => html.push(" "),
+            .Emph { inlines } => {
+                html.push("<em>")
+                render_inlines(inlines, mut html)?
+                html.push("</em>")
+            }
+            .Strong { inlines } => {
+                html.push("<strong>")
+                render_inlines(inlines, mut html)?
+                html.push("</strong>")
+            }
+            _ => fail .UnsupportedInline,
+        }
+    }
+}

@@ -1,0 +1,51 @@
+namespace transfusion
+
+@derive(Copy, Eq, std.Json)
+@std.Json(tag: "t", deny_unknown_fields: true)
+pub enum Alignment {
+    AlignLeft,
+    AlignRight,
+    AlignCenter,
+    AlignDefault,
+}
+
+@derive(Copy, Eq, std.Json)
+@std.Json(tag: "t", deny_unknown_fields: true)
+pub enum ColWidth {
+    ColWidthDefault,
+    ColWidth { @std.Json(rename: "c") width: f64 },
+}
+
+@derive(Eq, std.Json)
+@std.Json(transparent)
+pub struct Cell {
+    // Attributes, alignment, row span, column span, blocks.
+    pub values: Quint<Attr, Alignment, i64, i64, Blocks>,
+}
+
+@derive(Eq, std.Json)
+@std.Json(transparent)
+pub struct Row {
+    pub values: Pair<Attr, Vec<Cell>>,
+}
+
+@derive(Eq, std.Json)
+@std.Json(transparent)
+pub struct TableSection {
+    // Table head and foot both consist of attributes and rows.
+    pub values: Pair<Attr, Vec<Row>>,
+}
+
+@derive(Eq, std.Json)
+@std.Json(transparent)
+pub struct TableBody {
+    // Attributes, row header column count, intermediate head, body rows.
+    pub values: Quad<Attr, i64, Vec<Row>, Vec<Row>>,
+}
+
+@derive(Eq, std.Json)
+@std.Json(transparent)
+pub struct Table {
+    // Attributes, caption, column specifications, head, bodies, foot.
+    pub values: Sext<Attr, Caption, Vec<Pair<Alignment, ColWidth>>, TableSection, Vec<TableBody>, TableSection>,
+}
