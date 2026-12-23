@@ -6,7 +6,7 @@ pub struct Blocks {
     pub items: Vec<Block>,
 }
 
-@derive(Eq, std.Json)
+@derive(Copy, Eq, std.Json)
 @std.Json(transparent)
 pub struct ListAttributes {
     // Starting number, numbering style, delimiter.

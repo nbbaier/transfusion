@@ -23,6 +23,7 @@ pub enum CitationMode {
 }
 
 @derive(Eq, std.Json)
+@std.Json(deny_unknown_fields)
 pub struct Citation {
     @std.Json(rename: "citationId")
     pub id: str,

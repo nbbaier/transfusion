@@ -59,13 +59,13 @@ priv fn walk_blocks(mut nodes: Vec<Block>, visit: (mut i64, Attr, Inlines) -> ()
                 .Figure { figure: move figure }
             }
             .Table { table } => {
-                walk_caption(mut table.values.second, visit)
-                walk_rows(mut table.values.fourth.values.second, visit)
-                for body in mut table.values.fifth {
-                    walk_rows(mut body.values.third, visit)
-                    walk_rows(mut body.values.fourth, visit)
+                walk_caption(mut table.caption, visit)
+                walk_rows(mut table.head.values.second, visit)
+                for body in mut table.bodies {
+                    walk_rows(mut body.head, visit)
+                    walk_rows(mut body.rows, visit)
                 }
-                walk_rows(mut table.values.sixth.values.second, visit)
+                walk_rows(mut table.foot.values.second, visit)
                 .Table { table: move table }
             }
             other => move other
@@ -73,8 +73,8 @@ priv fn walk_blocks(mut nodes: Vec<Block>, visit: (mut i64, Attr, Inlines) -> ()
     }
 }
 
-priv fn walk_inlines(mut xs: Inlines, visit: (mut i64, Attr, Inlines) -> ()) {
-    for node in mut xs.items {
+priv fn walk_inlines(mut sequence: Inlines, visit: (mut i64, Attr, Inlines) -> ()) {
+    for node in mut sequence.items {
         let old = std.mem.replace(mut node, .Space)
         node = match move old {
             .Emph { inlines } => {
@@ -144,7 +144,7 @@ priv fn walk_items(mut items: Vec<Blocks>, visit: (mut i64, Attr, Inlines) -> ()
 priv fn walk_rows(mut rows: Vec<Row>, visit: (mut i64, Attr, Inlines) -> ()) {
     for row in mut rows {
         for cell in mut row.values.second {
-            walk_blocks(mut cell.values.fifth.items, visit)
+            walk_blocks(mut cell.blocks.items, visit)
         }
     }
 }

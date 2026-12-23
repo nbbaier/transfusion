@@ -1,6 +1,7 @@
 namespace transfusion
 
 @derive(std.Json)
+@std.Json(deny_unknown_fields)
 pub struct Document {
     @std.Json(rename: "pandoc-api-version")
     pub version: Vec<u64>,
@@ -61,6 +62,12 @@ pub struct Inlines {
 }
 
 pub fn decode(json: str) -> Document fails { std.json.Bad } {
+    // The derived decoder replaces lone surrogates. Reject them before
+    // decoding so an identity filter cannot silently change text.
+    if json.contains(r"\u") {
+        let parser = std.json.Pull.with_surrogates(json, .Reject)
+        parser.skip_value()?
+    }
     std.json.decode<Document>(json)?
 }
 

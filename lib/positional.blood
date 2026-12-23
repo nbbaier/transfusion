@@ -10,7 +10,27 @@ priv fn expect(bytes: [u8], mut at: u64, token: std.json.Token, name: str) fails
     }
 }
 
-@derive(Eq)
+priv fn read_array<T: std.Json>(bytes: [u8], mut at: u64) -> T fails { std.json.Bad } {
+    std.json.check_depth_at(bytes, at, 0)?
+    std.Json.from_json_at(bytes, mut at, 0)?
+}
+
+priv fn first_item<T: std.Json>(bytes: [u8], mut at: u64, depth: u64) -> T fails { std.json.Bad } {
+    expect(bytes, mut at, .OpenList, "[")?
+    std.Json.from_json_at(bytes, mut at, depth + 1)?
+}
+
+priv fn next_item<T: std.Json>(bytes: [u8], mut at: u64, depth: u64) -> T fails { std.json.Bad } {
+    expect(bytes, mut at, .Comma, ",")?
+    std.Json.from_json_at(bytes, mut at, depth + 1)?
+}
+
+priv fn write_item<T: std.Json>(mut out: [u8], mut at: u64, separator: str, item: T) {
+    std.json.put(mut out, mut at, separator)
+    std.Json.to_json(item, mut out, mut at)
+}
+
+@derive(Copy, Eq)
 pub struct Pair<A, B> {
     pub first: A,
     pub second: B,
@@ -18,25 +38,23 @@ pub struct Pair<A, B> {
 
 impl<A: std.Json, B: std.Json> std.Json for Pair<A, B> {
     fn to_json(x: Self, mut out: [u8], mut at: u64) {
-        std.json.put(mut out, mut at, "[")
-        std.Json.to_json(x.first, mut out, mut at)
-        std.json.put(mut out, mut at, ",")
-        std.Json.to_json(x.second, mut out, mut at)
+        write_item(mut out, mut at, "[", x.first)
+        write_item(mut out, mut at, ",", x.second)
         std.json.put(mut out, mut at, "]")
     }
 
     fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
-        std.json.check_depth_at(bytes, at, 0)?
-        std.Json.from_json_at(bytes, mut at, 0)?
+        read_array<Self>(bytes, mut at)?
     }
 
     fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
-        expect(bytes, mut at, .OpenList, "[")?
-        let first: A = std.Json.from_json_at(bytes, mut at, depth + 1)?
-        expect(bytes, mut at, .Comma, ",")?
-        let second: B = std.Json.from_json_at(bytes, mut at, depth + 1)?
+        let first = first_item<A>(bytes, mut at, depth)?
+        let second = next_item<B>(bytes, mut at, depth)?
         expect(bytes, mut at, .CloseList, "]")?
-        Pair { first: move first, second: move second }
+        Pair {
+            first: move first,
+            second: move second,
+        }
     }
 
     fn absent() -> Self fails { std.json.Bad } {
@@ -44,7 +62,7 @@ impl<A: std.Json, B: std.Json> std.Json for Pair<A, B> {
     }
 }
 
-@derive(Eq)
+@derive(Copy, Eq)
 pub struct Triple<A, B, C> {
     pub first: A,
     pub second: B,
@@ -53,176 +71,26 @@ pub struct Triple<A, B, C> {
 
 impl<A: std.Json, B: std.Json, C: std.Json> std.Json for Triple<A, B, C> {
     fn to_json(x: Self, mut out: [u8], mut at: u64) {
-        std.json.put(mut out, mut at, "[")
-        std.Json.to_json(x.first, mut out, mut at)
-        std.json.put(mut out, mut at, ",")
-        std.Json.to_json(x.second, mut out, mut at)
-        std.json.put(mut out, mut at, ",")
-        std.Json.to_json(x.third, mut out, mut at)
+        write_item(mut out, mut at, "[", x.first)
+        write_item(mut out, mut at, ",", x.second)
+        write_item(mut out, mut at, ",", x.third)
         std.json.put(mut out, mut at, "]")
     }
 
     fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
-        std.json.check_depth_at(bytes, at, 0)?
-        std.Json.from_json_at(bytes, mut at, 0)?
+        read_array<Self>(bytes, mut at)?
     }
 
     fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
-        expect(bytes, mut at, .OpenList, "[")?
-        let first: A = std.Json.from_json_at(bytes, mut at, depth + 1)?
-        expect(bytes, mut at, .Comma, ",")?
-        let second: B = std.Json.from_json_at(bytes, mut at, depth + 1)?
-        expect(bytes, mut at, .Comma, ",")?
-        let third: C = std.Json.from_json_at(bytes, mut at, depth + 1)?
+        let first = first_item<A>(bytes, mut at, depth)?
+        let second = next_item<B>(bytes, mut at, depth)?
+        let third = next_item<C>(bytes, mut at, depth)?
         expect(bytes, mut at, .CloseList, "]")?
-        Triple { first: move first, second: move second, third: move third }
-    }
-
-    fn absent() -> Self fails { std.json.Bad } {
-        fail std.json.Bad { at: 0, expected: "array", found: .Missing }
-    }
-}
-
-@derive(Eq)
-pub struct Quad<A, B, C, D> {
-    pub first: A,
-    pub second: B,
-    pub third: C,
-    pub fourth: D,
-}
-
-impl<A: std.Json, B: std.Json, C: std.Json, D: std.Json> std.Json for Quad<A, B, C, D> {
-    fn to_json(x: Self, mut out: [u8], mut at: u64) {
-        std.json.put(mut out, mut at, "[")
-        std.Json.to_json(x.first, mut out, mut at)
-        std.json.put(mut out, mut at, ",")
-        std.Json.to_json(x.second, mut out, mut at)
-        std.json.put(mut out, mut at, ",")
-        std.Json.to_json(x.third, mut out, mut at)
-        std.json.put(mut out, mut at, ",")
-        std.Json.to_json(x.fourth, mut out, mut at)
-        std.json.put(mut out, mut at, "]")
-    }
-
-    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
-        std.json.check_depth_at(bytes, at, 0)?
-        std.Json.from_json_at(bytes, mut at, 0)?
-    }
-
-    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
-        expect(bytes, mut at, .OpenList, "[")?
-        let first: A = std.Json.from_json_at(bytes, mut at, depth + 1)?
-        expect(bytes, mut at, .Comma, ",")?
-        let second: B = std.Json.from_json_at(bytes, mut at, depth + 1)?
-        expect(bytes, mut at, .Comma, ",")?
-        let third: C = std.Json.from_json_at(bytes, mut at, depth + 1)?
-        expect(bytes, mut at, .Comma, ",")?
-        let fourth: D = std.Json.from_json_at(bytes, mut at, depth + 1)?
-        expect(bytes, mut at, .CloseList, "]")?
-        Quad { first: move first, second: move second, third: move third, fourth: move fourth }
-    }
-
-    fn absent() -> Self fails { std.json.Bad } {
-        fail std.json.Bad { at: 0, expected: "array", found: .Missing }
-    }
-}
-
-@derive(Eq)
-pub struct Quint<A, B, C, D, E> {
-    pub first: A,
-    pub second: B,
-    pub third: C,
-    pub fourth: D,
-    pub fifth: E,
-}
-
-impl<A: std.Json, B: std.Json, C: std.Json, D: std.Json, E: std.Json> std.Json for Quint<A, B, C, D, E> {
-    fn to_json(x: Self, mut out: [u8], mut at: u64) {
-        std.json.put(mut out, mut at, "[")
-        std.Json.to_json(x.first, mut out, mut at)
-        std.json.put(mut out, mut at, ",")
-        std.Json.to_json(x.second, mut out, mut at)
-        std.json.put(mut out, mut at, ",")
-        std.Json.to_json(x.third, mut out, mut at)
-        std.json.put(mut out, mut at, ",")
-        std.Json.to_json(x.fourth, mut out, mut at)
-        std.json.put(mut out, mut at, ",")
-        std.Json.to_json(x.fifth, mut out, mut at)
-        std.json.put(mut out, mut at, "]")
-    }
-
-    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
-        std.json.check_depth_at(bytes, at, 0)?
-        std.Json.from_json_at(bytes, mut at, 0)?
-    }
-
-    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
-        expect(bytes, mut at, .OpenList, "[")?
-        let first: A = std.Json.from_json_at(bytes, mut at, depth + 1)?
-        expect(bytes, mut at, .Comma, ",")?
-        let second: B = std.Json.from_json_at(bytes, mut at, depth + 1)?
-        expect(bytes, mut at, .Comma, ",")?
-        let third: C = std.Json.from_json_at(bytes, mut at, depth + 1)?
-        expect(bytes, mut at, .Comma, ",")?
-        let fourth: D = std.Json.from_json_at(bytes, mut at, depth + 1)?
-        expect(bytes, mut at, .Comma, ",")?
-        let fifth: E = std.Json.from_json_at(bytes, mut at, depth + 1)?
-        expect(bytes, mut at, .CloseList, "]")?
-        Quint { first: move first, second: move second, third: move third, fourth: move fourth, fifth: move fifth }
-    }
-
-    fn absent() -> Self fails { std.json.Bad } {
-        fail std.json.Bad { at: 0, expected: "array", found: .Missing }
-    }
-}
-
-@derive(Eq)
-pub struct Sext<A, B, C, D, E, F> {
-    pub first: A,
-    pub second: B,
-    pub third: C,
-    pub fourth: D,
-    pub fifth: E,
-    pub sixth: F,
-}
-
-impl<A: std.Json, B: std.Json, C: std.Json, D: std.Json, E: std.Json, F: std.Json> std.Json for Sext<A, B, C, D, E, F> {
-    fn to_json(x: Self, mut out: [u8], mut at: u64) {
-        std.json.put(mut out, mut at, "[")
-        std.Json.to_json(x.first, mut out, mut at)
-        std.json.put(mut out, mut at, ",")
-        std.Json.to_json(x.second, mut out, mut at)
-        std.json.put(mut out, mut at, ",")
-        std.Json.to_json(x.third, mut out, mut at)
-        std.json.put(mut out, mut at, ",")
-        std.Json.to_json(x.fourth, mut out, mut at)
-        std.json.put(mut out, mut at, ",")
-        std.Json.to_json(x.fifth, mut out, mut at)
-        std.json.put(mut out, mut at, ",")
-        std.Json.to_json(x.sixth, mut out, mut at)
-        std.json.put(mut out, mut at, "]")
-    }
-
-    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
-        std.json.check_depth_at(bytes, at, 0)?
-        std.Json.from_json_at(bytes, mut at, 0)?
-    }
-
-    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
-        expect(bytes, mut at, .OpenList, "[")?
-        let first: A = std.Json.from_json_at(bytes, mut at, depth + 1)?
-        expect(bytes, mut at, .Comma, ",")?
-        let second: B = std.Json.from_json_at(bytes, mut at, depth + 1)?
-        expect(bytes, mut at, .Comma, ",")?
-        let third: C = std.Json.from_json_at(bytes, mut at, depth + 1)?
-        expect(bytes, mut at, .Comma, ",")?
-        let fourth: D = std.Json.from_json_at(bytes, mut at, depth + 1)?
-        expect(bytes, mut at, .Comma, ",")?
-        let fifth: E = std.Json.from_json_at(bytes, mut at, depth + 1)?
-        expect(bytes, mut at, .Comma, ",")?
-        let sixth: F = std.Json.from_json_at(bytes, mut at, depth + 1)?
-        expect(bytes, mut at, .CloseList, "]")?
-        Sext { first: move first, second: move second, third: move third, fourth: move fourth, fifth: move fifth, sixth: move sixth }
+        Triple {
+            first: move first,
+            second: move second,
+            third: move third,
+        }
     }
 
     fn absent() -> Self fails { std.json.Bad } {
@@ -239,29 +107,158 @@ pub struct Attr {
 
 impl std.Json for Attr {
     fn to_json(x: Self, mut out: [u8], mut at: u64) {
-        std.json.put(mut out, mut at, "[")
-        std.Json.to_json(x.identifier, mut out, mut at)
-        std.json.put(mut out, mut at, ",")
-        std.Json.to_json(x.classes, mut out, mut at)
-        std.json.put(mut out, mut at, ",")
-        std.Json.to_json(x.attributes, mut out, mut at)
+        write_item(mut out, mut at, "[", x.identifier)
+        write_item(mut out, mut at, ",", x.classes)
+        write_item(mut out, mut at, ",", x.attributes)
         std.json.put(mut out, mut at, "]")
     }
 
     fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
-        std.json.check_depth_at(bytes, at, 0)?
-        std.Json.from_json_at(bytes, mut at, 0)?
+        read_array<Self>(bytes, mut at)?
     }
 
     fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
-        expect(bytes, mut at, .OpenList, "[")?
-        let identifier: str = std.Json.from_json_at(bytes, mut at, depth + 1)?
-        expect(bytes, mut at, .Comma, ",")?
-        let classes: Vec<str> = std.Json.from_json_at(bytes, mut at, depth + 1)?
-        expect(bytes, mut at, .Comma, ",")?
-        let attributes: Vec<Pair<str, str>> = std.Json.from_json_at(bytes, mut at, depth + 1)?
+        let identifier = first_item<str>(bytes, mut at, depth)?
+        let classes = next_item<Vec<str>>(bytes, mut at, depth)?
+        let attributes = next_item<Vec<Pair<str, str>>>(bytes, mut at, depth)?
         expect(bytes, mut at, .CloseList, "]")?
-        Attr { identifier: move identifier, classes: move classes, attributes: move attributes }
+        Attr {
+            identifier: move identifier,
+            classes: move classes,
+            attributes: move attributes,
+        }
+    }
+
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "array", found: .Missing }
+    }
+}
+
+@derive(Eq)
+pub struct Cell {
+    pub attr: Attr,
+    pub alignment: Alignment,
+    pub row_span: i64,
+    pub col_span: i64,
+    pub blocks: Blocks,
+}
+
+impl std.Json for Cell {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        write_item(mut out, mut at, "[", x.attr)
+        write_item(mut out, mut at, ",", x.alignment)
+        write_item(mut out, mut at, ",", x.row_span)
+        write_item(mut out, mut at, ",", x.col_span)
+        write_item(mut out, mut at, ",", x.blocks)
+        std.json.put(mut out, mut at, "]")
+    }
+
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        read_array<Self>(bytes, mut at)?
+    }
+
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let attr = first_item<Attr>(bytes, mut at, depth)?
+        let alignment = next_item<Alignment>(bytes, mut at, depth)?
+        let row_span = next_item<i64>(bytes, mut at, depth)?
+        let col_span = next_item<i64>(bytes, mut at, depth)?
+        let blocks = next_item<Blocks>(bytes, mut at, depth)?
+        expect(bytes, mut at, .CloseList, "]")?
+        Cell {
+            attr: move attr,
+            alignment: move alignment,
+            row_span: move row_span,
+            col_span: move col_span,
+            blocks: move blocks,
+        }
+    }
+
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "array", found: .Missing }
+    }
+}
+
+@derive(Eq)
+pub struct TableBody {
+    pub attr: Attr,
+    pub row_header_columns: i64,
+    pub head: Vec<Row>,
+    pub rows: Vec<Row>,
+}
+
+impl std.Json for TableBody {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        write_item(mut out, mut at, "[", x.attr)
+        write_item(mut out, mut at, ",", x.row_header_columns)
+        write_item(mut out, mut at, ",", x.head)
+        write_item(mut out, mut at, ",", x.rows)
+        std.json.put(mut out, mut at, "]")
+    }
+
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        read_array<Self>(bytes, mut at)?
+    }
+
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let attr = first_item<Attr>(bytes, mut at, depth)?
+        let row_header_columns = next_item<i64>(bytes, mut at, depth)?
+        let head = next_item<Vec<Row>>(bytes, mut at, depth)?
+        let rows = next_item<Vec<Row>>(bytes, mut at, depth)?
+        expect(bytes, mut at, .CloseList, "]")?
+        TableBody {
+            attr: move attr,
+            row_header_columns: move row_header_columns,
+            head: move head,
+            rows: move rows,
+        }
+    }
+
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "array", found: .Missing }
+    }
+}
+
+@derive(Eq)
+pub struct Table {
+    pub attr: Attr,
+    pub caption: Caption,
+    pub columns: Vec<Pair<Alignment, ColWidth>>,
+    pub head: TableSection,
+    pub bodies: Vec<TableBody>,
+    pub foot: TableSection,
+}
+
+impl std.Json for Table {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        write_item(mut out, mut at, "[", x.attr)
+        write_item(mut out, mut at, ",", x.caption)
+        write_item(mut out, mut at, ",", x.columns)
+        write_item(mut out, mut at, ",", x.head)
+        write_item(mut out, mut at, ",", x.bodies)
+        write_item(mut out, mut at, ",", x.foot)
+        std.json.put(mut out, mut at, "]")
+    }
+
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        read_array<Self>(bytes, mut at)?
+    }
+
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let attr = first_item<Attr>(bytes, mut at, depth)?
+        let caption = next_item<Caption>(bytes, mut at, depth)?
+        let columns = next_item<Vec<Pair<Alignment, ColWidth>>>(bytes, mut at, depth)?
+        let head = next_item<TableSection>(bytes, mut at, depth)?
+        let bodies = next_item<Vec<TableBody>>(bytes, mut at, depth)?
+        let foot = next_item<TableSection>(bytes, mut at, depth)?
+        expect(bytes, mut at, .CloseList, "]")?
+        Table {
+            attr: move attr,
+            caption: move caption,
+            columns: move columns,
+            head: move head,
+            bodies: move bodies,
+            foot: move foot,
+        }
     }
 
     fn absent() -> Self fails { std.json.Bad } {
