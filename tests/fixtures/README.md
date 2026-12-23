@@ -10,3 +10,29 @@ The [identity test](../test_filter.py) runs every JSON file through the
 compiled filter, rereads the result with Pandoc and runs Pandoc with
 the filter attached. See the [compatibility plan](../../docs/compatibility.md)
 for the comparison rules.
+
+## API 1.24 constructor inventory
+
+<!-- Fixture mapping in tests/test_coverage.py and the typed document model in lib/ -->
+The [executable inventory](../test_coverage.py) assigns each of the 64
+tagged constructors in [pandoc-types 1.24](https://github.com/jgm/pandoc-types/blob/1.24/src/Text/Pandoc/Definition.hs)
+to one representative fixture. The identity test passes every fixture
+through the typed Blood decoder and encoder.
+
+Some constructors and newtypes have no JSON tag of their own. The table
+shows where to inspect their representation.
+
+| Pandoc constructor | Blood representation | Representative fixture |
+| --- | --- | --- |
+| Pandoc, Meta | Document and its metadata map | [metadata](metadata.json) |
+| Format | Format string in a raw block or inline | [literal content](literal-content.json) |
+| Citation | Citation record in a Cite node | [citations](citations.json) |
+| Caption | Optional short inlines and long blocks | [figures](blocks-figures.json) |
+| TableHead, TableFoot | TableSection in the head and foot positions | [table](blocks-table.json) |
+| TableBody, RowHeadColumns | TableBody and its row header count | [table](blocks-table.json) |
+| Row, Cell, RowSpan, ColSpan | Row and Cell records with integer spans | [table](blocks-table.json) |
+
+The [nested heading fixture](headings.json) combines multiple containers
+in one document. Its level-one title stays fixed while the eight other
+headings move up one level. The [rewrite test](../test_headings.py) checks
+the complete output, including the original attributes and inline content.

@@ -1,10 +1,41 @@
 {
   "pandoc-api-version": [1,24],
-  "meta": {},
+  "meta": {
+    "draft":{"t":"MetaBool","c":true},
+    "intro":{"t":"MetaMap","c":{"parts":{"t":"MetaList","c":[
+      {"t":"MetaBlocks","c":[{"t":"Header","c":[3,["metadata",[],[]],[{"t":"Str","c":"Résumé"}]]}]}
+    ]}}}
+  },
   "blocks": [
     {"t":"Header","c":[1,["title",["main"],[["lang","fr"]]],[{"t":"Emph","c":[{"t":"Str","c":"Titre"}]}]]},
     {"t":"Para","c":[{"t":"Note","c":[
       {"t":"Header","c":[2,["note",[],[]],[{"t":"Strong","c":[{"t":"Str","c":"Heading"}]}]]}
-    ]}]}
+    ]}]},
+    {"t":"OrderedList","c":[[4,{"t":"Decimal"},{"t":"Period"}],[
+      [{"t":"Header","c":[4,["list",[],[]],[{"t":"Str","c":"Item"}]]}]
+    ]]},
+    {"t":"Div","c":[["part",["section"],[]],[
+      {"t":"Header","c":[2,["division",[],[]],[{"t":"Str","c":"Section"}]]}
+    ]]},
+    {"t":"Figure","c":[["fig",[],[]],[
+      [{"t":"Str","c":"Short"}],
+      [{"t":"Header","c":[3,["caption",[],[]],[{"t":"Str","c":"Caption"}]]}]
+    ],[
+      {"t":"Header","c":[5,["figure",[],[]],[{"t":"Str","c":"Diagram"}]]}
+    ]]},
+    {"t":"Table","c":[
+      ["data",[],[]],
+      [null,[{"t":"Header","c":[4,["table-caption",[],[]],[{"t":"Str","c":"Results"}]]}]],
+      [[{"t":"AlignLeft"},{"t":"ColWidthDefault"}]],
+      [["",[],[]],[]],
+      [[["",[],[]],0,[],[
+        [["",[],[]],[
+          [["",[],[]],{"t":"AlignDefault"},1,1,[
+            {"t":"Header","c":[6,["cell",[],[["key","6"]]],[{"t":"Str","c":"Value"}]]}
+          ]]
+        ]]
+      ]]],
+      [["",[],[]],[]]
+    ]}
   ]
 }

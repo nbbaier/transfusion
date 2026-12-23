@@ -4,6 +4,26 @@ The initial reference is Pandoc 3.15, which emits `pandoc-api-version`
 `[1,24]`. Record both versions with fixtures. The executable version and
 the document schema version are separate.
 
+## Run the v0.1 suite
+
+From the repository root with Blood 0.0.20, Clang 17, Python 3 and
+Pandoc 3.15 on the path, run the following commands.
+
+```sh
+pandoc --version
+blood check
+blood lint
+blood test
+blood build filter.main -o ./transfusion
+python3 -B -m unittest discover -s tests -v
+```
+
+The final command checks the [constructor inventory](../tests/fixtures/README.md),
+every identity round trip, the external heading filter, invalid input and
+the first HTML fragments. The comparisons preserve numeric tokens so a
+boolean cannot silently become a number. Use the reference Pandoc version
+for reproducibility because newer releases may emit another API version.
+
 ## Filter limits
 
 The CLI accepts API `[1,24]`. It rejects unknown tags, unexpected fields
@@ -33,9 +53,8 @@ the top-level paragraphs will miss the strong text.
 4. Read the result with `pandoc -f json -t json` and compare again.
    Check the direct output first so normalization cannot hide lost data.
 
-Extend coverage to every constructor. Include metadata with inline and
-block content, Unicode, links with attributes, citations, raw content,
-figures, and tables with spanning cells.
+The corpus includes metadata with inline and block content, Unicode, links
+with attributes, citations, raw content, figures and tables with spanning cells.
 
 ## Test a real transformation
 

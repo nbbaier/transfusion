@@ -5,6 +5,8 @@ from pathlib import Path
 import subprocess
 import unittest
 
+from pandoc_json import structural_json
+
 
 ROOT = Path(__file__).resolve().parents[1]
 FILTER = str(ROOT / "transfusion")
@@ -20,18 +22,18 @@ class IdentityFilter(unittest.TestCase):
                 self.check_round_trip(fixture.read_bytes())
 
     def check_round_trip(self, source):
-        original = json.loads(source)
-        self.assertEqual(original["pandoc-api-version"], [1, 24])
+        self.assertEqual(json.loads(source)["pandoc-api-version"], [1, 24])
+        original = structural_json(source)
 
         filtered = subprocess.check_output([FILTER, "html"], input=source)
-        self.assertEqual(json.loads(filtered), original)
+        self.assertEqual(structural_json(filtered), original)
 
         pandoc = ["pandoc", "-f", "json", "-t", "json"]
         reread = subprocess.check_output(pandoc, input=filtered)
-        self.assertEqual(json.loads(reread), original)
+        self.assertEqual(structural_json(reread), original)
 
         integrated = subprocess.check_output([*pandoc, "--filter", FILTER], input=source)
-        self.assertEqual(json.loads(integrated), original)
+        self.assertEqual(structural_json(integrated), original)
 
 
 if __name__ == "__main__":
