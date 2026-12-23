@@ -5,22 +5,10 @@ import subprocess
 import unittest
 from pathlib import Path
 
-from pandoc_json import structural_json
+from pandoc_json import structural_json, tagged_nodes
 
 
 ROOT = Path(__file__).resolve().parents[1]
-
-
-def headings(value):
-    """Find headers by JSON shape, independently of Blood's typed walk."""
-    if isinstance(value, dict):
-        if value.get("t") == "Header":
-            yield value["c"]
-        for child in value.values():
-            yield from headings(child)
-    elif isinstance(value, list):
-        for child in value:
-            yield from headings(child)
 
 
 class HeadingFilter(unittest.TestCase):
@@ -32,15 +20,22 @@ class HeadingFilter(unittest.TestCase):
             "title": 1, "metadata": 2, "note": 1, "list": 3, "division": 1,
             "figure": 4, "caption": 2, "table-caption": 3, "cell": 5,
         }
-        for header in headings(expected):
-            header[0] = levels.pop(header[1][0])
+        for node in tagged_nodes(expected):
+            if node["t"] == "Header":
+                header = node["c"]
+                header[0] = levels.pop(header[1][0])
         self.assertFalse(levels, f"Missing headings: {levels}")
 
-        actual = subprocess.check_output(
-            ["pandoc", "-f", "json", "-t", "json", "--filter", str(ROOT / "examples/promote")],
+        reference = structural_json(json.dumps(expected))
+        promote = str(ROOT / "examples/promote")
+        direct = subprocess.check_output([promote, "json"], input=source)
+        self.assertEqual(structural_json(direct), reference)
+
+        integrated = subprocess.check_output(
+            ["pandoc", "-f", "json", "-t", "json", "--filter", promote],
             input=source,
         )
-        self.assertEqual(structural_json(actual), structural_json(json.dumps(expected)))
+        self.assertEqual(structural_json(integrated), reference)
 
 
 if __name__ == "__main__":

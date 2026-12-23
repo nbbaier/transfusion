@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 import unittest
 
+from pandoc_json import tagged_nodes
+
 
 # One representative fixture for each tagged constructor in Text.Pandoc.Definition.
 # Other fixtures can exercise the same tag in different contexts.
@@ -29,26 +31,16 @@ CONSTRUCTORS = {
 }
 
 
-def tags(value):
-    if isinstance(value, dict):
-        if isinstance(value.get("t"), str):
-            yield value["t"]
-        for child in value.values():
-            yield from tags(child)
-    elif isinstance(value, list):
-        for child in value:
-            yield from tags(child)
-
-
 class ConstructorCoverage(unittest.TestCase):
     def test_api_1_24(self):
         covered = set()
         for fixture, names in CONSTRUCTORS.items():
             with self.subTest(fixture=fixture):
                 expected = set(names.split())
-                document = json.loads((Path(__file__).parent / "fixtures" / f"{fixture}.json").read_bytes())
+                path = Path(__file__).parent / "fixtures" / f"{fixture}.json"
+                actual = {node["t"] for node in tagged_nodes(json.loads(path.read_bytes()))}
                 self.assertFalse(expected.intersection(covered))
-                self.assertSetEqual(expected - set(tags(document)), set())
+                self.assertSetEqual(expected - actual, set())
                 covered.update(expected)
         self.assertEqual(len(covered), 64)
 
