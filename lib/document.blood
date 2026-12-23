@@ -13,17 +13,17 @@ pub struct Document {
 @derive(Eq, std.Json)
 @std.Json(tag: "t")
 pub enum Block {
-    Para { c: Inlines },
+    Para { @std.Json(rename: "c") inlines: Inlines },
 }
 
 @derive(Eq, std.Json)
 @std.Json(tag: "t")
 pub enum Inline {
-    Str { c: str },
+    Str { @std.Json(rename: "c") text: str },
     Space,
-    Emph { c: Inlines },
-    Strong { c: Inlines },
-    Note { c: Vec<Block> },
+    Emph { @std.Json(rename: "c") inlines: Inlines },
+    Strong { @std.Json(rename: "c") inlines: Inlines },
+    Note { @std.Json(rename: "c") blocks: Vec<Block> },
 }
 
 // Blood 0.0.20 cannot derive tagged JSON for a directly recursive enum.

@@ -4,10 +4,10 @@ test "decode a note containing formatted text into typed blocks" {
     let doc = decode("""
         {"pandoc-api-version":[1,24],"meta":{},"blocks":[{"t":"Para","c":[{"t":"Note","c":[{"t":"Para","c":[{"t":"Strong","c":[{"t":"Str","c":"note"}]}]}]}]}]}
         """)?
-    let text = Inlines { items: [.Str { c: "note" }] }
-    let strong = Inlines { items: [.Strong { c: move text }] }
-    let note = Inlines { items: [.Note { c: [.Para { c: move strong }] }] }
-    let expected: Vec<Block> = [.Para { c: move note }]
+    let text = Inlines { items: [.Str { text: "note" }] }
+    let strong = Inlines { items: [.Strong { inlines: move text }] }
+    let note = Inlines { items: [.Note { blocks: [.Para { inlines: move strong }] }] }
+    let expected: Vec<Block> = [.Para { inlines: move note }]
     assert doc.blocks == expected
 }
 
@@ -15,8 +15,8 @@ test "encode edited blocks and preserve metadata" {
     let doc = decode("""
         {"pandoc-api-version":[1,24],"meta":{"x":{"t":"MetaBool","c":true}},"blocks":[]}
         """)?
-    let words = Inlines { items: [.Str { c: "café" }, .Space, .Str { c: "\"tea\"" }] }
-    doc.blocks.push(.Para { c: move words })
+    let words = Inlines { items: [.Str { text: "café" }, .Space, .Str { text: "\"tea\"" }] }
+    doc.blocks.push(.Para { inlines: move words })
     let result = decode(encode(doc))?
     assert result.blocks == doc.blocks
     assert result.version == doc.version
