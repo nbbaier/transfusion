@@ -1,0 +1,43 @@
+namespace transfusion
+
+@derive(std.Json)
+pub struct Document {
+    @std.Json(rename: "pandoc-api-version")
+    pub version: Vec<u64>,
+    // Preserve metadata as a JSON value until its typed model is available.
+    @std.Json(raw)
+    pub meta: str,
+    pub blocks: Vec<Block>,
+}
+
+@derive(Eq, std.Json)
+@std.Json(tag: "t")
+pub enum Block {
+    Para { c: Inlines },
+}
+
+@derive(Eq, std.Json)
+@std.Json(tag: "t")
+pub enum Inline {
+    Str { c: str },
+    Space,
+    Emph { c: Inlines },
+    Strong { c: Inlines },
+    Note { c: Vec<Block> },
+}
+
+// Blood 0.0.20 cannot derive tagged JSON for a directly recursive enum.
+// This wrapper keeps the wire representation a plain array.
+@derive(Eq, std.Json)
+@std.Json(transparent)
+pub struct Inlines {
+    pub items: Vec<Inline>,
+}
+
+pub fn decode(json: str) -> Document fails { std.json.Bad } {
+    std.json.decode<Document>(json)?
+}
+
+pub fn encode(doc: Document) -> str {
+    std.json.encode(doc)
+}
