@@ -1,0 +1,112 @@
+namespace transfusion
+
+priv fn html_attrs(attr: Attr) -> str {
+    styled_attrs(attr, "")
+}
+
+priv fn styled_attrs(attr: Attr, style: str) -> str {
+    let result = ""
+    if !attr.identifier.is_empty() { result.push(html_attribute("id", attr.identifier)) }
+    result.push(class_and_attributes(attr, style, false))
+    result
+}
+
+priv fn html_attrs_without_id(attr: Attr) -> str {
+    class_and_attributes(attr, "", false)
+}
+
+// Keep supported HTML names and map custom properties to data attributes.
+// Reject unsafe names before interpolating them into a tag.
+priv fn attribute_name(key: str) -> str {
+    if key.is_empty() { return "" }
+    for c in key.chars() {
+        if c <= 32 || c == 127 || c == '"' || c == '\'' || c == '<' || c == '>' || c == '/' || c == '=' {
+            return ""
+        }
+    }
+    if key.starts_with("data-") || key.starts_with("aria-") { return key.clone() }
+    match key {
+        "lang" | "dir" | "title" | "style" | "role" | "tabindex" | "hidden" | "name"
+        | "scope" | "headers" | "width" | "height" | "loading" | "decoding" | "srcset"
+        | "sizes" | "download" | "target" | "rel" | "type" | "hreflang" | "referrerpolicy" => key.clone(),
+        _ => "data-$key",
+    }
+}
+
+priv fn class_and_attributes(attr: Attr, style: str, image: bool) -> str {
+    let result = ""
+    if !attr.classes.is_empty() { result.push(html_attribute("class", std.text.join(attr.classes, " "))) }
+    let styles: Vec<str> = []
+    let attributes = ""
+    let dimensions = ""
+    for pair in attr.attributes {
+        let key = attribute_name(pair.first)
+        if key.is_empty() { continue }
+        if (image || !style.is_empty()) && key == "style" {
+            styles.push(pair.second.clone())
+        } else if image && (key == "width" || key == "height") {
+            image_dimension(key, pair.second, mut dimensions, mut styles)
+        } else {
+            attributes.push(html_attribute(key, pair.second))
+        }
+    }
+    if !style.is_empty() { styles.push(style.clone()) }
+    if !styles.is_empty() { result.push(html_attribute("style", std.text.join(styles, ";"))) }
+    result.push(attributes)
+    result.push(dimensions)
+    result
+}
+
+priv fn image_dimension(key: str, value: str, mut dimensions: str, mut styles: Vec<str>) {
+    let end: u64 = 0
+    while end < value.len() {
+        let byte = value.byte(end)
+        if (byte < '0' || byte > '9') && byte != '.' { break }
+        end += 1
+    }
+    if end == 0 { return }
+    let number = value[0..end]
+    let unit = value[end..value.len()]
+    if (try std.num.parse_f64(number)).ok() is .None { return }
+    match unit {
+        "" | "px" => dimensions.push(html_attribute(key, number)),
+        "%" if !number.contains(".") => styles.push("${key}:${number}.0%"),
+        "%" | "in" | "cm" | "mm" | "pt" | "em" | "ex" => styles.push("${key}:$value"),
+        _ => (),
+    }
+}
+
+priv fn render_image(content: Triple<Attr, Inlines, Pair<str, str>>, mut html: str) {
+    html.push("<img")
+    html.push(html_attribute("src", content.third.first))
+    if !content.third.second.is_empty() { html.push(html_attribute("title", content.third.second)) }
+    if !content.first.identifier.is_empty() { html.push(html_attribute("id", content.first.identifier)) }
+    html.push(class_and_attributes(content.first, "", true))
+    let alt = ""
+    image_text(content.second, mut alt)
+    if !alt.is_empty() { html.push(html_attribute("alt", alt)) }
+    html.push(" />")
+}
+
+priv fn image_text(sequence: Inlines, mut alt: str) {
+    for inline in sequence.items {
+        match inline {
+            .Str { text } => alt.push(text),
+            .Space | .SoftBreak | .LineBreak => alt.push(" "),
+            .Emph { inlines } | .Strong { inlines } | .Underline { inlines } | .Strikeout { inlines }
+            | .Superscript { inlines } | .Subscript { inlines } | .SmallCaps { inlines } => image_text(inlines, mut alt),
+            .Link { content } | .Image { content } => image_text(content.second, mut alt),
+            .Span { content } => image_text(content.second, mut alt),
+            .Cite { content } => image_text(content.second, mut alt),
+            .Quoted { content } => {
+                let single = content.first is .SingleQuote
+                alt.push(if single { "‘" } else { "“" })
+                image_text(content.second, mut alt)
+                alt.push(if single { "’" } else { "”" })
+            }
+            .Code { content } => alt.push(content.second),
+            .Math { content } => alt.push(content.second),
+            .Note { .. } | .RawInline { .. } => (),
+        }
+    }
+}

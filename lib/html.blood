@@ -1,42 +1,136 @@
 namespace transfusion
 
-@derive(Copy)
-pub enum HtmlError {
-    UnsupportedInline,
-    UnsupportedBlock,
-}
-
-pub fn render_html(doc: Document) -> str fails { HtmlError } {
+/// Render a fragment from trusted Pandoc input. Raw HTML passes through.
+pub fn render_html(doc: Document) -> str {
     let html = ""
+    let notes: Vec<str> = []
     for block in doc.blocks {
-        match block {
-            .Para { inlines } => {
-                html.push("<p>")
-                render_inlines(inlines, mut html)?
-                html.push("</p>\n")
-            }
-            _ => fail .UnsupportedBlock,
+        if block is .Header { heading } {
+            // Pandoc places the section identifier last on top-level headings.
+            let attr = heading.second
+            let attrs = html_attrs_without_id(attr)
+            if !attr.identifier.is_empty() { attrs.push(html_attribute("id", attr.identifier)) }
+            heading_html(heading, attrs, mut html, mut notes)
+        } else {
+            let start = html.len()
+            render_block(block, mut html, mut notes)
+            if html.len() == start { continue }
         }
+        html.push("\n")
+    }
+    if !notes.is_empty() {
+        html.push("<section id=\"footnotes\" class=\"footnotes footnotes-end-of-document\" role=\"doc-endnotes\">\n<hr />\n<ol>\n")
+        for note in notes { html.push(note) }
+        html.push("</ol>\n</section>\n")
     }
     html
 }
 
-priv fn render_inlines(content: Inlines, mut html: str) fails { HtmlError } {
-    for inline in content.items {
+priv fn render_blocks(blocks: Vec<Block>, mut html: str, mut notes: Vec<str>) {
+    let start = html.len()
+    for block in blocks {
+        if block is .RawBlock { content } {
+            if !is_html(content.first) { continue }
+        }
+        if html.len() > start { html.push("\n") }
+        render_block(block, mut html, mut notes)
+    }
+}
+
+priv fn render_heading(heading: Triple<i64, Attr, Inlines>, mut html: str, mut notes: Vec<str>) {
+    heading_html(heading, html_attrs(heading.second), mut html, mut notes)
+}
+
+priv fn heading_html(heading: Triple<i64, Attr, Inlines>, attrs: str, mut html: str, mut notes: Vec<str>) {
+    let level = heading.first
+    let tag = if level >= 1 && level <= 6 { "h$level" } else { "p" }
+    html.push("<$tag$attrs>")
+    render_inlines(heading.third, mut html, mut notes)
+    html.push("</$tag>")
+}
+
+priv fn escape_text(value: str) -> str {
+    value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+}
+
+priv fn escape_html(value: str) -> str {
+    escape_text(value).replace("\"", "&quot;")
+}
+
+priv fn html_attribute(key: str, value: str) -> str {
+    " $key=\"${escape_html(value)}\""
+}
+
+priv fn wrapped(open: str, content: Inlines, close: str, mut html: str, mut notes: Vec<str>) {
+    html.push(open)
+    render_inlines(content, mut html, mut notes)
+    html.push(close)
+}
+
+priv fn render_inlines(sequence: Inlines, mut html: str, mut notes: Vec<str>) {
+    for inline in sequence.items {
         match inline {
-            .Str { text } => html.push(text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")),
+            .Str { text } => html.push(escape_text(text)),
             .Space => html.push(" "),
-            .Emph { inlines } => {
-                html.push("<em>")
-                render_inlines(inlines, mut html)?
-                html.push("</em>")
+            .SoftBreak => html.push(" "),
+            .LineBreak => html.push("<br />\n"),
+            .Emph { inlines } => wrapped("<em>", inlines, "</em>", mut html, mut notes),
+            .Strong { inlines } => wrapped("<strong>", inlines, "</strong>", mut html, mut notes),
+            .Underline { inlines } => wrapped("<u>", inlines, "</u>", mut html, mut notes),
+            .Strikeout { inlines } => wrapped("<del>", inlines, "</del>", mut html, mut notes),
+            .Superscript { inlines } => wrapped("<sup>", inlines, "</sup>", mut html, mut notes),
+            .Subscript { inlines } => wrapped("<sub>", inlines, "</sub>", mut html, mut notes),
+            .SmallCaps { inlines } => wrapped("<span class=\"smallcaps\">", inlines, "</span>", mut html, mut notes),
+            .Quoted { content } => match content.first {
+                .SingleQuote => wrapped("‘", content.second, "’", mut html, mut notes),
+                .DoubleQuote => wrapped("“", content.second, "”", mut html, mut notes),
+            },
+            .Span { content } => wrapped("<span${html_attrs(content.first)}>", content.second, "</span>", mut html, mut notes),
+            .Link { content } => {
+                html.push("<a")
+                html.push(html_attribute("href", content.third.first))
+                html.push(html_attrs(content.first))
+                if !content.third.second.is_empty() { html.push(html_attribute("title", content.third.second)) }
+                wrapped(">", content.second, "</a>", mut html, mut notes)
             }
-            .Strong { inlines } => {
-                html.push("<strong>")
-                render_inlines(inlines, mut html)?
-                html.push("</strong>")
+            .Image { content } => render_image(content, mut html),
+            .Code { content } => render_code(content, mut html),
+            .Math { content } => render_math(content, mut html),
+            .RawInline { content } => if is_html(content.first) { html.push(content.second) },
+            .Cite { content } => {
+                let ids: Vec<str> = []
+                for citation in content.first { ids.push(citation.id.clone()) }
+                let cites = html_attribute("data-cites", std.text.join(ids, " "))
+                wrapped("<span class=\"citation\"$cites>", content.second, "</span>", mut html, mut notes)
             }
-            _ => fail .UnsupportedInline,
+            .Note { blocks } => render_note(blocks, mut html, mut notes),
         }
     }
+}
+
+priv fn render_note(blocks: Vec<Block>, mut html: str, mut notes: Vec<str>) {
+    let index = notes.len()
+    let number = index + 1
+    // Reserve the number before rendering any nested references.
+    notes.push("")
+    html.push("<a href=\"#fn$number\" class=\"footnote-ref\" id=\"fnref$number\" role=\"doc-noteref\"><sup>$number</sup></a>")
+    let body = "<li id=\"fn$number\">"
+    let back = "<a href=\"#fnref$number\" class=\"footnote-back\" role=\"doc-backlink\">↩︎</a>"
+    for i in 0..blocks.len() {
+        if i > 0 { body.push("\n") }
+        if i + 1 == blocks.len() {
+            if blocks[i] is .Para { inlines } {
+                wrapped("<p>", inlines, "$back</p>", mut body, mut notes)
+                continue
+            }
+        }
+        render_block(blocks[i], mut body, mut notes)
+        if i + 1 == blocks.len() {
+            if !(blocks[i] is .Plain { .. }) { body.push("\n") }
+            body.push(back)
+        }
+    }
+    if blocks.is_empty() { body.push(back) }
+    body.push("</li>\n")
+    notes[index] = move body
 }

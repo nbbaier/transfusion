@@ -4,7 +4,7 @@ The initial reference is Pandoc 3.15, which emits `pandoc-api-version`
 `[1,24]`. Record both versions with fixtures. The executable version and
 the document schema version are separate.
 
-## Run the v0.1 suite
+## Run the compatibility suite
 
 From the repository root with Blood 0.0.20, Clang 17, Python 3 and
 Pandoc 3.15 on the path, run the following commands.
@@ -20,7 +20,7 @@ python3 -B -m unittest discover -s tests -v
 
 The final command checks the [constructor inventory](../tests/fixtures/README.md),
 every identity round trip, the external heading filter, invalid input and
-the first HTML fragments. The comparisons preserve numeric tokens so a
+HTML fragments for every fixture. The comparisons preserve numeric tokens so a
 boolean cannot silently become a number. Use the reference Pandoc version
 for reproducibility because newer releases may emit another API version.
 
@@ -75,12 +75,45 @@ Pipe Pandoc JSON into Transfusion with the explicit `--html` flag.
 printf 'A *café* and **tea**.\n' | pandoc -f markdown -t json | ./transfusion --html
 ```
 
-Compare to Pandoc 3.15 with `-f json -t html5 --wrap=none`.
-Transfusion writes one paragraph per line without a surrounding document
-shell, and does not wrap long lines. An empty document produces no bytes,
-and an explicitly empty paragraph produces `<p></p>`, whereas Pandoc omits
-empty paragraphs and ends its empty fragment with a newline.
+The [CLI tests](../tests/test_cli.py) compare every shared JSON fixture
+byte for byte with Pandoc 3.15 using this command.
 
-The initial renderer supports paragraphs containing text, spaces, emphasis,
-and strong text. Unsupported blocks and inlines, including notes, cause
-the entire conversion to fail without writing partial HTML.
+```sh
+pandoc -f json -t html5 --wrap=none --math-method=mathjax < tests/fixtures/literal-content.json
+```
+
+### Output rules and differences
+
+- Only body blocks appear in the fragment. Lines stay unwrapped. Soft
+  breaks become spaces and hard breaks become `<br />` followed by a newline.
+  An empty document produces no bytes. An explicitly empty paragraph produces
+  `<p></p>`. Pandoc omits empty paragraphs and ends an empty fragment with
+  a newline.
+- Headings use levels 1 through 6 and fall back to paragraphs outside
+  that range. The writer preserves explicit identifiers and classes.
+  It keeps common HTML attributes such as `lang`, `dir`, `title`, `style`,
+  `role`, `aria-*` and `data-*`, prefixes other names with `data-` and
+  skips malformed names. It does not perform Pandoc's full section
+  restructuring or generate identifiers.
+- Links retain their inline labels. Images flatten formatted labels to
+  alternative text, omitting notes and raw markup. Pixel dimensions use
+  HTML attributes and percentages use CSS. Unit conversion and CSS
+  formatting may differ from Pandoc.
+- Plain blocks have no paragraph wrapper. Lists preserve item blocks,
+  start numbers and numbering styles. HTML controls list punctuation.
+  Divisions with the `section` class become sections.
+- Code keeps its whitespace and escapes markup without syntax highlighting.
+  Math preserves escaped TeX inside inline `\(…\)` or display `\[…\]`
+  delimiters instead of Pandoc 3.15's default MathML. The fragment
+  includes no scripts. Supply MathJax in the host page to typeset it.
+- Raw `html`, `html4` and `html5` pass through in both block and inline
+  positions. Other raw formats are omitted. **Use trusted input.** The
+  writer does not sanitize HTML, CSS or URLs.
+- Notes are numbered in rendering order with return links in an endnotes
+  section. Nested notes get distinct numbers, so their output can differ
+  from Pandoc's. Citations use the supplied formatted text and space-separated
+  identifiers in `data-cites`. No bibliography processor runs.
+- Figures place the long caption after the body. Tables place it before
+  the column group and rows. Short captions are omitted. Cells inherit
+  alignment from their column unless explicitly aligned. The writer expects
+  a valid table grid and does not repair missing or overlapping cells.

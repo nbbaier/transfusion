@@ -1,0 +1,121 @@
+namespace transfusion
+
+priv fn render_block(block: Block, mut html: str, mut notes: Vec<str>) {
+    match block {
+        .Plain { inlines } => render_inlines(inlines, mut html, mut notes),
+        .Para { inlines } => {
+            html.push("<p>")
+            render_inlines(inlines, mut html, mut notes)
+            html.push("</p>")
+        }
+        .Header { heading } => render_heading(heading, mut html, mut notes),
+        .LineBlock { lines } => {
+            html.push("<div class=\"line-block\">")
+            for i in 0..lines.len() {
+                if i > 0 { html.push("<br />\n") }
+                render_inlines(lines[i], mut html, mut notes)
+            }
+            html.push("</div>")
+        }
+        .Div { division } => {
+            let tag = if division.first.classes.contains("section") { "section" } else { "div" }
+            html.push("<$tag")
+            if tag == "section" {
+                let attr = division.first.clone()
+                attr.classes.retain { name => name != "section" }
+                html.push(html_attrs(attr))
+            } else {
+                html.push(html_attrs(division.first))
+            }
+            html.push(">\n")
+            render_blocks(division.second.items, mut html, mut notes)
+            html.push("\n</$tag>")
+        }
+        .HorizontalRule => html.push("<hr />"),
+        .BlockQuote { blocks } => {
+            html.push("<blockquote>\n")
+            render_blocks(blocks.items, mut html, mut notes)
+            html.push("\n</blockquote>")
+        }
+        .BulletList { items } => {
+            html.push("<ul>\n")
+            render_list_items(items, mut html, mut notes)
+            html.push("</ul>")
+        }
+        .OrderedList { list } => {
+            html.push("<ol")
+            let start = list.first.values.first
+            if start != 1 { html.push(" start=\"$start\"") }
+            html.push(match list.first.values.second {
+                .DefaultStyle => "",
+                .Example => " class=\"example\" type=\"1\"",
+                .Decimal => " type=\"1\"",
+                .LowerRoman => " type=\"i\"",
+                .UpperRoman => " type=\"I\"",
+                .LowerAlpha => " type=\"a\"",
+                .UpperAlpha => " type=\"A\"",
+            })
+            html.push(">\n")
+            render_list_items(list.second, mut html, mut notes)
+            html.push("</ol>")
+        }
+        .DefinitionList { entries } => {
+            html.push("<dl>\n")
+            for entry in entries {
+                html.push("<dt>")
+                render_inlines(entry.first, mut html, mut notes)
+                html.push("</dt>\n")
+                for definition in entry.second {
+                    html.push("<dd>\n")
+                    render_blocks(definition.items, mut html, mut notes)
+                    html.push("\n</dd>\n")
+                }
+            }
+            html.push("</dl>")
+        }
+        .CodeBlock { content } => {
+            html.push("<pre")
+            html.push(html_attrs(content.first))
+            html.push("><code>")
+            html.push(escape_html(content.second).replace("'", "&#39;"))
+            html.push("</code></pre>")
+        }
+        .RawBlock { content } => {
+            if is_html(content.first) { html.push(content.second) }
+        }
+        .Table { table } => render_table(table, mut html, mut notes),
+        .Figure { figure } => render_figure(figure, mut html, mut notes),
+    }
+}
+
+priv fn render_list_items(items: Vec<Blocks>, mut html: str, mut notes: Vec<str>) {
+    for item in items {
+        html.push("<li>")
+        render_blocks(item.items, mut html, mut notes)
+        html.push("</li>\n")
+    }
+}
+
+priv fn render_code(content: Pair<Attr, str>, mut html: str) {
+    html.push("<code")
+    html.push(html_attrs(content.first))
+    html.push(">")
+    html.push(escape_text(content.second))
+    html.push("</code>")
+}
+
+priv fn render_math(content: Pair<MathType, str>, mut html: str) {
+    let display = content.first is .DisplayMath
+    if display {
+        html.push("<span class=\"math display\">\\[")
+    } else {
+        html.push("<span class=\"math inline\">\\(")
+    }
+    html.push(escape_text(content.second))
+    html.push(if display { "\\]</span>" } else { "\\)</span>" })
+}
+
+priv fn is_html(format: str) -> bool {
+    let name = std.text.ascii_lower_str(format)
+    name == "html" || name == "html4" || name == "html5"
+}

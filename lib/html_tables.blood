@@ -1,0 +1,117 @@
+namespace transfusion
+
+priv fn render_figure(figure: Triple<Attr, Caption, Blocks>, mut html: str, mut notes: Vec<str>) {
+    html.push("<figure${html_attrs(figure.first)}>\n")
+    render_blocks(figure.third.items, mut html, mut notes)
+    html.push("\n")
+    render_caption("figcaption", repeats_alt(figure), figure.second, mut html, mut notes)
+    html.push("</figure>")
+}
+
+priv fn repeats_alt(figure: Triple<Attr, Caption, Blocks>) -> bool {
+    let caption = figure.second.values.second.items
+    let body = figure.third.items
+    if body.len() != 1 || caption.len() != 1 { return false }
+    let .Plain { inlines } = body[0] else { return false }
+    if inlines.items.len() != 1 { return false }
+    let .Image { content } = inlines.items[0] else { return false }
+    match caption[0] {
+        .Plain { inlines } => content.second == inlines,
+        _ => false,
+    }
+}
+
+priv fn render_caption(tag: str, hidden: bool, caption: Caption, mut html: str, mut notes: Vec<str>) {
+    if caption.values.second.items.is_empty() { return }
+    html.push("<$tag")
+    if hidden { html.push(" aria-hidden=\"true\"") }
+    html.push(">")
+    render_blocks(caption.values.second.items, mut html, mut notes)
+    html.push("</$tag>\n")
+}
+
+priv fn render_table(table: Table, mut html: str, mut notes: Vec<str>) {
+    html.push("<table${html_attrs(table.attr)}>\n")
+    render_caption("caption", false, table.caption, mut html, mut notes)
+    render_columns(table.columns, mut html)
+    let columns = table.columns.len().to_i64()
+    if !table.head.values.second.is_empty() {
+        html.push("<thead${html_attrs(table.head.values.first)}>\n")
+        render_rows(table.head.values.second, table.columns, columns, mut html, mut notes)
+        html.push("</thead>\n")
+    }
+    for i in 0..table.bodies.len() {
+        let body = table.bodies[i]
+        if i > 0 { html.push("\n") }
+        html.push("<tbody${html_attrs(body.attr)}>\n")
+        if !body.head.is_empty() {
+            render_rows(body.head, table.columns, columns, mut html, mut notes)
+            html.push("\n")
+        }
+        render_rows(body.rows, table.columns, body.row_header_columns, mut html, mut notes)
+        html.push("</tbody>")
+    }
+    if !table.foot.values.second.is_empty() {
+        html.push("<tfoot${html_attrs(table.foot.values.first)}>\n")
+        render_rows(table.foot.values.second, table.columns, 0, mut html, mut notes)
+        html.push("</tfoot>\n")
+    }
+    html.push("\n</table>")
+}
+
+priv fn render_columns(columns: Vec<Pair<Alignment, ColWidth>>, mut html: str) {
+    let sized = false
+    for column in columns {
+        if column.second != .ColWidthDefault { sized = true }
+    }
+    if !sized { return }
+    html.push("<colgroup>\n")
+    for column in columns {
+        match column.second {
+            .ColWidthDefault => html.push("<col />\n"),
+            .ColWidth { width } => html.push("<col style=\"width: ${(width * 100.0).to_u64()}%\" />\n"),
+        }
+    }
+    html.push("</colgroup>\n")
+}
+
+priv fn render_rows(rows: Vec<Row>, columns: Vec<Pair<Alignment, ColWidth>>, headers: i64, mut html: str, mut notes: Vec<str>) {
+    // A cell's position in the row omits columns occupied by earlier spans.
+    // Track the first available row in each column of this row group.
+    let available: Vec<u64> = []
+    for _column in columns { available.push(0) }
+    for i in 0..rows.len() {
+        html.push("<tr${html_attrs(rows[i].values.first)}>\n")
+        let col: u64 = 0
+        for cell in rows[i].values.second {
+            while col < columns.len() && available[col] > i { col += 1 }
+            let tag = if col.to_i64() < headers { "th" } else { "td" }
+            let align = cell.alignment
+            if align == .AlignDefault && col < columns.len() { align = columns[col].first }
+            render_cell(tag, cell, align, mut html, mut notes)
+            let width = if cell.col_span > 1 { cell.col_span.to_u64() } else { 1 }
+            let height = if cell.row_span > 1 { cell.row_span.to_u64() } else { 1 }
+            let end = std.num.min(columns.len(), col + width)
+            while col < end {
+                available[col] = i + height
+                col += 1
+            }
+        }
+        html.push("</tr>\n")
+    }
+}
+
+priv fn render_cell(tag: str, cell: Cell, align: Alignment, mut html: str, mut notes: Vec<str>) {
+    html.push("<$tag")
+    if cell.col_span > 1 { html.push(" colspan=\"${cell.col_span}\"") }
+    if cell.row_span > 1 { html.push(" rowspan=\"${cell.row_span}\"") }
+    let style = match align {
+        .AlignDefault => "",
+        .AlignLeft => "text-align: left;",
+        .AlignRight => "text-align: right;",
+        .AlignCenter => "text-align: center;",
+    }
+    html.push("${styled_attrs(cell.attr, style)}>")
+    render_blocks(cell.blocks.items, mut html, mut notes)
+    html.push("</$tag>\n")
+}

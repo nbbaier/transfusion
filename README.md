@@ -36,16 +36,20 @@ In Blood, `transfusion.walk_headings` visits metadata first, then body blocks,
 including nested notes. The callback receives a mutable level and read-only
 attributes and inlines. It can collect information or edit levels in place.
 
-## Render a paragraph
+## Render HTML fragments
 
 <!-- HTML mode in cli/main.blood and supported nodes in lib/html.blood -->
-Use `--html` to render a fragment directly. This first writer handles only
-paragraphs containing text, spaces, emphasis and strong text. Unsupported
-nodes fail the conversion without writing a partial fragment. A bare
-`html` argument from Pandoc still selects the JSON identity filter.
+Pipe a Pandoc JSON document into `./transfusion --html` or call
+`transfusion.render_html(doc)` in Blood. Both render the document body
+without a page shell. A bare `html` argument from Pandoc still selects
+the JSON identity filter.
+
+Use trusted input. The writer passes raw HTML through and does not sanitize
+URLs. See [HTML compatibility](docs/compatibility.md#test-html-fragments)
+for math, citations and other output rules.
 
 ```sh
-printf 'A *café* and **tea**.\n' | pandoc -f markdown -t json | ./transfusion --html
+printf '# Menu\n\nA *café* and **tea**.^[Served hot.]\n' | pandoc -f markdown -t json | ./transfusion --html
 ```
 
 ## Verify
@@ -67,4 +71,4 @@ python3 -B -m unittest discover -s tests
 
 <!-- Project planning documents in docs/ -->
 - [Roadmap](docs/roadmap.md) outlines the path to standalone conversion.
-- [Compatibility plan](docs/compatibility.md) describes how to test the first release against Pandoc.
+- [Compatibility plan](docs/compatibility.md) describes how to test the filter and HTML writer against Pandoc.

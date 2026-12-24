@@ -62,6 +62,42 @@ class InvalidFilterInput(unittest.TestCase):
 
 
 class HtmlFragment(unittest.TestCase):
+    def test_figure_caption_repeating_image_alt(self):
+        self.assert_fragment(
+            "![A *test*](path.png)",
+            '<figure>\n<img src="path.png" alt="A test" />\n'
+            '<figcaption aria-hidden="true">A <em>test</em></figcaption>\n</figure>\n',
+        )
+
+    def test_multiple_notes_in_nested_quotes(self):
+        self.assert_fragment(
+            "> First^[*one*]\n>\n> > Second^[**two**]",
+            '<blockquote>\n<p>First<a href="#fn1" class="footnote-ref" id="fnref1" '
+            'role="doc-noteref"><sup>1</sup></a></p>\n'
+            '<blockquote>\n<p>Second<a href="#fn2" class="footnote-ref" id="fnref2" '
+            'role="doc-noteref"><sup>2</sup></a></p>\n</blockquote>\n</blockquote>\n'
+            '<section id="footnotes" class="footnotes footnotes-end-of-document" role="doc-endnotes">\n'
+            '<hr />\n<ol>\n<li id="fn1"><p><em>one</em>'
+            '<a href="#fnref1" class="footnote-back" role="doc-backlink">↩︎</a></p></li>\n'
+            '<li id="fn2"><p><strong>two</strong>'
+            '<a href="#fnref2" class="footnote-back" role="doc-backlink">↩︎</a></p></li>\n'
+            '</ol>\n</section>\n',
+        )
+
+    def test_quoted_attributes_and_escaped_labels(self):
+        self.assert_fragment(
+            'A [x & y](https://e.org/?x=1&y=2 "a &quot; b") ![alt & < >](a.png "b &quot; c")',
+            '<p>A <a href="https://e.org/?x=1&amp;y=2" title="a &quot; b">x &amp; y</a> '
+            '<img src="a.png" title="b &quot; c" alt="alt &amp; &lt; &gt;" /></p>\n',
+        )
+
+    def test_code_preserves_whitespace_and_escapes_markup(self):
+        self.assert_fragment(
+            """a `<tag> & "hi"'s`\n\n    <x>  & "abc"'s""",
+            """<p>a <code>&lt;tag&gt; &amp; "hi"'s</code></p>\n"""
+            "<pre><code>&lt;x&gt;  &amp; &quot;abc&quot;&#39;s</code></pre>\n",
+        )
+
     def assert_fragment(self, markdown, expected):
         document = subprocess.check_output(
             ["pandoc", "-f", "markdown", "-t", "json"], input=markdown.encode()
@@ -82,11 +118,15 @@ class HtmlFragment(unittest.TestCase):
             "<p><em>outer <strong>inner &amp; &lt; &gt; &amp;amp;</strong> end</em></p>\n",
         )
 
-    def test_unimplemented_inline_produces_no_partial_html(self):
-        result = subprocess.run([FILTER, "--html"], input=NOTE, capture_output=True)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(result.stdout, b"")
-        self.assertIn(b"UnsupportedInline", result.stderr)
+    def test_shared_html_fragments(self):
+        for fixture in sorted(FIXTURES.glob("*.json")):
+            with self.subTest(fixture=fixture.name):
+                document = fixture.read_bytes()
+                reference = subprocess.check_output(
+                    ["pandoc", "-f", "json", "-t", "html5", "--wrap=none",
+                     "--math-method=mathjax"], input=document
+                )
+                self.assertEqual(subprocess.check_output([FILTER, "--html"], input=document), reference)
 
 
 if __name__ == "__main__":
