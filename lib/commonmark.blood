@@ -15,6 +15,17 @@ pub fn read_commonmark(source: str) -> Document {
                     blocks.push(.Para { inlines: read_inlines(text.slice(batch.text), mut inlines) })
                 }
                 .Rule => blocks.push(.HorizontalRule),
+                .Code { info, text } => {
+                    let attr = no_attr()
+                    attr.classes = read_language(info.slice(batch.text), mut inlines)
+                    let code = std.text.from_utf8_lossy(text.slice(batch.text))
+                    if code.ends_with("\n") { code = code[0..code.len() - 1].clone() }
+                    blocks.push(.CodeBlock { content: Pair { first: move attr, second: move code } })
+                }
+                .Raw { text } => {
+                    let html = std.text.from_utf8_lossy(text.slice(batch.text))
+                    blocks.push(.RawBlock { content: Pair { first: "html", second: move html } })
+                }
                 _ => {}
             }
         }

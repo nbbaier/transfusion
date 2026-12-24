@@ -3,6 +3,7 @@ namespace transfusion
 priv fn read_inlines(text: [u8], mut parser: md.Inlines) -> Inlines {
     // The last entry collects the innermost open element's content.
     let open: Vec<Inlines> = [Inlines { items: [] }]
+    let targets: Vec<Pair<str, str>> = []
     parser.parse(text) { event =>
         match event {
             .Text { text } => push_text(mut open, std.text.from_utf8_lossy(text)),
@@ -16,7 +17,28 @@ priv fn read_inlines(text: [u8], mut parser: md.Inlines) -> Inlines {
                     .Emph { inlines: move content }
                 })
             }
-            _ => {}
+            .Code { text } => push_inline(mut open, .Code { content: Pair { first: no_attr(), second: std.text.from_utf8_lossy(text) } }),
+            .Html { text } => push_inline(mut open, .RawInline { content: Pair { first: "html", second: std.text.from_utf8_lossy(text) } }),
+            .Autolink { kind, text, .. } => {
+                let label = std.text.from_utf8_lossy(text)
+                let url = if kind is .Email { "mailto:$label" } else { label.clone() }
+                push_inline(mut open, .Link { content: Triple {
+                    first: no_attr(),
+                    second: Inlines { items: [.Str { text: move label }] },
+                    third: Pair { first: move url, second: "" },
+                } })
+            }
+            // `safe` is the renderer's URL policy. Pandoc keeps every target.
+            .Link { dest, title, .. } => open_target(mut open, mut targets, dest, title),
+            .Image { dest, title, .. } => open_target(mut open, mut targets, dest, title),
+            .EndLink => {
+                let content = close_target(mut open, mut targets)
+                push_inline(mut open, .Link { content: move content })
+            }
+            .EndImage => {
+                let content = close_target(mut open, mut targets)
+                push_inline(mut open, .Image { content: move content })
+            }
         }
     }
     close_inlines(mut open)
@@ -24,6 +46,20 @@ priv fn read_inlines(text: [u8], mut parser: md.Inlines) -> Inlines {
 
 priv fn close_inlines(mut open: Vec<Inlines>) -> Inlines {
     open.pop() ?? Inlines { items: [] }
+}
+
+priv fn open_target(mut open: Vec<Inlines>, mut targets: Vec<Pair<str, str>>, dest: [u8], title: Option<[u8]>) {
+    open.push(Inlines { items: [] })
+    let text = if title is .Some(bytes) { std.text.from_utf8_lossy(bytes) } else { "" }
+    targets.push(Pair { first: std.text.from_utf8_lossy(dest), second: move text })
+}
+
+priv fn close_target(mut open: Vec<Inlines>, mut targets: Vec<Pair<str, str>>) -> Triple<Attr, Inlines, Pair<str, str>> {
+    Triple {
+        first: no_attr(),
+        second: close_inlines(mut open),
+        third: targets.pop() ?? Pair { first: "", second: "" },
+    }
 }
 
 priv fn push_inline(mut open: Vec<Inlines>, move next: Inline) {
@@ -100,4 +136,26 @@ priv fn break_weight(inline: Inline) -> u64 {
         .LineBreak => 3,
         _ => 0,
     }
+}
+
+/// The first word of a fence's info string names its language. `md` leaves the
+/// string undecoded, so escape inline syntax and let its parser decode the rest.
+priv fn read_language(info: [u8], mut parser: md.Inlines) -> Vec<str> {
+    let literal = std.bytes.Bytes.new()
+    let escaped = false
+    for byte in info {
+        if !escaped && (byte == '*' || byte == '_' || byte == '[' || byte == ']' || byte == '<' || byte == '`') {
+            literal.push_byte('\\')
+        }
+        escaped = byte == '\\' && !escaped
+        literal.push_byte(byte)
+    }
+    let decoded = ""
+    parser.parse(literal.view_of()) { event =>
+        if event is .Text { text } { decoded.push(std.text.from_utf8_lossy(text)) }
+    }
+    for word in decoded.replace("\t", " ").split(" ") {
+        if !word.is_empty() { return [word.clone()] }
+    }
+    []
 }

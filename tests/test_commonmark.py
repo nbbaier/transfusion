@@ -46,7 +46,7 @@ class PandocReference(unittest.TestCase):
         for source in SOURCES:
             with self.subTest(fixture=source.name):
                 expected = structural_json(source.with_suffix(".json").read_bytes())
-                reference = pandoc(source.read_bytes(), "-f", "commonmark", "-t", "json")
+                reference = pandoc(source.read_bytes(), "-f", "commonmark", "--preserve-tabs", "-t", "json")
                 self.assertEqual(structural_json(reference), expected)
 
     def test_pandoc_accepts_generated_json(self):
