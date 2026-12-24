@@ -79,7 +79,7 @@ priv fn image_dimension(key: str, value: str, mut dimensions: str, mut styles: V
 priv fn render_image(content: Triple<Attr, Inlines, Pair<str, str>>, mut html: str) {
     html.push("<img")
     html.push(html_attribute("src", content.third.first))
-    if !content.third.second.is_empty() { html.push(html_attribute("title", content.third.second)) }
+    render_title(content.third.second, mut html)
     if !content.first.identifier.is_empty() { html.push(html_attribute("id", content.first.identifier)) }
     html.push(class_and_attributes(content.first, "", true))
     let alt = ""

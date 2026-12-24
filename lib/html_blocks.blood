@@ -1,6 +1,6 @@
 namespace transfusion
 
-priv fn render_block(block: Block, mut html: str, mut notes: Vec<str>) {
+priv fn render_block(block: Block, top_level: bool, mut html: str, mut notes: Footnotes) {
     match block {
         .Plain { inlines } => render_inlines(inlines, mut html, mut notes),
         .Para { inlines } => {
@@ -8,7 +8,7 @@ priv fn render_block(block: Block, mut html: str, mut notes: Vec<str>) {
             render_inlines(inlines, mut html, mut notes)
             html.push("</p>")
         }
-        .Header { heading } => render_heading(heading, mut html, mut notes),
+        .Header { heading } => render_heading(heading, top_level, mut html, mut notes),
         .LineBlock { lines } => {
             html.push("<div class=\"line-block\">")
             for i in 0..lines.len() {
@@ -88,7 +88,7 @@ priv fn render_block(block: Block, mut html: str, mut notes: Vec<str>) {
     }
 }
 
-priv fn render_list_items(items: Vec<Blocks>, mut html: str, mut notes: Vec<str>) {
+priv fn render_list_items(items: Vec<Blocks>, mut html: str, mut notes: Footnotes) {
     for item in items {
         html.push("<li>")
         render_blocks(item.items, mut html, mut notes)

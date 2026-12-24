@@ -110,8 +110,12 @@ pandoc -f json -t html5 --wrap=none --math-method=mathjax < tests/fixtures/liter
   positions. Other raw formats are omitted. **Use trusted input.** The
   writer does not sanitize HTML, CSS or URLs.
 - Notes are numbered in rendering order with return links in an endnotes
-  section. Nested notes get distinct numbers, so their output can differ
-  from Pandoc's. Citations use the supplied formatted text and space-separated
+  section. Unlike Pandoc 3.15, the writer gives nested notes distinct
+  numbers and moves references inside link labels just after the link.
+  If generated IDs collide with explicit Pandoc identifiers, the writer
+  prefixes the footnote IDs and links with `tf-` until they are unique.
+  Raw HTML is opaque and can still introduce duplicate IDs.
+- Citations use the supplied formatted text and space-separated
   identifiers in `data-cites`. No bibliography processor runs.
 - Figures place the long caption after the body. Tables place it before
   the column group and rows. Short captions are omitted. Cells inherit

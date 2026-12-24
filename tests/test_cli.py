@@ -62,6 +62,34 @@ class InvalidFilterInput(unittest.TestCase):
 
 
 class HtmlFragment(unittest.TestCase):
+    def test_omitted_raw_block_before_backlink(self):
+        self.assert_fragment("A[^a]\n\n[^a]: first\n\n    ```{=latex}\n    xx\n    ```")
+
+    def test_notes_in_link_labels_follow_the_link(self):
+        html = self.render_markdown("[Text *with^[first]* more^[second]](a)")
+        self.assertTrue(html.startswith('<p><a href="a">Text <em>with</em> more</a>'
+                                       '<a href="#fn1"'))
+        self.assertIn('</sup></a><a href="#fn2"', html)
+
+    def markdown_document(self, markdown):
+        return subprocess.check_output(
+            ["pandoc", "-f", "markdown", "-t", "json"], input=markdown.encode()
+        )
+
+    def render_markdown(self, markdown):
+        return subprocess.check_output([FILTER, "--html"], input=self.markdown_document(markdown)).decode()
+
+    def test_note_ids_do_not_collide_with_document_ids(self):
+        html = self.render_markdown(
+            "# Fnref1\n\nFirst^[one] and second^[two]\n\n[span]{#fn2}\n\n# Footnotes"
+        )
+        for identifier in ("fnref1", "fn2", "footnotes"):
+            self.assertEqual(html.count(f'id="{identifier}"'), 1)
+        for number in (1, 2):
+            for target in (f"tf-fn{number}", f"tf-fnref{number}"):
+                self.assertEqual(html.count(f'id="{target}"'), 1)
+                self.assertIn(f'href="#{target}"', html)
+
     def test_figure_caption_repeating_image_alt(self):
         self.assert_fragment(
             "![A *test*](path.png)",
@@ -98,16 +126,19 @@ class HtmlFragment(unittest.TestCase):
             "<pre><code>&lt;x&gt;  &amp; &quot;abc&quot;&#39;s</code></pre>\n",
         )
 
-    def assert_fragment(self, markdown, expected):
-        document = subprocess.check_output(
-            ["pandoc", "-f", "markdown", "-t", "json"], input=markdown.encode()
-        )
+    def assert_fragment(self, markdown, expected=None):
+        html = self.compare_document(self.markdown_document(markdown))
+        if expected is not None:
+            self.assertEqual(html, expected.encode())
+
+    def compare_document(self, document):
         html = subprocess.check_output([FILTER, "--html"], input=document)
-        self.assertEqual(html, expected.encode())
         reference = subprocess.check_output(
-            ["pandoc", "-f", "json", "-t", "html5", "--wrap=none"], input=document
+            ["pandoc", "-f", "json", "-t", "html5", "--wrap=none", "--math-method=mathjax"],
+            input=document,
         )
         self.assertEqual(html, reference)
+        return html
 
     def test_paragraph_with_formatted_unicode(self):
         self.assert_fragment("A *café* and **tea**.\n", "<p>A <em>café</em> and <strong>tea</strong>.</p>\n")
@@ -121,12 +152,7 @@ class HtmlFragment(unittest.TestCase):
     def test_shared_html_fragments(self):
         for fixture in sorted(FIXTURES.glob("*.json")):
             with self.subTest(fixture=fixture.name):
-                document = fixture.read_bytes()
-                reference = subprocess.check_output(
-                    ["pandoc", "-f", "json", "-t", "html5", "--wrap=none",
-                     "--math-method=mathjax"], input=document
-                )
-                self.assertEqual(subprocess.check_output([FILTER, "--html"], input=document), reference)
+                self.compare_document(fixture.read_bytes())
 
 
 if __name__ == "__main__":

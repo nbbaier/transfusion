@@ -1,6 +1,6 @@
 namespace transfusion
 
-priv fn render_figure(figure: Triple<Attr, Caption, Blocks>, mut html: str, mut notes: Vec<str>) {
+priv fn render_figure(figure: Triple<Attr, Caption, Blocks>, mut html: str, mut notes: Footnotes) {
     html.push("<figure${html_attrs(figure.first)}>\n")
     render_blocks(figure.third.items, mut html, mut notes)
     html.push("\n")
@@ -21,7 +21,7 @@ priv fn repeats_alt(figure: Triple<Attr, Caption, Blocks>) -> bool {
     }
 }
 
-priv fn render_caption(tag: str, hidden: bool, caption: Caption, mut html: str, mut notes: Vec<str>) {
+priv fn render_caption(tag: str, hidden: bool, caption: Caption, mut html: str, mut notes: Footnotes) {
     if caption.values.second.items.is_empty() { return }
     html.push("<$tag")
     if hidden { html.push(" aria-hidden=\"true\"") }
@@ -30,16 +30,12 @@ priv fn render_caption(tag: str, hidden: bool, caption: Caption, mut html: str, 
     html.push("</$tag>\n")
 }
 
-priv fn render_table(table: Table, mut html: str, mut notes: Vec<str>) {
+priv fn render_table(table: Table, mut html: str, mut notes: Footnotes) {
     html.push("<table${html_attrs(table.attr)}>\n")
     render_caption("caption", false, table.caption, mut html, mut notes)
     render_columns(table.columns, mut html)
     let columns = table.columns.len().to_i64()
-    if !table.head.values.second.is_empty() {
-        html.push("<thead${html_attrs(table.head.values.first)}>\n")
-        render_rows(table.head.values.second, table.columns, columns, mut html, mut notes)
-        html.push("</thead>\n")
-    }
+    render_section("thead", table.head, table.columns, columns, mut html, mut notes)
     for i in 0..table.bodies.len() {
         let body = table.bodies[i]
         if i > 0 { html.push("\n") }
@@ -51,12 +47,16 @@ priv fn render_table(table: Table, mut html: str, mut notes: Vec<str>) {
         render_rows(body.rows, table.columns, body.row_header_columns, mut html, mut notes)
         html.push("</tbody>")
     }
-    if !table.foot.values.second.is_empty() {
-        html.push("<tfoot${html_attrs(table.foot.values.first)}>\n")
-        render_rows(table.foot.values.second, table.columns, 0, mut html, mut notes)
-        html.push("</tfoot>\n")
-    }
+    render_section("tfoot", table.foot, table.columns, 0, mut html, mut notes)
     html.push("\n</table>")
+}
+
+priv fn render_section(tag: str, section: TableSection, columns: Vec<Pair<Alignment, ColWidth>>,
+                       headers: i64, mut html: str, mut notes: Footnotes) {
+    if section.values.second.is_empty() { return }
+    html.push("<$tag${html_attrs(section.values.first)}>\n")
+    render_rows(section.values.second, columns, headers, mut html, mut notes)
+    html.push("</$tag>\n")
 }
 
 priv fn render_columns(columns: Vec<Pair<Alignment, ColWidth>>, mut html: str) {
@@ -75,7 +75,7 @@ priv fn render_columns(columns: Vec<Pair<Alignment, ColWidth>>, mut html: str) {
     html.push("</colgroup>\n")
 }
 
-priv fn render_rows(rows: Vec<Row>, columns: Vec<Pair<Alignment, ColWidth>>, headers: i64, mut html: str, mut notes: Vec<str>) {
+priv fn render_rows(rows: Vec<Row>, columns: Vec<Pair<Alignment, ColWidth>>, headers: i64, mut html: str, mut notes: Footnotes) {
     // A cell's position in the row omits columns occupied by earlier spans.
     // Track the first available row in each column of this row group.
     let available: Vec<u64> = []
@@ -101,7 +101,7 @@ priv fn render_rows(rows: Vec<Row>, columns: Vec<Pair<Alignment, ColWidth>>, hea
     }
 }
 
-priv fn render_cell(tag: str, cell: Cell, align: Alignment, mut html: str, mut notes: Vec<str>) {
+priv fn render_cell(tag: str, cell: Cell, align: Alignment, mut html: str, mut notes: Footnotes) {
     html.push("<$tag")
     if cell.col_span > 1 { html.push(" colspan=\"${cell.col_span}\"") }
     if cell.row_span > 1 { html.push(" rowspan=\"${cell.row_span}\"") }
