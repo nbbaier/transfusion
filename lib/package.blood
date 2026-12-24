@@ -1,1 +1,1 @@
-Package { name: "transfusion" }
+Package { name: "transfusion", deps: [Dep { name: "md", source: .Blood }] }

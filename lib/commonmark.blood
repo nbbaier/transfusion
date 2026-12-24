@@ -1,0 +1,27 @@
+namespace transfusion
+
+/// Read CommonMark into the Pandoc document model. The `md` package parses the
+/// syntax. This reader builds the tree Pandoc's own CommonMark reader would.
+pub fn read_commonmark(source: str) -> Document {
+    let blocks: Vec<Block> = []
+    md.parse_events(source, .CommonMark) { batch, mut inlines =>
+        for i in 0..batch.events.len() {
+            match batch.events[i] {
+                .Heading { level, text } => {
+                    let content = read_inlines(text.slice(batch.text), mut inlines)
+                    blocks.push(.Header { heading: Triple { first: level.to_i64(), second: no_attr(), third: move content } })
+                }
+                .Para { text, .. } => {
+                    blocks.push(.Para { inlines: read_inlines(text.slice(batch.text), mut inlines) })
+                }
+                .Rule => blocks.push(.HorizontalRule),
+                _ => {}
+            }
+        }
+    }
+    Document { version: [1, 24], meta: Map.new(), blocks: move blocks }
+}
+
+priv fn no_attr() -> Attr {
+    Attr { identifier: "", classes: [], attributes: [] }
+}

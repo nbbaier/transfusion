@@ -1,0 +1,103 @@
+namespace transfusion
+
+priv fn read_inlines(text: [u8], mut parser: md.Inlines) -> Inlines {
+    // The last entry collects the innermost open element's content.
+    let open: Vec<Inlines> = [Inlines { items: [] }]
+    parser.parse(text) { event =>
+        match event {
+            .Text { text } => push_text(mut open, std.text.from_utf8_lossy(text)),
+            .Break { kind } => push_inline(mut open, if kind is .Hard { .LineBreak } else { .SoftBreak }),
+            .Open { .. } => open.push(Inlines { items: [] }),
+            .Close { tag } => {
+                let content = close_inlines(mut open)
+                push_inline(mut open, if tag is .Strong {
+                    .Strong { inlines: move content }
+                } else {
+                    .Emph { inlines: move content }
+                })
+            }
+            _ => {}
+        }
+    }
+    close_inlines(mut open)
+}
+
+priv fn close_inlines(mut open: Vec<Inlines>) -> Inlines {
+    open.pop() ?? Inlines { items: [] }
+}
+
+priv fn push_inline(mut open: Vec<Inlines>, move next: Inline) {
+    let last = open.len() - 1
+    append_inline(mut open[last].items, move next)
+}
+
+/// Split decoded text at ASCII whitespace. Other spaces stay inside words.
+priv fn push_text(mut open: Vec<Inlines>, text: str) {
+    let start: u64 = 0
+    for i in 0..text.len() {
+        let byte = text.byte(i)
+        if byte != ' ' && byte != '\t' && byte != '\n' && byte != '\r' { continue }
+        push_word(mut open, text[start..i])
+        push_inline(mut open, if byte == '\n' || byte == '\r' { .SoftBreak } else { .Space })
+        start = i + 1
+    }
+    push_word(mut open, text[start..text.len()])
+}
+
+priv fn push_word(mut open: Vec<Inlines>, word: str) {
+    if !word.is_empty() { push_inline(mut open, .Str { text: word.clone() }) }
+}
+
+/// Join neighbours as Pandoc's builder does. Words merge, matching formatting
+/// concatenates, and the stronger of two adjacent breaks absorbs the other.
+priv fn append_inline(mut items: Vec<Inline>, move next: Inline) {
+    if items.is_empty() {
+        items.push(move next)
+        return
+    }
+    let at = items.len() - 1
+    let weight = break_weight(next)
+    let previous = break_weight(items[at])
+    if weight > 0 && previous > 0 && !(weight == 3 && previous == 3) {
+        if weight > previous { items[at] = move next }
+        return
+    }
+    let last = std.mem.replace(mut items[at], .Space)
+    match move last {
+        .Str { text } => {
+            if next is .Str { text: more } {
+                text.push(more)
+                items[at] = .Str { text: move text }
+                return
+            }
+            items[at] = .Str { text: move text }
+        }
+        .Emph { inlines } => {
+            if next is .Emph { inlines: more } {
+                inlines.items.append_cloned(more.items)
+                items[at] = .Emph { inlines: move inlines }
+                return
+            }
+            items[at] = .Emph { inlines: move inlines }
+        }
+        .Strong { inlines } => {
+            if next is .Strong { inlines: more } {
+                inlines.items.append_cloned(more.items)
+                items[at] = .Strong { inlines: move inlines }
+                return
+            }
+            items[at] = .Strong { inlines: move inlines }
+        }
+        other => { items[at] = move other }
+    }
+    items.push(move next)
+}
+
+priv fn break_weight(inline: Inline) -> u64 {
+    match inline {
+        .Space => 1,
+        .SoftBreak => 2,
+        .LineBreak => 3,
+        _ => 0,
+    }
+}
