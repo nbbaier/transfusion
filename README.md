@@ -14,9 +14,10 @@ including lists, tables, figures, notes, citations and literal content.
 ## Build and run
 
 <!-- Workspace entry point in cli/package.blood and integration test in tests/test_filter.py -->
-Tested with Blood 0.0.20, Clang 17, Pandoc 3.15 (JSON API 1.24) and Python 3.
-Run these commands from the repository root. The first build downloads
-Blood's `md` package at the version pinned in `package.lock`.
+Tested with Blood 0.0.22, Clang 17, Pandoc 3.15 (JSON API 1.24) and Python 3.
+Run these commands from the repository root. The workspace
+pins its Blood version, and the first build downloads the `md` package
+pinned in `package.lock`.
 
 ```sh
 blood build filter.main -o ./transfusion

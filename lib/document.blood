@@ -53,7 +53,7 @@ pub enum Inline {
     Note { @std.Json(rename: "c") blocks: Vec<Block> },
 }
 
-// Blood 0.0.20 cannot derive tagged JSON for a directly recursive enum.
+// Blood 0.0.22 cannot derive tagged JSON for a directly recursive enum.
 // This wrapper keeps the wire representation a plain array.
 @derive(Eq, std.Json)
 @std.Json(transparent)

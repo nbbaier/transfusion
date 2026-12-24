@@ -1,6 +1,6 @@
 namespace transfusion
 
-// Pandoc uses fixed-length heterogeneous arrays. Blood 0.0.20 does
+// Pandoc uses fixed-length heterogeneous arrays. Blood 0.0.22 does
 // not implement std.Json for tuples.
 priv fn expect(bytes: [u8], mut at: u64, token: std.json.Token, name: str) fails { std.json.Bad } {
     let start = at

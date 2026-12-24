@@ -34,18 +34,17 @@ items contain `Para` blocks.
   writing anything.
 - **Use trusted input.** Raw HTML, `javascript:` and other targets are kept.
 - Thousands of nested containers or emphasis levels can exhaust the stack.
-  In testing, HTML output handled 4,000 nested quotes and crashed at 5,000.
+  In testing, HTML output handled 5,000 nested quotes and crashed at 10,000.
   A crash exits nonzero with nothing on stdout. Pandoc JSON read back into
   Transfusion has a [lower nesting limit](compatibility.md#filter-limits).
 
-## Known parser defects
+## Known parser defect
 
-These come from the `md` package in Blood 0.0.20. Pandoc is correct in both.
-
-- An empty list item followed by two or more blank lines splits the list in
-  two. A single blank line works.
-- `---` directly after a link reference definition becomes text instead of
-  a thematic break. Put a blank line between them or use `***`.
+A list item that starts with a link reference definition loses the content
+after its next blank line, and the list splits in two. Pandoc is correct. This
+comes from the `md` package in Blood 0.0.22 and is tracked as
+[anomalyco/blood#2260](https://github.com/anomalyco/blood/issues/2260).
+Move the definition outside the list to avoid it.
 
 ## Differences from Pandoc
 

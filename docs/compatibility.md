@@ -6,7 +6,7 @@ the document schema version are separate.
 
 ## Run the compatibility suite
 
-From the repository root with Blood 0.0.20, Clang 17, Python 3 and
+From the repository root with Blood 0.0.22, Clang 17, Python 3 and
 Pandoc 3.15 on the path, run the following commands.
 
 ```sh
@@ -27,7 +27,7 @@ for reproducibility because newer releases may emit another API version.
 ## Filter limits
 
 The CLI accepts API `[1,24]`. It rejects unknown tags, unexpected fields
-and unpaired UTF-16 surrogate escapes. Blood 0.0.20 limits JSON nesting
+and unpaired UTF-16 surrogate escapes. Blood 0.0.22 limits JSON nesting
 to 128 arrays and objects along one path. A valid Pandoc document with
 64 nested block quotes can exceed this limit. The filter exits nonzero
 without emitting a partial document.
