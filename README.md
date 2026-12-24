@@ -39,7 +39,7 @@ attributes and inlines. It can collect information or edit levels in place.
 
 ## Convert CommonMark without Pandoc
 
-<!-- Reader in lib/commonmark.blood and flags in cli/main.blood -->
+<!-- Reader in lib/commonmark.blood and lib/commonmark_inlines.blood, flags in cli/main.blood -->
 Pass `--from-commonmark` to read CommonMark instead of Pandoc JSON. Add
 `--html` for an HTML fragment, or omit it to emit Pandoc JSON. Neither
 command runs Pandoc.

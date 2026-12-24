@@ -6,7 +6,7 @@ values that Markdown alone cannot express, such as distinct citation
 hashes, empty short captions and complex table sections.
 
 <!-- Fixture discovery and assertions in tests/test_filter.py -->
-The [identity test](../test_filter.py) runs every JSON file through the
+The [identity test](../test_filter.py) runs every JSON file in this directory through the
 compiled filter, rereads the result with Pandoc and runs Pandoc with
 the filter attached. See the [compatibility plan](../../docs/compatibility.md)
 for the comparison rules.
@@ -39,6 +39,7 @@ the complete output, including the original attributes and inline content.
 
 ## CommonMark sources
 
+<!-- Stored and live comparisons in tests/test_commonmark.py -->
 The [commonmark](commonmark) directory pairs each Markdown source with
 Pandoc 3.15's JSON and HTML output. The [reader tests](../test_commonmark.py)
 use them without Pandoc. See [CommonMark support](../../docs/commonmark.md#test-against-pandoc)

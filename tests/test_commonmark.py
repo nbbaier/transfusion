@@ -13,6 +13,20 @@ CLI = str(ROOT / "transfusion")
 SOURCES = sorted((ROOT / "tests/fixtures/commonmark").glob("*.md"))
 
 
+# Documented in docs/commonmark.md. Expected text is our output for the body.
+DIFFERENCES = {
+    "```\nopen fence\n": "<pre><code>open fence</code></pre>\n",
+    "<style>\nopen\n": "<style>\nopen\n",
+    "- item\n<b>\n": "<ul>\n<li>item <b></li>\n</ul>\n",
+    "-     code\n\n- loose\n": (
+        "<ul>\n<li><pre><code>code</code></pre></li>\n<li><p>loose</p></li>\n</ul>\n"
+    ),
+    "one\rtwo": "<p>one two</p>\n",
+    "``` a\\`b\n": "<p>``` a`b</p>\n",
+    "![![alt](inner)](outer)\n": '<p><img src="outer" alt="alt" /></p>\n',
+}
+
+
 def convert(source, *args):
     # An empty environment leaves no PATH on which to find Pandoc.
     return subprocess.check_output([CLI, "--from-commonmark", *args], input=source, env={})
@@ -42,24 +56,19 @@ class StandaloneReader(unittest.TestCase):
                     html = subprocess.check_output([CLI, *flags], input=source.read_bytes(), env={})
                     self.assertEqual(html.decode(), expected.decode())
 
-    def test_unknown_option(self):
+    def assert_rejected(self, source, diagnostic, *args):
         result = subprocess.run(
-            [CLI, "--from-commonmark", "--htm"], input=b"text", capture_output=True, env={}
+            [CLI, "--from-commonmark", *args], input=source, capture_output=True, env={}
         )
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(result.stdout, b"")
-        self.assertIn(b"--htm", result.stderr)
+        self.assertIn(diagnostic, result.stderr)
+
+    def test_unknown_option(self):
+        self.assert_rejected(b"text", b"--htm", "--htm")
 
     def test_intentional_differences_from_pandoc(self):
-        # Each case is documented in docs/commonmark.md and follows the CommonMark spec.
-        for source, expected in {
-            "```\nopen fence\n": "<pre><code>open fence</code></pre>\n",
-            "- item\n<b>lazy</b>\n": "<ul>\n<li>item <b>lazy</b></li>\n</ul>\n",
-            "-     code\n\n- loose\n": (
-                "<ul>\n<li><pre><code>code</code></pre></li>\n<li><p>loose</p></li>\n</ul>\n"
-            ),
-            "![![alt](inner)](outer)\n": '<p><img src="outer" alt="alt" /></p>\n',
-        }.items():
+        for source, expected in DIFFERENCES.items():
             with self.subTest(source=source):
                 self.assertEqual(convert(source.encode(), "--html").decode(), expected)
 
@@ -71,12 +80,7 @@ class StandaloneReader(unittest.TestCase):
         ))
 
     def test_invalid_utf8(self):
-        result = subprocess.run(
-            [CLI, "--from-commonmark"], input=b"ok \xff", capture_output=True, env={}
-        )
-        self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(result.stdout, b"")
-        self.assertIn(b"UTF-8 at byte 3", result.stderr)
+        self.assert_rejected(b"ok \xff", b"UTF-8 at byte 3")
 
 
 class PandocReference(unittest.TestCase):
@@ -86,6 +90,12 @@ class PandocReference(unittest.TestCase):
                 expected = structural_json(source.with_suffix(".json").read_bytes())
                 reference = pandoc(source.read_bytes(), "-f", "commonmark", "--preserve-tabs", "-t", "json")
                 self.assertEqual(structural_json(reference), expected)
+
+    def test_documented_differences_still_differ(self):
+        for source in DIFFERENCES:
+            with self.subTest(source=source):
+                reference = pandoc(source.encode(), "-f", "commonmark", "--preserve-tabs", "-t", "json")
+                self.assertNotEqual(json.loads(convert(source.encode())), json.loads(reference))
 
     def test_fragments_match_the_html5_writer(self):
         for source in SOURCES:

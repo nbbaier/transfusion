@@ -33,9 +33,19 @@ items contain `Para` blocks.
 - Input must be valid UTF-8. The command reads the whole document before
   writing anything.
 - **Use trusted input.** Raw HTML, `javascript:` and other targets are kept.
-- Containers nested tens of thousands deep can exhaust the stack. The
-  command then exits nonzero without output. Pandoc JSON read back into
+- Thousands of nested containers or emphasis levels can exhaust the stack.
+  In testing, HTML output handled 4,000 nested quotes and crashed at 5,000.
+  A crash exits nonzero with nothing on stdout. Pandoc JSON read back into
   Transfusion has a [lower nesting limit](compatibility.md#filter-limits).
+
+## Known parser defects
+
+These come from the `md` package in Blood 0.0.20. Pandoc is correct in both.
+
+- An empty list item followed by two or more blank lines splits the list in
+  two. A single blank line works.
+- `---` directly after a link reference definition becomes text instead of
+  a thematic break. Put a blank line between them or use `***`.
 
 ## Differences from Pandoc
 
@@ -47,6 +57,10 @@ The reader follows the CommonMark specification where Pandoc 3.15 does not.
   or quotation's paragraph. Pandoc closes the container and starts a raw block.
 - A blank line after an indented code block counts when deciding whether a
   list is loose.
+
+- A lone carriage return is a line ending. Pandoc drops it.
+- A backtick fence cannot have a backtick in its info string, even escaped.
+  Pandoc opens a code block.
 
 Two more differences come from the parser and the writer.
 
