@@ -3,34 +3,102 @@ namespace transfusion
 /// Read CommonMark into the Pandoc document model. The `md` package parses the
 /// syntax. This reader builds the tree Pandoc's own CommonMark reader would.
 pub fn read_commonmark(source: str) -> Document {
-    let blocks: Vec<Block> = []
+    // The first container is the document. The rest are open quotes and lists.
+    let open: Vec<Container> = [new_container(.None)]
     md.parse_events(source, .CommonMark) { batch, mut inlines =>
         for i in 0..batch.events.len() {
             match batch.events[i] {
                 .Heading { level, text } => {
                     let content = read_inlines(text.slice(batch.text), mut inlines)
-                    blocks.push(.Header { heading: Triple { first: level.to_i64(), second: no_attr(), third: move content } })
+                    push_block(mut open, .Header { heading: Triple { first: level.to_i64(), second: no_attr(), third: move content } })
                 }
                 .Para { text, .. } => {
-                    blocks.push(.Para { inlines: read_inlines(text.slice(batch.text), mut inlines) })
+                    let content = read_inlines(text.slice(batch.text), mut inlines)
+                    let tight = md.is_tight_para(batch.events, i)
+                    push_block(mut open, if tight { .Plain { inlines: move content } } else { .Para { inlines: move content } })
                 }
-                .Rule => blocks.push(.HorizontalRule),
+                .Rule => push_block(mut open, .HorizontalRule),
                 .Code { info, text } => {
                     let attr = no_attr()
                     attr.classes = read_language(info.slice(batch.text), mut inlines)
                     let code = std.text.from_utf8_lossy(text.slice(batch.text))
                     if code.ends_with("\n") { code = code[0..code.len() - 1].clone() }
-                    blocks.push(.CodeBlock { content: Pair { first: move attr, second: move code } })
+                    push_block(mut open, .CodeBlock { content: Pair { first: move attr, second: move code } })
                 }
                 .Raw { text } => {
                     let html = std.text.from_utf8_lossy(text.slice(batch.text))
-                    blocks.push(.RawBlock { content: Pair { first: "html", second: move html } })
+                    push_block(mut open, .RawBlock { content: Pair { first: "html", second: move html } })
                 }
-                _ => {}
+                .Quote { count } => {
+                    for _ in 0..count { open.push(new_container(.None)) }
+                }
+                .EndQuote { count } => {
+                    for _ in 0..count {
+                        let quote = close_container(mut open)
+                        push_block(mut open, .BlockQuote { blocks: Blocks { items: move quote.blocks } })
+                    }
+                }
+                .Item { kind, position, .. } => {
+                    if position is .First { .. } {
+                        let numbering: Option<ListAttributes> = .None
+                        if kind is .Ordered { start } {
+                            numbering = .Some(read_numbering(source, batch.sources[i].start, start))
+                        }
+                        open.push(new_container(numbering))
+                    }
+                }
+                .EndItem => close_item(mut open),
+                .EndList { count, .. } => {
+                    for _ in 0..count {
+                        close_item(mut open)
+                        let list = close_container(mut open)
+                        push_block(mut open, if list.numbering is .Some(numbering) {
+                            .OrderedList { list: Pair { first: numbering, second: move list.items } }
+                        } else {
+                            .BulletList { items: move list.items }
+                        })
+                    }
+                }
+                // Tables are a GFM extension that the CommonMark flavor never emits.
+                .Table { .. } => {}
             }
         }
     }
-    Document { version: [1, 24], meta: Map.new(), blocks: move blocks }
+    Document { version: [1, 24], meta: Map.new(), blocks: close_container(mut open).blocks }
+}
+
+/// An open document, quote or list. A list moves `blocks` to `items` after each item.
+priv struct Container {
+    numbering: Option<ListAttributes>,
+    items: Vec<Blocks>,
+    blocks: Vec<Block>,
+}
+
+priv fn new_container(numbering: Option<ListAttributes>) -> Container {
+    Container { numbering: numbering, items: [], blocks: [] }
+}
+
+priv fn close_container(mut open: Vec<Container>) -> Container {
+    open.pop() ?? new_container(.None)
+}
+
+priv fn push_block(mut open: Vec<Container>, move block: Block) {
+    let last = open.len() - 1
+    open[last].blocks.push(move block)
+}
+
+priv fn close_item(mut open: Vec<Container>) {
+    let last = open.len() - 1
+    let blocks = std.mem.replace(mut open[last].blocks, [])
+    open[last].items.push(Blocks { items: move blocks })
+}
+
+/// `md` reports the starting number. The delimiter after it is only in the source.
+priv fn read_numbering(source: str, marker: u64, start: u64) -> ListAttributes {
+    let at = marker
+    while at < source.len() && source.byte(at) != '.' && source.byte(at) != ')' { at += 1 }
+    let delimiter: ListNumberDelim = if at < source.len() && source.byte(at) == ')' { .OneParen } else { .Period }
+    ListAttributes { values: Triple { first: start.to_i64(), second: .Decimal, third: delimiter } }
 }
 
 priv fn no_attr() -> Attr {
