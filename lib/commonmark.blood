@@ -5,7 +5,9 @@ namespace transfusion
 pub fn read_commonmark(source: str) -> Document {
     // The first container is the document. The rest are open quotes and lists.
     let open: Vec<Container> = [new_container(.None)]
-    md.parse_events(source, .CommonMark) { batch, mut inlines =>
+    // CommonMark requires replacing NUL.
+    let clean = source.replace("\0", "\u{fffd}")
+    md.parse_events(clean, .CommonMark) { batch, mut inlines =>
         for i in 0..batch.events.len() {
             match batch.events[i] {
                 .Heading { level, text } => {
@@ -42,7 +44,7 @@ pub fn read_commonmark(source: str) -> Document {
                     if position is .First { .. } {
                         let numbering: Option<ListAttributes> = .None
                         if kind is .Ordered { start } {
-                            numbering = .Some(read_numbering(source, batch.sources[i].start, start))
+                            numbering = .Some(read_numbering(clean, batch.sources[i].start, start))
                         }
                         open.push(new_container(numbering))
                     }

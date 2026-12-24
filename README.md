@@ -15,7 +15,8 @@ including lists, tables, figures, notes, citations and literal content.
 
 <!-- Workspace entry point in cli/package.blood and integration test in tests/test_filter.py -->
 Tested with Blood 0.0.20, Clang 17, Pandoc 3.15 (JSON API 1.24) and Python 3.
-Run these commands from the repository root.
+Run these commands from the repository root. The first build downloads
+Blood's `md` package at the version pinned in `package.lock`.
 
 ```sh
 blood build filter.main -o ./transfusion
@@ -35,6 +36,23 @@ printf '# Title\n\n### Section\n' | pandoc -f markdown --filter ./examples/promo
 In Blood, `transfusion.walk_headings` visits metadata first, then body blocks,
 including nested notes. The callback receives a mutable level and read-only
 attributes and inlines. It can collect information or edit levels in place.
+
+## Convert CommonMark without Pandoc
+
+<!-- Reader in lib/commonmark.blood and flags in cli/main.blood -->
+Pass `--from-commonmark` to read CommonMark instead of Pandoc JSON. Add
+`--html` for an HTML fragment, or omit it to emit Pandoc JSON. Neither
+command runs Pandoc.
+
+```sh
+printf '# Menu\n\n- *café*\n- **tea**\n' | ./transfusion --from-commonmark --html
+printf '# Menu\n' | ./transfusion --from-commonmark | pandoc -f json -t latex
+```
+
+In Blood, call `transfusion.read_commonmark(source)`. See
+[CommonMark support](docs/commonmark.md) for the supported syntax,
+limitations and differences from Pandoc. Use trusted input because raw
+HTML and link targets pass through unchanged.
 
 ## Render HTML fragments
 
@@ -71,4 +89,5 @@ python3 -B -m unittest discover -s tests
 
 <!-- Project planning documents in docs/ -->
 - [Roadmap](docs/roadmap.md) outlines the path to standalone conversion.
+- [CommonMark support](docs/commonmark.md) lists the syntax the reader accepts.
 - [Compatibility plan](docs/compatibility.md) describes how to test the filter and HTML writer against Pandoc.

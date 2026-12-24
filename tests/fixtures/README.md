@@ -36,3 +36,10 @@ The [nested heading fixture](headings.json) combines multiple containers
 in one document. Its level-one title stays fixed while the eight other
 headings move up one level. The [rewrite test](../test_headings.py) checks
 the complete output, including the original attributes and inline content.
+
+## CommonMark sources
+
+The [commonmark](commonmark) directory pairs each Markdown source with
+Pandoc 3.15's JSON and HTML output. The [reader tests](../test_commonmark.py)
+use them without Pandoc. See [CommonMark support](../../docs/commonmark.md#test-against-pandoc)
+for the commands that regenerate them.

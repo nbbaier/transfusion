@@ -1,0 +1,478 @@
+{
+  "pandoc-api-version": [
+    1,
+    24
+  ],
+  "meta": {},
+  "blocks": [
+    {
+      "t": "Header",
+      "c": [
+        1,
+        [
+          "",
+          [],
+          []
+        ],
+        [
+          {
+            "t": "Str",
+            "c": "Field"
+          },
+          {
+            "t": "Space"
+          },
+          {
+            "t": "Emph",
+            "c": [
+              {
+                "t": "Str",
+                "c": "notes"
+              }
+            ]
+          }
+        ]
+      ]
+    },
+    {
+      "t": "Para",
+      "c": [
+        {
+          "t": "Str",
+          "c": "A"
+        },
+        {
+          "t": "Space"
+        },
+        {
+          "t": "Strong",
+          "c": [
+            {
+              "t": "Str",
+              "c": "short"
+            }
+          ]
+        },
+        {
+          "t": "Space"
+        },
+        {
+          "t": "Str",
+          "c": "guide"
+        },
+        {
+          "t": "Space"
+        },
+        {
+          "t": "Str",
+          "c": "to"
+        },
+        {
+          "t": "Space"
+        },
+        {
+          "t": "Link",
+          "c": [
+            [
+              "",
+              [],
+              []
+            ],
+            [
+              {
+                "t": "Str",
+                "c": "tea"
+              },
+              {
+                "t": "Space"
+              },
+              {
+                "t": "Str",
+                "c": "&"
+              },
+              {
+                "t": "Space"
+              },
+              {
+                "t": "Str",
+                "c": "biscuits"
+              }
+            ],
+            [
+              "https://example.com/tea?a=1&b=2",
+              "The \"guide\""
+            ]
+          ]
+        },
+        {
+          "t": "SoftBreak"
+        },
+        {
+          "t": "Str",
+          "c": "by"
+        },
+        {
+          "t": "Space"
+        },
+        {
+          "t": "Link",
+          "c": [
+            [
+              "",
+              [],
+              []
+            ],
+            [
+              {
+                "t": "Str",
+                "c": "tea@example.com"
+              }
+            ],
+            [
+              "mailto:tea@example.com",
+              ""
+            ]
+          ]
+        },
+        {
+          "t": "Str",
+          "c": "."
+        },
+        {
+          "t": "LineBreak"
+        },
+        {
+          "t": "Str",
+          "c": "Brew"
+        },
+        {
+          "t": "Space"
+        },
+        {
+          "t": "Str",
+          "c": "for"
+        },
+        {
+          "t": "Space"
+        },
+        {
+          "t": "Code",
+          "c": [
+            [
+              "",
+              [],
+              []
+            ],
+            "t < 5"
+          ]
+        },
+        {
+          "t": "Space"
+        },
+        {
+          "t": "Str",
+          "c": "minutes."
+        },
+        {
+          "t": "Space"
+        },
+        {
+          "t": "Image",
+          "c": [
+            [
+              "",
+              [],
+              []
+            ],
+            [
+              {
+                "t": "Str",
+                "c": "A"
+              },
+              {
+                "t": "Space"
+              },
+              {
+                "t": "Emph",
+                "c": [
+                  {
+                    "t": "Str",
+                    "c": "green"
+                  }
+                ]
+              },
+              {
+                "t": "Space"
+              },
+              {
+                "t": "Str",
+                "c": "cup"
+              }
+            ],
+            [
+              "cup.png",
+              "Cup"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "t": "Header",
+      "c": [
+        2,
+        [
+          "",
+          [],
+          []
+        ],
+        [
+          {
+            "t": "Str",
+            "c": "Steps"
+          }
+        ]
+      ]
+    },
+    {
+      "t": "OrderedList",
+      "c": [
+        [
+          1,
+          {
+            "t": "Decimal"
+          },
+          {
+            "t": "Period"
+          }
+        ],
+        [
+          [
+            {
+              "t": "Para",
+              "c": [
+                {
+                  "t": "Str",
+                  "c": "Boil"
+                },
+                {
+                  "t": "Space"
+                },
+                {
+                  "t": "Str",
+                  "c": "water:"
+                }
+              ]
+            },
+            {
+              "t": "CodeBlock",
+              "c": [
+                [
+                  "",
+                  [
+                    "sh"
+                  ],
+                  []
+                ],
+                "kettle --temp 80 && echo \"<ready>\""
+              ]
+            }
+          ],
+          [
+            {
+              "t": "Para",
+              "c": [
+                {
+                  "t": "Str",
+                  "c": "Choose"
+                },
+                {
+                  "t": "Space"
+                },
+                {
+                  "t": "Str",
+                  "c": "a"
+                },
+                {
+                  "t": "Space"
+                },
+                {
+                  "t": "Str",
+                  "c": "leaf."
+                }
+              ]
+            },
+            {
+              "t": "BulletList",
+              "c": [
+                [
+                  {
+                    "t": "Plain",
+                    "c": [
+                      {
+                        "t": "Str",
+                        "c": "Green"
+                      }
+                    ]
+                  },
+                  {
+                    "t": "BulletList",
+                    "c": [
+                      [
+                        {
+                          "t": "Plain",
+                          "c": [
+                            {
+                              "t": "Emph",
+                              "c": [
+                                {
+                                  "t": "Str",
+                                  "c": "Sencha"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ],
+                      [
+                        {
+                          "t": "Plain",
+                          "c": [
+                            {
+                              "t": "Str",
+                              "c": "Gyokuro"
+                            }
+                          ]
+                        }
+                      ]
+                    ]
+                  }
+                ],
+                [
+                  {
+                    "t": "Plain",
+                    "c": [
+                      {
+                        "t": "Str",
+                        "c": "Black"
+                      }
+                    ]
+                  }
+                ]
+              ]
+            }
+          ]
+        ]
+      ]
+    },
+    {
+      "t": "BlockQuote",
+      "c": [
+        {
+          "t": "Para",
+          "c": [
+            {
+              "t": "Str",
+              "c": "Patience,"
+            },
+            {
+              "t": "Space"
+            },
+            {
+              "t": "Str",
+              "c": "said"
+            },
+            {
+              "t": "Space"
+            },
+            {
+              "t": "Str",
+              "c": "the"
+            },
+            {
+              "t": "Space"
+            },
+            {
+              "t": "Str",
+              "c": "host:"
+            }
+          ]
+        },
+        {
+          "t": "BulletList",
+          "c": [
+            [
+              {
+                "t": "Plain",
+                "c": [
+                  {
+                    "t": "Str",
+                    "c": "warm"
+                  },
+                  {
+                    "t": "Space"
+                  },
+                  {
+                    "t": "Str",
+                    "c": "the"
+                  },
+                  {
+                    "t": "Space"
+                  },
+                  {
+                    "t": "Str",
+                    "c": "pot"
+                  }
+                ]
+              }
+            ],
+            [
+              {
+                "t": "BlockQuote",
+                "c": [
+                  {
+                    "t": "Para",
+                    "c": [
+                      {
+                        "t": "Str",
+                        "c": "then"
+                      },
+                      {
+                        "t": "Space"
+                      },
+                      {
+                        "t": "Str",
+                        "c": "wait"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          ]
+        },
+        {
+          "t": "HorizontalRule"
+        }
+      ]
+    },
+    {
+      "t": "CodeBlock",
+      "c": [
+        [
+          "",
+          [],
+          []
+        ],
+        "plain    code"
+      ]
+    },
+    {
+      "t": "RawBlock",
+      "c": [
+        "html",
+        "<aside>Raw <b>HTML</b></aside>\n"
+      ]
+    }
+  ]
+}

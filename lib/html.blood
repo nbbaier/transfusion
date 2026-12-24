@@ -42,7 +42,8 @@ priv fn render_fragment(doc: Document, prefix: str) -> str {
     let html = ""
     let notes = Footnotes { prefix: prefix.clone(), bodies: [], in_link: false, deferred: "" }
     render_sequence(doc.blocks, true, "", mut html, mut notes)
-    if !html.is_empty() { html.push("\n") }
+    // A final raw block can supply its own newline.
+    if !html.is_empty() && !html.ends_with("\n") { html.push("\n") }
     if !notes.bodies.is_empty() {
         html.push("<section id=\"${prefix}footnotes\" class=\"footnotes footnotes-end-of-document\" role=\"doc-endnotes\">\n<hr />\n<ol>\n")
         for note in notes.bodies { html.push(note) }

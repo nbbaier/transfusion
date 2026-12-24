@@ -82,6 +82,9 @@ byte for byte with Pandoc 3.15 using this command.
 pandoc -f json -t html5 --wrap=none --math-method=mathjax < tests/fixtures/literal-content.json
 ```
 
+The [CommonMark tests](../tests/test_commonmark.py) cover the standalone
+reader. See [CommonMark support](commonmark.md#test-against-pandoc).
+
 ### Output rules and differences
 
 - Only body blocks appear in the fragment. Lines stay unwrapped. Soft

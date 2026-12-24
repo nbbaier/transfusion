@@ -1,10 +1,10 @@
 namespace transfusion
 
-priv fn read_inlines(text: [u8], mut parser: md.Inlines) -> Inlines {
+priv fn read_inlines(source: [u8], mut parser: md.Inlines) -> Inlines {
     // The last entry collects the innermost open element's content.
     let open: Vec<Inlines> = [Inlines { items: [] }]
     let targets: Vec<Pair<str, str>> = []
-    parser.parse(text) { event =>
+    parser.parse(source) { event =>
         match event {
             .Text { text } => push_text(mut open, std.text.from_utf8_lossy(text)),
             .Break { kind } => push_inline(mut open, if kind is .Hard { .LineBreak } else { .SoftBreak }),

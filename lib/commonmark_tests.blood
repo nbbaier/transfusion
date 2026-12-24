@@ -1,0 +1,29 @@
+namespace transfusion
+
+test "read a loose ordered list holding a quoted link" {
+    let doc = read_commonmark("3) *a*\n\n   > [b](/c \"d\")\n")
+    let link: Inline = .Link { content: Triple {
+        first: no_attr(),
+        second: Inlines { items: [.Str { text: "b" }] },
+        third: Pair { first: "/c", second: "d" },
+    } }
+    let item: Vec<Block> = [
+        .Para { inlines: Inlines { items: [.Emph { inlines: Inlines { items: [.Str { text: "a" }] } }] } },
+        .BlockQuote { blocks: Blocks { items: [.Para { inlines: Inlines { items: [move link] } }] } },
+    ]
+    let expected: Vec<Block> = [.OrderedList { list: Pair {
+        first: ListAttributes { values: Triple { first: 3, second: .Decimal, third: .OneParen } },
+        second: [Blocks { items: move item }],
+    } }]
+    assert doc.version == [1, 24]
+    assert doc.blocks == expected
+    assert decode(encode(doc))?.blocks == expected
+}
+
+test "join adjacent formatting without joining the words inside" {
+    let doc = read_commonmark("_a_*b*")
+    let expected: Vec<Block> = [.Para { inlines: Inlines { items: [
+        .Emph { inlines: Inlines { items: [.Str { text: "a" }, .Str { text: "b" }] } },
+    ] } }]
+    assert doc.blocks == expected
+}

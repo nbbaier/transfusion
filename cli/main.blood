@@ -3,6 +3,15 @@ namespace filter
 // Identity is independent of the target format Pandoc passes as an argument.
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError, std.json.Bad } {
     let args = std.os.args()
+    let from_commonmark = args.contains("--from-commonmark")
+    if from_commonmark {
+        for arg in args {
+            if arg != "--from-commonmark" && arg != "--html" {
+                std.sys.Stdio.eprintln("Unexpected argument with --from-commonmark: $arg")
+                return 1
+            }
+        }
+    }
     let input = std.bytes.Bytes.new()
     while std.sys.Stdio.read_in(mut input)? > 0 {}
     let source = input.to_str() catch {
@@ -11,13 +20,12 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError
             return 1
         }
     }
-    let from_commonmark = args.len() > 0 && args[0] == "--from-commonmark"
     let doc = if from_commonmark { transfusion.read_commonmark(source) } else { transfusion.decode(source)? }
     if doc.version != [1, 24] {
         std.sys.Stdio.eprintln("Unsupported pandoc-api-version: ${std.json.encode(doc.version)}. Expected [1,24].")
         return 1
     }
-    if args.len() == 1 && args[0] == "--html" {
+    if args.contains("--html") && (from_commonmark || args.len() == 1) {
         let html = transfusion.render_html(doc)
         std.sys.Stdio.write_out(html)?
     } else {
