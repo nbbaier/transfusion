@@ -27,3 +27,27 @@ test "join adjacent formatting without joining the words inside" {
     ] } }]
     assert doc.blocks == expected
 }
+
+test "read a GFM task list, struck text and a table" {
+    let doc = read_gfm("# A b\n\n- [x] ~~c~~\n- d\n\n| e |\n|:-:|\n| www.f.g |\n")
+    let plain = read_commonmark("# A b\n\n- [x] ~~c~~\n")
+    assert plain.blocks.len() == 2
+    assert doc.blocks.len() == 4
+    let .Header { heading } = doc.blocks[0] else { fail std.NotFound {} }
+    assert heading.second.identifier == "a-b"
+    let task: Vec<Blocks> = [Blocks { items: [.Plain { inlines: Inlines { items: [
+        .Str { text: "☒" },
+        .Space,
+        .Strikeout { inlines: Inlines { items: [.Str { text: "c" }] } },
+    ] } }] }]
+    assert doc.blocks[1] == .BulletList { items: move task }
+    let .Table { table } = doc.blocks[3] else { fail std.NotFound {} }
+    assert table.columns == [Pair { first: .AlignCenter, second: .ColWidthDefault }]
+    let link: Inline = .Link { content: Triple {
+        first: no_attr(),
+        second: Inlines { items: [.Str { text: "www.f.g" }] },
+        third: Pair { first: "http://www.f.g", second: "" },
+    } }
+    assert table.bodies[0].rows[0].values.second[0].blocks.items == [.Plain { inlines: Inlines { items: [move link] } }]
+    assert decode(encode(doc))?.blocks == doc.blocks
+}

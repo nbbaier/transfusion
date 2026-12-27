@@ -27,9 +27,11 @@ items contain `Para` blocks.
 
 ## Limitations
 
-- Pandoc Markdown and GitHub extensions are not read. This includes tables,
-  footnotes, strikeout, task lists, math, attributes, metadata, smart
-  punctuation and bare URL links.
+- Tables, strikeout, task lists and bare URL links need [`-f gfm`](gfm.md).
+  Pandoc Markdown extensions are not read. This includes footnotes, math,
+  attributes, metadata and smart punctuation.
+- Text is not converted to Unicode's composed form (NFC) as Pandoc does.
+  `e` followed by a combining acute accent stays two characters.
 - Input must be valid UTF-8. The command reads the whole document before
   writing anything.
 - **Use trusted input.** Raw HTML, `javascript:` and other targets are kept.
@@ -74,7 +76,7 @@ code, like Pandoc with `--preserve-tabs`.
 
 ## Test against Pandoc
 
-The [tests](../tests/test_commonmark.py) convert each
+The [tests](../tests/test_markdown.py) convert each
 [fixture](../tests/fixtures/commonmark) in an empty environment and compare
 the result with stored output. A separate class checks the stored output
 against Pandoc. To regenerate it after editing a source, run the following.

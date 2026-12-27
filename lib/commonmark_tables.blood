@@ -1,0 +1,50 @@
+namespace transfusion
+
+/// A pipe table has one header row and one body. `text` holds its lines,
+/// `columns` the parsed header, and `body` the offset of the first body row.
+priv fn read_table(text: [u8], columns: [md.TableColumn], body: u64, mut parser: md.Inlines) -> Table {
+    let widths: Vec<Pair<Alignment, ColWidth>> = []
+    let head: Vec<Cell> = []
+    for column in columns {
+        let alignment: Alignment = match column.align {
+            .None => .AlignDefault,
+            .Left => .AlignLeft,
+            .Right => .AlignRight,
+            .Center => .AlignCenter,
+        }
+        widths.push(Pair { first: alignment, second: .ColWidthDefault })
+        head.push(read_cell(column.cell.slice(text), mut parser))
+    }
+    let rows: Vec<Row> = []
+    let cells: Vec<md.Span> = []
+    let at = body
+    while at < text.len() {
+        let end = std.bytes.find_byte(text, at, text.len(), '\n')
+        let line = text[at..end]
+        md.split_table_row(line, mut cells)
+        // Every row has the header's width. Extra cells are dropped.
+        let row: Vec<Cell> = []
+        for i in 0..columns.len() {
+            row.push(read_cell(if i < cells.len() { cells[i].slice(line) } else { line[0..0] }, mut parser))
+        }
+        rows.push(Row { values: Pair { first: no_attr(), second: move row } })
+        at = end + 1
+    }
+    Table {
+        attr: no_attr(),
+        caption: Caption { values: Pair { first: .None, second: Blocks { items: [] } } },
+        columns: move widths,
+        head: TableSection { values: Pair { first: no_attr(), second: [Row { values: Pair { first: no_attr(), second: move head } }] } },
+        bodies: [TableBody { attr: no_attr(), row_header_columns: 0, head: [], rows: move rows }],
+        foot: TableSection { values: Pair { first: no_attr(), second: [] } },
+    }
+}
+
+priv fn read_cell(source: [u8], mut parser: md.Inlines) -> Cell {
+    let reader = new_inline_reader()
+    parser.parse_cell(source) { event => read_inline(mut reader, event) }
+    let content = close_inlines(mut reader.open)
+    let blocks: Vec<Block> = []
+    if !content.items.is_empty() { blocks.push(.Plain { inlines: move content }) }
+    Cell { attr: no_attr(), alignment: .AlignDefault, row_span: 1, col_span: 1, blocks: Blocks { items: move blocks } }
+}

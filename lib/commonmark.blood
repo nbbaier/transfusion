@@ -3,19 +3,31 @@ namespace transfusion
 /// Read CommonMark into the Pandoc document model. The `md` package parses the
 /// syntax. This reader builds the tree Pandoc's own CommonMark reader would.
 pub fn read_commonmark(source: str) -> Document {
+    read_markdown(source, .CommonMark)
+}
+
+/// Read GitHub Flavored Markdown as Pandoc's `gfm` reader would.
+pub fn read_gfm(source: str) -> Document {
+    read_markdown(source, .Gfm)
+}
+
+priv fn read_markdown(source: str, flavor: md.Flavor) -> Document {
     // The first container is the document. The rest are open quotes and lists.
     let open: Vec<Container> = [new_container(.None)]
+    let headings: Map<str, u64> = Map.new()
     // CommonMark requires replacing NUL.
     let clean = source.replace("\0", "\u{fffd}")
-    md.parse_events(clean, .CommonMark) { batch, mut inlines =>
+    md.parse_events(clean, flavor) { batch, mut inlines =>
         for i in 0..batch.events.len() {
             match batch.events[i] {
                 .Heading { level, text } => {
                     let content = read_inlines(text.slice(batch.text), mut inlines)
-                    push_block(mut open, .Header { heading: Triple { first: level.to_i64(), second: no_attr(), third: move content } })
+                    let attr = no_attr()
+                    if flavor is .Gfm { attr.identifier = heading_identifier(content, mut headings) }
+                    push_block(mut open, .Header { heading: Triple { first: level.to_i64(), second: move attr, third: move content } })
                 }
                 .Para { text, .. } => {
-                    let content = read_inlines(text.slice(batch.text), mut inlines)
+                    let content = after_task_marker(mut open, read_inlines(text.slice(batch.text), mut inlines))
                     let tight = md.is_tight_para(batch.events, i)
                     push_block(mut open, if tight { .Plain { inlines: move content } } else { .Para { inlines: move content } })
                 }
@@ -40,29 +52,34 @@ pub fn read_commonmark(source: str) -> Document {
                         push_block(mut open, .BlockQuote { blocks: Blocks { items: move quote.blocks } })
                     }
                 }
-                .Item { kind, position, .. } => {
-                    if position is .First { .. } {
+                .Item { kind, position, task } => {
+                    let last = open.len() - 1
+                    // Pandoc ends a bullet list where task items meet plain ones.
+                    let mixed = kind is .Bullet && open[last].tasks != !(task is .None)
+                    if position is .Next && mixed { close_list(mut open) }
+                    if position is .First { .. } || mixed {
                         let numbering: Option<ListAttributes> = .None
                         if kind is .Ordered { start } {
                             numbering = .Some(read_numbering(clean, batch.sources[i].start, start))
                         }
                         open.push(new_container(numbering))
                     }
+                    let list = open.len() - 1
+                    open[list].tasks = !(task is .None)
+                    open[list].marker = read_task_marker(clean, batch.sources[i].start, kind, task)
                 }
                 .EndItem => close_item(mut open),
                 .EndList { count, .. } => {
                     for _ in 0..count {
                         close_item(mut open)
-                        let list = close_container(mut open)
-                        push_block(mut open, if list.numbering is .Some(numbering) {
-                            .OrderedList { list: Pair { first: numbering, second: move list.items } }
-                        } else {
-                            .BulletList { items: move list.items }
-                        })
+                        close_list(mut open)
                     }
                 }
-                // Tables are a GFM extension that the CommonMark flavor never emits.
-                .Table { .. } => {}
+                .Table { text, layout } => {
+                    let columns = batch.columns[layout.start..layout.end]
+                    let table = read_table(text.slice(batch.text), columns, layout.body, mut inlines)
+                    push_block(mut open, .Table { table: move table })
+                }
             }
         }
     }
@@ -70,14 +87,45 @@ pub fn read_commonmark(source: str) -> Document {
 }
 
 /// An open document, quote or list. A list moves `blocks` to `items` after each item.
+/// `marker` waits for the first paragraph of a task item, and `tasks` records
+/// whether the list's latest item was one.
 priv struct Container {
     numbering: Option<ListAttributes>,
     items: Vec<Blocks>,
     blocks: Vec<Block>,
+    marker: Vec<Inline>,
+    tasks: bool,
 }
 
 priv fn new_container(numbering: Option<ListAttributes>) -> Container {
-    Container { numbering: numbering, items: [], blocks: [] }
+    Container { numbering: numbering, items: [], blocks: [], marker: [], tasks: false }
+}
+
+priv fn close_list(mut open: Vec<Container>) {
+    let list = close_container(mut open)
+    push_block(mut open, if list.numbering is .Some(numbering) {
+        .OrderedList { list: Pair { first: numbering, second: move list.items } }
+    } else {
+        .BulletList { items: move list.items }
+    })
+}
+
+/// Pandoc writes a bullet item's checkbox as a ballot box. It has no ordered
+/// task lists, so there the brackets return as the text they were.
+priv fn read_task_marker(source: str, item: u64, kind: md.ListKind, task: md.TaskState) -> Vec<Inline> {
+    if task is .None { return [] }
+    if kind is .Bullet { return [.Str { text: if task is .Checked { "☒" } else { "☐" } }, .Space] }
+    if task is .Unchecked { return [.Str { text: "[" }, .Space, .Str { text: "]" }, .Space] }
+    let at = source.find_from("[", item) ?? item
+    [.Str { text: source[at..at + 3].clone() }, .Space]
+}
+
+priv fn after_task_marker(mut open: Vec<Container>, move content: Inlines) -> Inlines {
+    let last = open.len() - 1
+    if open[last].marker.is_empty() { return content }
+    let items = std.mem.replace(mut open[last].marker, [])
+    for inline in content.items { append_inline(mut items, inline.clone()) }
+    Inlines { items: move items }
 }
 
 priv fn close_container(mut open: Vec<Container>) -> Container {
@@ -93,6 +141,7 @@ priv fn close_item(mut open: Vec<Container>) {
     let last = open.len() - 1
     let blocks = std.mem.replace(mut open[last].blocks, [])
     open[last].items.push(Blocks { items: move blocks })
+    open[last].marker.clear()
 }
 
 /// `md` reports the starting number. The delimiter after it is only in the source.

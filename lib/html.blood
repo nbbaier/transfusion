@@ -52,11 +52,11 @@ priv fn render_fragment(doc: Document, prefix: str) -> str {
     html
 }
 
-priv fn render_blocks(blocks: Vec<Block>, mut html: str, mut notes: Footnotes) {
+priv fn render_blocks(blocks: [Block], mut html: str, mut notes: Footnotes) {
     render_sequence(blocks, false, "", mut html, mut notes)
 }
 
-priv fn render_sequence(blocks: Vec<Block>, top_level: bool, backlink: str, mut html: str, mut notes: Footnotes) {
+priv fn render_sequence(blocks: [Block], top_level: bool, backlink: str, mut html: str, mut notes: Footnotes) {
     let start = html.len()
     for i in 0..blocks.len() {
         let block = blocks[i]
@@ -118,7 +118,11 @@ priv fn wrapped(open: str, content: Inlines, close: str, mut html: str, mut note
 }
 
 priv fn render_inlines(sequence: Inlines, mut html: str, mut notes: Footnotes) {
-    for inline in sequence.items {
+    render_inline_items(sequence.items, mut html, mut notes)
+}
+
+priv fn render_inline_items(items: [Inline], mut html: str, mut notes: Footnotes) {
+    for inline in items {
         match inline {
             .Str { text } => html.push(escape_text(text)),
             .Space => html.push(" "),

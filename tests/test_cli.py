@@ -190,6 +190,32 @@ class HtmlFragment(unittest.TestCase):
         self.assertEqual(html, reference)
         return html
 
+    def test_task_lists(self):
+        ballot = {"t": "Str", "c": "\u2610"}
+        marked = {"t": "Str", "c": "\u2612"}
+        space, word = {"t": "Space"}, {"t": "Str", "c": "a"}
+        plain = lambda *inlines: {"t": "Plain", "c": list(inlines)}
+        para = lambda *inlines: {"t": "Para", "c": list(inlines)}
+        bullets = lambda *items: {"t": "BulletList", "c": [list(item) for item in items]}
+        numbering = [1, {"t": "Decimal"}, {"t": "Period"}]
+        for name, block, expected in [
+            ("tasks", bullets([plain(ballot, space, word)], [plain(marked, space, word)]), "task-list"),
+            ("box alone", bullets([plain(ballot)]), "task-list"),
+            ("box and space", bullets([plain(marked, space)]), "task-list"),
+            ("paragraphs", bullets([para(marked, space, word), para(word), bullets([plain(word)])]), "<p><label>"),
+            ("nested", bullets([plain(marked, space, word), bullets([plain(ballot, space, word)])]), "</label>\n<ul"),
+            ("mixed", bullets([plain(ballot, space, word)], [plain(word)]), "<ul>\n<li><label>"),
+            ("no space", bullets([plain(marked, word)]), "<li>\u2612a</li>"),
+            ("soft break", bullets([plain(ballot, {"t": "SoftBreak"}, word)]), "<li>\u2610 a</li>"),
+            ("later block", bullets([para(word), plain(ballot, space, word)]), "\n\u2610 a</li>"),
+            ("ordered", {"t": "OrderedList", "c": [numbering, [[plain(ballot, space, word)]]]}, '<ol type="1">'),
+            ("note", bullets([plain(ballot, space, word, {"t": "Note", "c": [para(word)]})]), "</sup></a></label>"),
+        ]:
+            with self.subTest(name=name):
+                document = {"pandoc-api-version": [1, 24], "meta": {}, "blocks": [block]}
+                html = self.compare_document(json.dumps(document).encode())
+                self.assertIn(expected, html.decode())
+
     def test_paragraph_with_formatted_unicode(self):
         self.assert_fragment("A *café* and **tea**.\n", "<p>A <em>café</em> and <strong>tea</strong>.</p>\n")
 

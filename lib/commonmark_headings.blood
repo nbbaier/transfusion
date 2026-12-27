@@ -1,0 +1,34 @@
+namespace transfusion
+
+/// Build a heading's identifier as GitHub and Pandoc's `gfm_auto_identifiers`
+/// do. `used` counts each identifier so that repeats get a numeric suffix.
+priv fn heading_identifier(content: Inlines, mut used: Map<str, u64>) -> str {
+    let text = ""
+    heading_text(content, mut text)
+    let base = ""
+    for c in std.text.lower(text).chars() {
+        if std.text.is_whitespace(c) {
+            base.push("-")
+        } else if std.text.is_alphanumeric(c) || c == 0x2d || is_heading_mark(c) {
+            std.text.push_char(mut base, c)
+        }
+    }
+    let seen = used.lookup(base) ?? 0
+    used.insert(base.clone(), seen + 1)
+    if seen == 0 { base } else { "$base-$seen" }
+}
+
+priv fn heading_text(sequence: Inlines, mut text: str) {
+    for inline in sequence.items {
+        match inline {
+            .Str { text: word } => text.push(word),
+            .Space | .SoftBreak | .LineBreak => text.push(" "),
+            .Emph { inlines } | .Strong { inlines } | .Strikeout { inlines } => heading_text(inlines, mut text),
+            .Link { content } | .Image { content } => heading_text(content.second, mut text),
+            .Code { content } => text.push(content.second),
+            // Pandoc reads a raw line break as a space and drops other markup.
+            .RawInline { content } => if content.second.starts_with("<br") { text.push(" ") },
+            _ => (),
+        }
+    }
+}
