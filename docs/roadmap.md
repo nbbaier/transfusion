@@ -1,8 +1,12 @@
 # Roadmap
 
 Each release takes over one more part of the conversion pipeline from Pandoc.
-These are proposed milestones. Track individual tasks in
-[GitHub Issues](https://github.com/nbbaier/transfusion/issues).
+v0.1 to v0.3 are released. Later milestones are proposals. Track individual
+tasks in [GitHub Issues](https://github.com/nbbaier/transfusion/issues).
+
+Writers come before readers. Markdown is the main input, and LaTeX, HTML
+and Typst are the outputs wanted first. Blood's `md` package stays the only
+Markdown parser. Syntax it lacks is contributed to Blood, not parsed here.
 
 ## v0.1 — Document model and JSON filters
 
@@ -31,7 +35,40 @@ the entire model.
 6. Connect the Markdown reader to the HTML writer. Run the end-to-end suite
    without a Pandoc executable on the runtime path.
 
-## Later — More formats
+## v0.4 — GitHub Flavored Markdown
 
-7. Prioritize additional readers, writers, and Pandoc Markdown extensions
-   from real documents that users want to convert.
+7. Run the Blood checks and the Pandoc comparison suite in CI.
+8. Select formats with `-f` and `-t` like Pandoc. Keep the bare target
+   argument that Pandoc passes to a JSON filter.
+9. Read GitHub Flavored Markdown through the `md` package's GFM dialect.
+   This adds pipe tables, strikethrough, task lists and extended autolinks.
+   Compare with `pandoc -f gfm`.
+10. Run the CommonMark and GFM specification examples through Transfusion
+    and Pandoc. Record every difference.
+
+## v0.5 — LaTeX and Typst output
+
+11. Write LaTeX fragments. Compare with Pandoc's LaTeX writer on the shared
+    JSON fixtures.
+12. Write Typst fragments the same way.
+
+## v0.6 — HTML input
+
+13. Read HTML into the document tree. Blood's `html` package builds and
+    escapes HTML but does not parse it, so this needs a tokenizer and tree
+    builder. Offer them to Blood if they are useful on their own.
+
+## Alongside — Pandoc Markdown through `md`
+
+The `md` package in Blood 0.0.22 has no footnotes, math, attributes or
+YAML metadata. The document model and all writers already handle them.
+Contribute footnotes and math to Blood first because LaTeX output depends
+on them most. Read each one here after a Blood release includes it. Until
+then, such documents reach Transfusion as JSON from Pandoc's reader.
+
+## Later
+
+- Standalone pages with a title and metadata, once a reader supplies metadata.
+- LaTeX and Typst readers. Both need macro or script evaluation, so they
+  wait until the formats above are solid.
+- Other formats, chosen from real documents that users want to convert.

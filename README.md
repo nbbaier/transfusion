@@ -89,6 +89,6 @@ python3 -B -m unittest discover -s tests
 ## Project plans
 
 <!-- Project planning documents in docs/ -->
-- [Roadmap](docs/roadmap.md) outlines the path to standalone conversion.
+- [Roadmap](docs/roadmap.md) lists released milestones and the formats planned next.
 - [CommonMark support](docs/commonmark.md) lists the syntax the reader accepts.
 - [Compatibility plan](docs/compatibility.md) describes how to test the filter and HTML writer against Pandoc.
