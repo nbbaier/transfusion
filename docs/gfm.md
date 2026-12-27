@@ -34,8 +34,10 @@ turns that into a checkbox. Two more rules follow Pandoc.
 
 ## Limitations
 
-- Footnotes, math, attributes, metadata and other Pandoc Markdown syntax
-  are not read. The `md` package does not parse them yet.
+- Footnotes, math, attributes and other Pandoc Markdown syntax are not
+  read. The `md` package does not parse them yet.
+- YAML front matter is not read as metadata. Its `---` lines become a
+  thematic break and a setext heading. Remove it before converting.
 - Emoji in a heading are dropped from its identifier. Pandoc writes their
   GitHub names, so `# Tea ☕` gets `tea-` here and `tea-coffee` in Pandoc.
 - The [CommonMark limitations](commonmark.md#limitations) apply, including
@@ -60,10 +62,17 @@ apply too.
   Pandoc reads an empty task.
 - `mailto:` and `xmpp:` addresses link as a whole. Pandoc links only the
   address after `mailto:` and always points it at `mailto:`.
+- An extended autolink keeps an unbalanced `)` inside its query, as in
+  `www.example.com/search?q=(a))+b`. Pandoc ends the link before it.
 
 ## Test against Pandoc
 
-The [tests](../tests/test_markdown.py) treat the [fixtures](../tests/fixtures/gfm)
+The [specification test](../tests/test_spec.py) reads all 672 examples of
+GFM 0.29. Seven differ from Pandoc: one for front matter, four for the
+[unclosed blocks](commonmark.md#differences-from-pandoc) and one each for
+the table row and autolink rules above.
+
+The [fixture tests](../tests/test_markdown.py) treat the [fixtures](../tests/fixtures/gfm)
 like the CommonMark ones. Regenerate the stored output with the
 [CommonMark commands](commonmark.md#test-against-pandoc), using
 `tests/fixtures/gfm/*.md` and `-f gfm`.

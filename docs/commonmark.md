@@ -76,7 +76,11 @@ code, like Pandoc with `--preserve-tabs`.
 
 ## Test against Pandoc
 
-The [tests](../tests/test_markdown.py) convert each
+The [specification test](../tests/test_spec.py) reads all 652 examples of
+CommonMark 0.31.2. Four differ from Pandoc, all for the unclosed fence and
+HTML block rule above. See the [stored examples](../tests/fixtures/spec/README.md).
+
+The [fixture tests](../tests/test_markdown.py) convert each
 [fixture](../tests/fixtures/commonmark) in an empty environment and compare
 the result with stored output. A separate class checks the stored output
 against Pandoc. To regenerate it after editing a source, run the following.
