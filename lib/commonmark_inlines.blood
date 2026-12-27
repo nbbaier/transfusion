@@ -1,64 +1,78 @@
 namespace transfusion
 
 priv fn read_inlines(source: [u8], mut parser: md.Inlines) -> Inlines {
-    // The last entry collects the innermost open element's content.
-    let open: Vec<Inlines> = [Inlines { items: [] }]
-    let targets: Vec<Pair<str, str>> = []
-    parser.parse(source) { event =>
-        match event {
-            .Text { text } => push_text(mut open, std.text.from_utf8_lossy(text)),
-            .Break { kind } => push_inline(mut open, if kind is .Hard { .LineBreak } else { .SoftBreak }),
-            .Open { .. } => open.push(Inlines { items: [] }),
-            .Close { tag } => {
-                let content = close_inlines(mut open)
-                push_inline(mut open, if tag is .Strong {
-                    .Strong { inlines: move content }
-                } else {
-                    .Emph { inlines: move content }
-                })
+    let reader = new_inline_reader()
+    parser.parse(source) { event => read_inline(mut reader, event) }
+    close_inlines(mut reader.open)
+}
+
+/// The last entry of `open` collects the innermost open element's content.
+priv struct InlineReader {
+    open: Vec<Inlines>,
+    targets: Vec<Pair<str, str>>,
+}
+
+priv fn new_inline_reader() -> InlineReader {
+    InlineReader { open: [Inlines { items: [] }], targets: [] }
+}
+
+priv fn read_inline(mut reader: InlineReader, event: md.Inline) {
+    match event {
+        .Text { text } => push_text(mut reader.open, std.text.from_utf8_lossy(text)),
+        .Break { kind } => push_inline(mut reader.open, if kind is .Hard { .LineBreak } else { .SoftBreak }),
+        .Open { .. } => reader.open.push(Inlines { items: [] }),
+        .Close { tag } => {
+            let content = close_inlines(mut reader.open)
+            push_inline(mut reader.open, match tag {
+                .Strong => .Strong { inlines: move content },
+                .Em => .Emph { inlines: move content },
+                .Del => .Strikeout { inlines: move content },
+            })
+        }
+        .Code { text } => push_inline(mut reader.open, .Code { content: Pair { first: no_attr(), second: std.text.from_utf8_lossy(text) } }),
+        .Html { text } => push_inline(mut reader.open, .RawInline { content: Pair { first: "html", second: std.text.from_utf8_lossy(text) } }),
+        .Autolink { kind, text, .. } => {
+            let label = std.text.from_utf8_lossy(text)
+            let url = match kind {
+                .Email => "mailto:$label",
+                .Www => "http://$label",
+                _ => label.clone(),
             }
-            .Code { text } => push_inline(mut open, .Code { content: Pair { first: no_attr(), second: std.text.from_utf8_lossy(text) } }),
-            .Html { text } => push_inline(mut open, .RawInline { content: Pair { first: "html", second: std.text.from_utf8_lossy(text) } }),
-            .Autolink { kind, text, .. } => {
-                let label = std.text.from_utf8_lossy(text)
-                let url = if kind is .Email { "mailto:$label" } else { label.clone() }
-                push_inline(mut open, .Link { content: Triple {
-                    first: no_attr(),
-                    second: Inlines { items: [.Str { text: move label }] },
-                    third: Pair { first: move url, second: "" },
-                } })
-            }
-            // `safe` is the renderer's URL policy. Pandoc keeps every target.
-            .Link { dest, title, .. } => open_target(mut open, mut targets, dest, title),
-            .Image { dest, title, .. } => open_target(mut open, mut targets, dest, title),
-            .EndLink => {
-                let content = close_target(mut open, mut targets)
-                push_inline(mut open, .Link { content: move content })
-            }
-            .EndImage => {
-                let content = close_target(mut open, mut targets)
-                push_inline(mut open, .Image { content: move content })
-            }
+            push_inline(mut reader.open, .Link { content: Triple {
+                first: no_attr(),
+                second: Inlines { items: [.Str { text: move label }] },
+                third: Pair { first: move url, second: "" },
+            } })
+        }
+        // `safe` is the renderer's URL policy. Pandoc keeps every target.
+        .Link { dest, title, .. } => open_target(mut reader, dest, title),
+        .Image { dest, title, .. } => open_target(mut reader, dest, title),
+        .EndLink => {
+            let content = close_target(mut reader)
+            push_inline(mut reader.open, .Link { content: move content })
+        }
+        .EndImage => {
+            let content = close_target(mut reader)
+            push_inline(mut reader.open, .Image { content: move content })
         }
     }
-    close_inlines(mut open)
 }
 
 priv fn close_inlines(mut open: Vec<Inlines>) -> Inlines {
     open.pop() ?? Inlines { items: [] }
 }
 
-priv fn open_target(mut open: Vec<Inlines>, mut targets: Vec<Pair<str, str>>, dest: [u8], title: Option<[u8]>) {
-    open.push(Inlines { items: [] })
+priv fn open_target(mut reader: InlineReader, dest: [u8], title: Option<[u8]>) {
+    reader.open.push(Inlines { items: [] })
     let text = if title is .Some(bytes) { std.text.from_utf8_lossy(bytes) } else { "" }
-    targets.push(Pair { first: std.text.from_utf8_lossy(dest), second: move text })
+    reader.targets.push(Pair { first: std.text.from_utf8_lossy(dest), second: move text })
 }
 
-priv fn close_target(mut open: Vec<Inlines>, mut targets: Vec<Pair<str, str>>) -> Triple<Attr, Inlines, Pair<str, str>> {
+priv fn close_target(mut reader: InlineReader) -> Triple<Attr, Inlines, Pair<str, str>> {
     Triple {
         first: no_attr(),
-        second: close_inlines(mut open),
-        third: targets.pop() ?? Pair { first: "", second: "" },
+        second: close_inlines(mut reader.open),
+        third: reader.targets.pop() ?? Pair { first: "", second: "" },
     }
 }
 

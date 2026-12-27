@@ -82,8 +82,9 @@ byte for byte with Pandoc 3.15 using this command.
 pandoc -f json -t html5 --wrap=none --math-method=mathjax < tests/fixtures/literal-content.json
 ```
 
-The [CommonMark tests](../tests/test_commonmark.py) cover the standalone
-reader. See [CommonMark support](commonmark.md#test-against-pandoc).
+The [Markdown tests](../tests/test_markdown.py) cover the standalone
+readers. See [CommonMark support](commonmark.md#test-against-pandoc) and
+[GFM support](gfm.md#test-against-pandoc).
 
 ### Output rules and differences
 
@@ -104,6 +105,9 @@ reader. See [CommonMark support](commonmark.md#test-against-pandoc).
   formatting may differ from Pandoc.
 - Plain blocks have no paragraph wrapper. Lists preserve item blocks,
   start numbers and numbering styles. HTML controls list punctuation.
+  An item whose first paragraph starts with `☐` or `☒`, followed by a
+  space or nothing, becomes a labelled checkbox. A bullet list of such
+  items gets the `task-list` class.
   Divisions with the `section` class become sections.
 - Code keeps its whitespace and escapes markup without syntax highlighting.
   Math preserves escaped TeX inside inline `\(…\)` or display `\[…\]`

@@ -38,7 +38,9 @@ priv fn render_block(block: Block, top_level: bool, mut html: str, mut notes: Fo
             html.push("\n</blockquote>")
         }
         .BulletList { items } => {
-            html.push("<ul>\n")
+            let tasks = !items.is_empty()
+            for item in items { tasks = tasks && task_state(item).is_some() }
+            html.push(if tasks { "<ul class=\"task-list\">\n" } else { "<ul>\n" })
             render_list_items(items, mut html, mut notes)
             html.push("</ul>")
         }
@@ -91,8 +93,47 @@ priv fn render_block(block: Block, top_level: bool, mut html: str, mut notes: Fo
 priv fn render_list_items(items: Vec<Blocks>, mut html: str, mut notes: Footnotes) {
     for item in items {
         html.push("<li>")
-        render_blocks(item.items, mut html, mut notes)
+        if task_state(item) is .Some(checked) {
+            render_task(item.items, checked, mut html, mut notes)
+        } else {
+            render_blocks(item.items, mut html, mut notes)
+        }
         html.push("</li>\n")
+    }
+}
+
+/// Pandoc marks a task with a ballot box that starts the item's first paragraph.
+/// The result says whether the box is checked.
+priv fn task_state(item: Blocks) -> Option<bool> {
+    if item.items.is_empty() { return .None }
+    let inlines = match item.items[0] {
+        .Plain { inlines } => inlines,
+        .Para { inlines } => inlines,
+        _ => return .None,
+    }
+    if inlines.items.is_empty() { return .None }
+    if inlines.items.len() > 1 && !(inlines.items[1] is .Space) { return .None }
+    let .Str { text } = inlines.items[0] else { return .None }
+    if text == "☒" { return .Some(true) }
+    if text == "☐" { return .Some(false) }
+    .None
+}
+
+priv fn render_task(blocks: Vec<Block>, checked: bool, mut html: str, mut notes: Footnotes) {
+    let paragraph = blocks[0] is .Para { .. }
+    let inlines = match blocks[0] {
+        .Plain { inlines } => inlines,
+        .Para { inlines } => inlines,
+        _ => return,
+    }
+    if paragraph { html.push("<p>") }
+    html.push(if checked { "<label><input type=\"checkbox\" checked=\"\" />" } else { "<label><input type=\"checkbox\" />" })
+    if inlines.items.len() > 2 { render_inline_items(inlines.items[2..inlines.items.len()], mut html, mut notes) }
+    html.push("</label>")
+    if paragraph { html.push("</p>") }
+    if blocks.len() > 1 {
+        html.push("\n")
+        render_blocks(blocks[1..blocks.len()], mut html, mut notes)
     }
 }
 

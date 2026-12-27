@@ -1,0 +1,474 @@
+{
+  "pandoc-api-version": [
+    1,
+    24
+  ],
+  "meta": {},
+  "blocks": [
+    {
+      "t": "Header",
+      "c": [
+        1,
+        [
+          "hello-world",
+          [],
+          []
+        ],
+        [
+          {
+            "t": "Str",
+            "c": "Hello,"
+          },
+          {
+            "t": "Space"
+          },
+          {
+            "t": "Str",
+            "c": "World!"
+          }
+        ]
+      ]
+    },
+    {
+      "t": "Header",
+      "c": [
+        2,
+        [
+          "hello-world-1",
+          [],
+          []
+        ],
+        [
+          {
+            "t": "Str",
+            "c": "hello"
+          },
+          {
+            "t": "Space"
+          },
+          {
+            "t": "Str",
+            "c": "world"
+          }
+        ]
+      ]
+    },
+    {
+      "t": "Header",
+      "c": [
+        3,
+        [
+          "hello-world-2",
+          [],
+          []
+        ],
+        [
+          {
+            "t": "Str",
+            "c": "Hello,"
+          },
+          {
+            "t": "Space"
+          },
+          {
+            "t": "Str",
+            "c": "World!"
+          }
+        ]
+      ]
+    },
+    {
+      "t": "Header",
+      "c": [
+        1,
+        [
+          "",
+          [],
+          []
+        ],
+        []
+      ]
+    },
+    {
+      "t": "Header",
+      "c": [
+        1,
+        [
+          "-1",
+          [],
+          []
+        ],
+        []
+      ]
+    },
+    {
+      "t": "Header",
+      "c": [
+        1,
+        [
+          "emphasis-code-a-link-and-an-image",
+          [],
+          []
+        ],
+        [
+          {
+            "t": "Emph",
+            "c": [
+              {
+                "t": "Str",
+                "c": "Emphasis"
+              }
+            ]
+          },
+          {
+            "t": "Str",
+            "c": ","
+          },
+          {
+            "t": "Space"
+          },
+          {
+            "t": "Code",
+            "c": [
+              [
+                "",
+                [],
+                []
+              ],
+              "code"
+            ]
+          },
+          {
+            "t": "Str",
+            "c": ","
+          },
+          {
+            "t": "Space"
+          },
+          {
+            "t": "Link",
+            "c": [
+              [
+                "",
+                [],
+                []
+              ],
+              [
+                {
+                  "t": "Str",
+                  "c": "a"
+                },
+                {
+                  "t": "Space"
+                },
+                {
+                  "t": "Str",
+                  "c": "link"
+                }
+              ],
+              [
+                "/url",
+                ""
+              ]
+            ]
+          },
+          {
+            "t": "Space"
+          },
+          {
+            "t": "Str",
+            "c": "and"
+          },
+          {
+            "t": "Space"
+          },
+          {
+            "t": "Image",
+            "c": [
+              [
+                "",
+                [],
+                []
+              ],
+              [
+                {
+                  "t": "Str",
+                  "c": "an"
+                },
+                {
+                  "t": "Space"
+                },
+                {
+                  "t": "Str",
+                  "c": "image"
+                }
+              ],
+              [
+                "pic.png",
+                ""
+              ]
+            ]
+          }
+        ]
+      ]
+    },
+    {
+      "t": "Header",
+      "c": [
+        1,
+        [
+          "café-日本語-हिन्दी-x²-a_b-a-b",
+          [],
+          []
+        ],
+        [
+          {
+            "t": "Str",
+            "c": "Café"
+          },
+          {
+            "t": "Space"
+          },
+          {
+            "t": "Str",
+            "c": "日本語"
+          },
+          {
+            "t": "Space"
+          },
+          {
+            "t": "Str",
+            "c": "हिन्दी"
+          },
+          {
+            "t": "Space"
+          },
+          {
+            "t": "Str",
+            "c": "x²"
+          },
+          {
+            "t": "Space"
+          },
+          {
+            "t": "Str",
+            "c": "a_b"
+          },
+          {
+            "t": "Space"
+          },
+          {
+            "t": "Str",
+            "c": "a-b"
+          }
+        ]
+      ]
+    },
+    {
+      "t": "Header",
+      "c": [
+        1,
+        [
+          "line-break-and-raw-struck-wwwexamplecom",
+          [],
+          []
+        ],
+        [
+          {
+            "t": "Str",
+            "c": "Line"
+          },
+          {
+            "t": "RawInline",
+            "c": [
+              "html",
+              "<br>"
+            ]
+          },
+          {
+            "t": "Str",
+            "c": "break"
+          },
+          {
+            "t": "Space"
+          },
+          {
+            "t": "Str",
+            "c": "and"
+          },
+          {
+            "t": "Space"
+          },
+          {
+            "t": "RawInline",
+            "c": [
+              "html",
+              "<b>"
+            ]
+          },
+          {
+            "t": "Str",
+            "c": "raw"
+          },
+          {
+            "t": "RawInline",
+            "c": [
+              "html",
+              "</b>"
+            ]
+          },
+          {
+            "t": "Space"
+          },
+          {
+            "t": "Strikeout",
+            "c": [
+              {
+                "t": "Str",
+                "c": "struck"
+              }
+            ]
+          },
+          {
+            "t": "Space"
+          },
+          {
+            "t": "Link",
+            "c": [
+              [
+                "",
+                [],
+                []
+              ],
+              [
+                {
+                  "t": "Str",
+                  "c": "www.example.com"
+                }
+              ],
+              [
+                "http://www.example.com",
+                ""
+              ]
+            ]
+          }
+        ]
+      ]
+    },
+    {
+      "t": "BlockQuote",
+      "c": [
+        {
+          "t": "Header",
+          "c": [
+            1,
+            [
+              "in-a-quotation",
+              [],
+              []
+            ],
+            [
+              {
+                "t": "Str",
+                "c": "In"
+              },
+              {
+                "t": "Space"
+              },
+              {
+                "t": "Str",
+                "c": "a"
+              },
+              {
+                "t": "Space"
+              },
+              {
+                "t": "Str",
+                "c": "quotation"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "t": "BulletList",
+      "c": [
+        [
+          {
+            "t": "Header",
+            "c": [
+              1,
+              [
+                "in-a-list",
+                [],
+                []
+              ],
+              [
+                {
+                  "t": "Str",
+                  "c": "In"
+                },
+                {
+                  "t": "Space"
+                },
+                {
+                  "t": "Str",
+                  "c": "a"
+                },
+                {
+                  "t": "Space"
+                },
+                {
+                  "t": "Str",
+                  "c": "list"
+                }
+              ]
+            ]
+          }
+        ]
+      ]
+    },
+    {
+      "t": "Header",
+      "c": [
+        1,
+        [
+          "setext-heading",
+          [],
+          []
+        ],
+        [
+          {
+            "t": "Str",
+            "c": "Setext"
+          },
+          {
+            "t": "Space"
+          },
+          {
+            "t": "Str",
+            "c": "heading"
+          }
+        ]
+      ]
+    },
+    {
+      "t": "Header",
+      "c": [
+        1,
+        [
+          "hello-world-1",
+          [],
+          []
+        ],
+        [
+          {
+            "t": "Str",
+            "c": "hello-world-1"
+          }
+        ]
+      ]
+    }
+  ]
+}

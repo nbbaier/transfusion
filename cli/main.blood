@@ -1,6 +1,6 @@
 namespace filter
 
-priv const USAGE: str = "Usage: transfusion [-f json|commonmark] [-t json|html] [--promote-headings]"
+priv const USAGE: str = "Usage: transfusion [-f json|commonmark|gfm] [-t json|html] [--promote-headings]"
 
 priv struct BadOption {
     message: str,
@@ -43,7 +43,7 @@ priv fn read_options(args: Vec<str>) -> Options fails { BadOption } {
             i += 1
         }
         if reading {
-            if format != "json" && format != "commonmark" { fail BadOption { message: "Unknown input format: $format" } }
+            if format != "json" && format != "commonmark" && format != "gfm" { fail BadOption { message: "Unknown input format: $format" } }
             options.from = move format
         } else {
             if format != "json" && format != "html" { fail BadOption { message: "Unknown output format: $format" } }
@@ -71,7 +71,13 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError
             return 1
         }
     }
-    let doc = if options.from == "commonmark" { transfusion.read_commonmark(source) } else { transfusion.decode(source)? }
+    let doc = if options.from == "commonmark" {
+        transfusion.read_commonmark(source)
+    } else if options.from == "gfm" {
+        transfusion.read_gfm(source)
+    } else {
+        transfusion.decode(source)?
+    }
     if doc.version != [1, 24] {
         std.sys.Stdio.eprintln("Unsupported pandoc-api-version: ${std.json.encode(doc.version)}. Expected [1,24].")
         return 1

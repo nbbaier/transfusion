@@ -38,22 +38,24 @@ In Blood, `transfusion.walk_headings` visits metadata first, then body blocks,
 including nested notes. The callback receives a mutable level and read-only
 attributes and inlines. It can collect information or edit levels in place.
 
-## Convert CommonMark without Pandoc
+## Convert Markdown without Pandoc
 
-<!-- Reader in lib/commonmark.blood and lib/commonmark_inlines.blood, options in cli/main.blood -->
+<!-- Readers in lib/commonmark*.blood, options in cli/main.blood -->
 Choose formats with `-f` (`--from`) and `-t` (`--to`), as in Pandoc. Both
-default to `json`. Transfusion reads `json` and `commonmark` and writes
-`json` and `html`. Neither command below runs Pandoc.
+default to `json`. Transfusion reads `json`, `commonmark` and `gfm` and
+writes `json` and `html`. None of the commands below runs Pandoc.
 
 ```sh
 printf '# Menu\n\n- *café*\n- **tea**\n' | ./transfusion -f commonmark -t html
 printf '# Menu\n' | ./transfusion -f commonmark | pandoc -f json -t latex
+printf '| Drink | Hot |\n|:--|:-:|\n| ~~tea~~ | yes |\n\n- [x] order\n' | ./transfusion -f gfm -t html
 ```
 
-In Blood, call `transfusion.read_commonmark(source)`. See
-[CommonMark support](docs/commonmark.md) for the supported syntax,
-limitations and differences from Pandoc. Use trusted input because raw
-HTML and link targets pass through unchanged.
+In Blood, call `transfusion.read_commonmark(source)` or
+`transfusion.read_gfm(source)`. See [CommonMark support](docs/commonmark.md)
+and [GFM support](docs/gfm.md) for the supported syntax, limitations and
+differences from Pandoc. Use trusted input because raw HTML and link
+targets pass through unchanged.
 
 ## Render HTML fragments
 
@@ -91,4 +93,5 @@ python3 -B -m unittest discover -s tests
 <!-- Project planning documents in docs/ -->
 - [Roadmap](docs/roadmap.md) lists released milestones and the formats planned next.
 - [CommonMark support](docs/commonmark.md) lists the syntax the reader accepts.
+- [GFM support](docs/gfm.md) covers tables, task lists and the other GitHub extensions.
 - [Compatibility plan](docs/compatibility.md) describes how to test the filter and HTML writer against Pandoc.
