@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  BLOOD_VERSION: "0.0.22"
+  BLOOD_CC: clang-17
+  PANDOC_VERSION: "3.15"
+  PANDOC_SHA256: b1b952cf00581713d9141f571b1855bc40fc766061ea97e51bba6f48efa0ddac
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Clang 17
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-17
+          clang-17 --version
+
+      # The installer checks the release archive against its published SHA-256.
+      - name: Install Blood
+        run: |
+          curl -fsSLO "https://raw.githubusercontent.com/anomalyco/blood/v$BLOOD_VERSION/tools/install/install.sh"
+          sh install.sh --version "$BLOOD_VERSION"
+          rm install.sh
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Install Pandoc
+        run: |
+          archive="pandoc-$PANDOC_VERSION-linux-amd64.tar.gz"
+          curl -fsSLO "https://github.com/jgm/pandoc/releases/download/$PANDOC_VERSION/$archive"
+          echo "$PANDOC_SHA256  $archive" | sha256sum -c -
+          sudo tar -xzf "$archive" -C /usr/local --strip-components=1
+          rm "$archive"
+
+      - name: Show versions
+        run: |
+          blood --version
+          pandoc --version | head -n 1
+
+      - name: Fetch pinned packages
+        run: blood pkg fetch
+
+      - name: Check
+        run: blood check
+
+      - name: Lint
+        run: blood lint
+
+      - name: Test the library
+        run: blood test
+
+      - name: Build
+        run: blood build filter.main -o ./transfusion
+
+      - name: Test against Pandoc
+        run: python3 -B -m unittest discover -s tests -v
