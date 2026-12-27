@@ -155,11 +155,12 @@ priv fn break_weight(inline: Inline) -> u64 {
 
 /// The first word of a fence's info string names its language. `md` leaves the
 /// string undecoded, so escape inline syntax and let its parser decode the rest.
+/// An escape cannot stop a GFM autolink, so its text is collected as written.
 priv fn read_language(info: [u8], mut parser: md.Inlines) -> Vec<str> {
     let literal = std.bytes.Bytes.new()
     let escaped = false
     for byte in info {
-        if !escaped && (byte == '*' || byte == '_' || byte == '[' || byte == ']' || byte == '<' || byte == '`') {
+        if !escaped && (byte == '*' || byte == '_' || byte == '[' || byte == ']' || byte == '<' || byte == '`' || byte == '~') {
             literal.push_byte('\\')
         }
         escaped = byte == '\\' && !escaped
@@ -167,7 +168,11 @@ priv fn read_language(info: [u8], mut parser: md.Inlines) -> Vec<str> {
     }
     let decoded = ""
     parser.parse(literal.view_of()) { event =>
-        if event is .Text { text } { decoded.push(std.text.from_utf8_lossy(text)) }
+        match event {
+            .Text { text } => decoded.push(std.text.from_utf8_lossy(text)),
+            .Autolink { text, .. } => decoded.push(std.text.from_utf8_lossy(text)),
+            _ => (),
+        }
     }
     for word in decoded.replace("\t", " ").split(" ") {
         if !word.is_empty() { return [word.clone()] }
