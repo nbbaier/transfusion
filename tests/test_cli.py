@@ -61,6 +61,56 @@ class InvalidFilterInput(unittest.TestCase):
         self.assert_rejected(json.dumps(document).encode(), b"pandoc-api-version", b"[1,24]")
 
 
+class Options(unittest.TestCase):
+    SOURCE = b"# A\n\n## *b*\n"
+    HTML = b"<h1>A</h1>\n<h2><em>b</em></h2>\n"
+
+    def run_cli(self, *args, source=SOURCE):
+        return subprocess.run([FILTER, *args], input=source, capture_output=True)
+
+    def test_format_spellings(self):
+        for args in (
+            ["-f", "commonmark", "-t", "html"],
+            ["-t", "html", "-f", "commonmark"],
+            ["--from", "commonmark", "--to", "html"],
+            ["--from=commonmark", "--to=html"],
+        ):
+            with self.subTest(args=args):
+                self.assertEqual(self.run_cli(*args).stdout, self.HTML)
+
+    def test_json_is_the_default_format(self):
+        document = self.run_cli("-f", "commonmark").stdout
+        self.assertEqual(self.run_cli("-f", "commonmark", "-t", "json").stdout, document)
+        for args in ([], ["-f", "json"], ["html"], ["latex"]):
+            with self.subTest(args=args):
+                self.assertEqual(self.run_cli(*args, source=document).stdout, document)
+        self.assertEqual(self.run_cli("-t", "html", source=document).stdout, self.HTML)
+
+    def test_promoted_headings_reach_every_output(self):
+        promoted = self.run_cli("-f", "commonmark", "-t", "html", "--promote-headings")
+        self.assertEqual(promoted.stdout, b"<h1>A</h1>\n<h1><em>b</em></h1>\n")
+
+    def test_rejected_arguments(self):
+        for args, diagnostic in [
+            (["--htm"], b"Unknown option: --htm"),
+            (["--html"], b"Unknown option: --html"),
+            (["--from-commonmark"], b"Unknown option: --from-commonmark"),
+            (["-f", "docx"], b"Unknown input format: docx"),
+            (["-f", "html"], b"Unknown input format: html"),
+            (["-t", "commonmark"], b"Unknown output format: commonmark"),
+            (["--to="], b"Unknown output format: "),
+            (["-t"], b"Missing format after -t"),
+            (["-t", "html", "html"], b"Unexpected argument: html"),
+            (["html", "latex"], b"Unexpected argument: latex"),
+        ]:
+            with self.subTest(args=args):
+                result = self.run_cli(*args)
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(result.stdout, b"")
+                self.assertIn(diagnostic, result.stderr)
+                self.assertIn(b"Usage:", result.stderr)
+
+
 class HtmlFragment(unittest.TestCase):
     def test_omitted_raw_block_before_backlink(self):
         self.assert_fragment("A[^a]\n\n[^a]: first\n\n    ```{=latex}\n    xx\n    ```")
@@ -77,7 +127,7 @@ class HtmlFragment(unittest.TestCase):
         )
 
     def render_markdown(self, markdown):
-        return subprocess.check_output([FILTER, "--html"], input=self.markdown_document(markdown)).decode()
+        return subprocess.check_output([FILTER, "-t", "html"], input=self.markdown_document(markdown)).decode()
 
     def test_note_ids_do_not_collide_with_document_ids(self):
         html = self.render_markdown(
@@ -132,7 +182,7 @@ class HtmlFragment(unittest.TestCase):
             self.assertEqual(html, expected.encode())
 
     def compare_document(self, document):
-        html = subprocess.check_output([FILTER, "--html"], input=document)
+        html = subprocess.check_output([FILTER, "-t", "html"], input=document)
         reference = subprocess.check_output(
             ["pandoc", "-f", "json", "-t", "html5", "--wrap=none", "--math-method=mathjax"],
             input=document,
