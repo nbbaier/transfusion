@@ -44,4 +44,5 @@ The [commonmark](commonmark) and [gfm](gfm) directories pair each Markdown
 source with Pandoc 3.15's JSON and HTML output for that dialect. The
 [reader tests](../test_markdown.py) use them without Pandoc. See
 [CommonMark support](../../docs/commonmark.md#test-against-pandoc) for the
-commands that regenerate them.
+commands that regenerate them. The [spec](spec/README.md) directory holds every
+example from the CommonMark and GFM specifications.
