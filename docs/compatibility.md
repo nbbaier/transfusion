@@ -69,10 +69,10 @@ stdout. Decide which additional API versions to support before accepting them.
 
 ## Test HTML fragments
 
-Pipe Pandoc JSON into Transfusion with the explicit `--html` flag.
+Pipe Pandoc JSON into Transfusion with `-t html`.
 
 ```sh
-printf 'A *café* and **tea**.\n' | pandoc -f markdown -t json | ./transfusion --html
+printf 'A *café* and **tea**.\n' | pandoc -f markdown -t json | ./transfusion -t html
 ```
 
 The [CLI tests](../tests/test_cli.py) compare every shared JSON fixture

@@ -1,7 +1,7 @@
 # CommonMark support
 
-`--from-commonmark` reads UTF-8 CommonMark from stdin and emits Pandoc
-JSON (API `[1,24]`), or an HTML fragment with `--html`. Pandoc is not needed.
+`-f commonmark` reads UTF-8 CommonMark from stdin and emits Pandoc
+JSON (API `[1,24]`), or an HTML fragment with `-t html`. Pandoc is not needed.
 Blood's `md` package parses CommonMark 0.31.2. Transfusion turns its events
 into the same [document model](../lib/document.blood) that the filter uses.
 

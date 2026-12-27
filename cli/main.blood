@@ -1,18 +1,66 @@
 namespace filter
 
-// Identity is independent of the target format Pandoc passes as an argument.
+priv const USAGE: str = "Usage: transfusion [-f json|commonmark] [-t json|html] [--promote-headings]"
+
+priv struct BadOption {
+    message: str,
+}
+
+priv struct Options {
+    from: str,
+    to: str,
+    promote_headings: bool,
+}
+
+/// Pandoc runs a filter with the target format as its only argument. That bare
+/// word is accepted and ignored unless `-f` or `-t` asks for a conversion.
+priv fn read_options(args: Vec<str>) -> Options fails { BadOption } {
+    let options = Options { from: "json", to: "json", promote_headings: false }
+    let converting = false
+    let targets: Vec<str> = []
+    let i: u64 = 0
+    while i < args.len() {
+        let arg = args[i].clone()
+        i += 1
+        if arg == "--promote-headings" {
+            options.promote_headings = true
+            continue
+        }
+        let reading = arg == "-f" || arg == "--from" || arg.starts_with("--from=")
+        let writing = arg == "-t" || arg == "--to" || arg.starts_with("--to=")
+        if !reading && !writing {
+            if arg.starts_with("-") { fail BadOption { message: "Unknown option: $arg" } }
+            targets.push(move arg)
+            continue
+        }
+        let format = ""
+        if arg.contains("=") {
+            let at = arg.find("=") ?? 0
+            format = arg[at + 1..arg.len()].clone()
+        } else {
+            if i == args.len() { fail BadOption { message: "Missing format after $arg" } }
+            format = args[i].clone()
+            i += 1
+        }
+        if reading {
+            if format != "json" && format != "commonmark" { fail BadOption { message: "Unknown input format: $format" } }
+            options.from = move format
+        } else {
+            if format != "json" && format != "html" { fail BadOption { message: "Unknown output format: $format" } }
+            options.to = move format
+        }
+        converting = true
+    }
+    if targets.len() > 1 || (converting && !targets.is_empty()) { fail BadOption { message: "Unexpected argument: ${targets[targets.len() - 1]}" } }
+    options
+}
+
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError, std.json.Bad } {
-    let args = std.os.args()
-    let from_commonmark = args.contains("--from-commonmark")
-    // Pandoc passes only a target format, so other modes keep their flag first.
-    let to_html = args.contains("--html") && (from_commonmark || args.len() == 1)
-    let promote_headings = args.len() > 0 && args[0] == "--promote-headings"
-    if from_commonmark {
-        for arg in args {
-            if arg != "--from-commonmark" && arg != "--html" {
-                std.sys.Stdio.eprintln("Unexpected argument with --from-commonmark: $arg")
-                return 1
-            }
+    let options = read_options(std.os.args()) catch {
+        BadOption { message } => {
+            std.sys.Stdio.eprintln(message)
+            std.sys.Stdio.eprintln(USAGE)
+            return 1
         }
     }
     let input = std.bytes.Bytes.new()
@@ -23,20 +71,19 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError
             return 1
         }
     }
-    let doc = if from_commonmark { transfusion.read_commonmark(source) } else { transfusion.decode(source)? }
+    let doc = if options.from == "commonmark" { transfusion.read_commonmark(source) } else { transfusion.decode(source)? }
     if doc.version != [1, 24] {
         std.sys.Stdio.eprintln("Unsupported pandoc-api-version: ${std.json.encode(doc.version)}. Expected [1,24].")
         return 1
     }
-    if to_html {
-        let html = transfusion.render_html(doc)
-        std.sys.Stdio.write_out(html)?
-    } else {
-        if promote_headings {
-            transfusion.walk_headings(mut doc) { mut level, _attr, _inlines =>
-                if level > 1 { level -= 1 }
-            }
+    if options.promote_headings {
+        transfusion.walk_headings(mut doc) { mut level, _attr, _inlines =>
+            if level > 1 { level -= 1 }
         }
+    }
+    if options.to == "html" {
+        std.sys.Stdio.write_out(transfusion.render_html(doc))?
+    } else {
         std.sys.Stdio.write_out(transfusion.encode(doc))?
     }
     0

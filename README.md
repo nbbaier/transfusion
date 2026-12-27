@@ -40,14 +40,14 @@ attributes and inlines. It can collect information or edit levels in place.
 
 ## Convert CommonMark without Pandoc
 
-<!-- Reader in lib/commonmark.blood and lib/commonmark_inlines.blood, flags in cli/main.blood -->
-Pass `--from-commonmark` to read CommonMark instead of Pandoc JSON. Add
-`--html` for an HTML fragment, or omit it to emit Pandoc JSON. Neither
-command runs Pandoc.
+<!-- Reader in lib/commonmark.blood and lib/commonmark_inlines.blood, options in cli/main.blood -->
+Choose formats with `-f` (`--from`) and `-t` (`--to`), as in Pandoc. Both
+default to `json`. Transfusion reads `json` and `commonmark` and writes
+`json` and `html`. Neither command below runs Pandoc.
 
 ```sh
-printf '# Menu\n\n- *café*\n- **tea**\n' | ./transfusion --from-commonmark --html
-printf '# Menu\n' | ./transfusion --from-commonmark | pandoc -f json -t latex
+printf '# Menu\n\n- *café*\n- **tea**\n' | ./transfusion -f commonmark -t html
+printf '# Menu\n' | ./transfusion -f commonmark | pandoc -f json -t latex
 ```
 
 In Blood, call `transfusion.read_commonmark(source)`. See
@@ -58,17 +58,17 @@ HTML and link targets pass through unchanged.
 ## Render HTML fragments
 
 <!-- HTML mode in cli/main.blood and supported nodes in lib/html.blood -->
-Pipe a Pandoc JSON document into `./transfusion --html` or call
+Pipe a Pandoc JSON document into `./transfusion -t html` or call
 `transfusion.render_html(doc)` in Blood. Both render the document body
-without a page shell. A bare `html` argument from Pandoc still selects
-the JSON identity filter.
+without a page shell. A bare `html` argument, which Pandoc passes to
+every filter, still selects the JSON identity filter.
 
 Use trusted input. The writer passes raw HTML through and does not sanitize
 URLs. See [HTML compatibility](docs/compatibility.md#test-html-fragments)
 for math, citations and other output rules.
 
 ```sh
-printf '# Menu\n\nA *café* and **tea**.^[Served hot.]\n' | pandoc -f markdown -t json | ./transfusion --html
+printf '# Menu\n\nA *café* and **tea**.^[Served hot.]\n' | pandoc -f markdown -t json | ./transfusion -t html
 ```
 
 ## Verify

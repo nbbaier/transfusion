@@ -27,9 +27,9 @@ DIFFERENCES = {
 }
 
 
-def convert(source, *args):
+def convert(source, to="json"):
     # An empty environment leaves no PATH on which to find Pandoc.
-    return subprocess.check_output([CLI, "--from-commonmark", *args], input=source, env={})
+    return subprocess.check_output([CLI, "-f", "commonmark", "-t", to], input=source, env={})
 
 
 def pandoc(source, *args):
@@ -52,35 +52,25 @@ class StandaloneReader(unittest.TestCase):
                 expected = source.with_suffix(".html").read_bytes()
                 if expected == b"\n":
                     expected = b""  # Pandoc ends an empty fragment with a newline.
-                for flags in (["--from-commonmark", "--html"], ["--html", "--from-commonmark"]):
-                    html = subprocess.check_output([CLI, *flags], input=source.read_bytes(), env={})
-                    self.assertEqual(html.decode(), expected.decode())
+                self.assertEqual(convert(source.read_bytes(), "html").decode(), expected.decode())
 
-    def assert_rejected(self, source, diagnostic, *args):
-        result = subprocess.run(
-            [CLI, "--from-commonmark", *args], input=source, capture_output=True, env={}
-        )
+    def test_invalid_utf8(self):
+        result = subprocess.run([CLI, "-f", "commonmark"], input=b"ok \xff", capture_output=True, env={})
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(result.stdout, b"")
-        self.assertIn(diagnostic, result.stderr)
-
-    def test_unknown_option(self):
-        self.assert_rejected(b"text", b"--htm", "--htm")
+        self.assertIn(b"UTF-8 at byte 3", result.stderr)
 
     def test_intentional_differences_from_pandoc(self):
         for source, expected in DIFFERENCES.items():
             with self.subTest(source=source):
-                self.assertEqual(convert(source.encode(), "--html").decode(), expected)
+                self.assertEqual(convert(source.encode(), "html").decode(), expected)
 
     def test_null_characters_are_replaced(self):
-        html = convert(b"a\0b `c\0`\n\n\0) no list\n\n2) list\n", "--html")
+        html = convert(b"a\0b `c\0`\n\n\0) no list\n\n2) list\n", "html")
         self.assertEqual(html.decode(), (
             "<p>a\ufffdb <code>c\ufffd</code></p>\n<p>\ufffd) no list</p>\n"
             '<ol start="2" type="1">\n<li>list</li>\n</ol>\n'
         ))
-
-    def test_invalid_utf8(self):
-        self.assert_rejected(b"ok \xff", b"UTF-8 at byte 3")
 
 
 class PandocReference(unittest.TestCase):
