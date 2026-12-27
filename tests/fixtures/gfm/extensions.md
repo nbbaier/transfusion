@@ -30,3 +30,17 @@ at the end: http://example.com.
 | Task | Link |
 |------|------|
 | ~~done~~ | www.example.com |
+
+Fence info strings are not inline Markdown:
+
+``` ~~python~~ extra
+struck
+```
+
+``` www.example.com
+autolink
+```
+
+~~~ someone@example.com
+email
+~~~
