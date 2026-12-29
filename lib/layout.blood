@@ -172,13 +172,6 @@ priv fn layout_text(text: str, mut state: Layout) {
     state.newlines = 0
 }
 
-priv fn is_break(piece: Piece) -> bool {
-    match piece {
-        .Cr | .NewLine | .Blank { .. } => true,
-        _ => false,
-    }
-}
-
 // The pairs that doclayout's `normalize` joins into one piece.
 priv fn merge_pieces(first: Piece, second: Piece) -> Option<Piece> {
     match first {
@@ -208,11 +201,25 @@ priv fn merge_pieces(first: Piece, second: Piece) -> Option<Piece> {
     }
 }
 
+// A piece that holds nothing, which doclayout drops when it flattens a document.
+priv fn is_void(piece: Piece) -> bool {
+    let inner = match piece {
+        .Prefixed { inner } => inner.second,
+        .Flush { doc } => doc,
+        _ => return false,
+    }
+    for item in inner {
+        if !is_void(item) { return false }
+    }
+    true
+}
+
 // Spaces and line breaks merge with their neighbours as in doclayout's
 // `normalize`. A pending item is written when something else follows it.
 priv fn render_pieces(pieces: Vec<Piece>, mut state: Layout) {
     let items: Vec<Piece> = []
     for piece in pieces {
+        if is_void(piece) { continue }
         if items.is_empty() {
             items.push(piece.clone())
             continue

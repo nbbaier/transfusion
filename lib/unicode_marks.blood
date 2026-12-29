@@ -62,13 +62,19 @@ priv const HEADING_MARKS: [u32; 632] = [
 ]
 
 priv fn is_heading_mark(c: std.text.Char) -> bool {
+    in_ranges(c, HEADING_MARKS)
+}
+
+/// Whether a character lies in one of the sorted inclusive ranges of a table,
+/// which holds each range's first and last character in turn.
+priv fn in_ranges(c: std.text.Char, table: [u32]) -> bool {
     let low: u64 = 0
-    let high: u64 = HEADING_MARKS.len() / 2
+    let high: u64 = table.len() / 2
     while low < high {
         let middle = (low + high) / 2
-        if c > HEADING_MARKS[middle * 2 + 1] {
+        if c > table[middle * 2 + 1] {
             low = middle + 1
-        } else if c < HEADING_MARKS[middle * 2] {
+        } else if c < table[middle * 2] {
             high = middle
         } else {
             return true

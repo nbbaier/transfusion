@@ -1,0 +1,53 @@
+\begin{itemize}
+\item
+\item
+\item
+  a
+\end{itemize}
+
+\begin{enumerate}
+\item
+\end{enumerate}
+
+\protect\phantomsection\label{refs}
+
+after
+
+{\def\LTcaptype{none} % do not increment counter
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 0\tabcolsep) * \real{1.0000}}@{}}
+\toprule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+\pandocbounded{\includegraphics[keepaspectratio,alt={ab}]{i.png}} \\
+\end{longtable}
+}
+
+x\footnote{{\def\LTcaptype{none} % do not increment counter
+  \begin{longtable}[]{@{}l@{}}
+  \toprule\noalign{}
+  \endhead
+  \bottomrule\noalign{}
+  \endlastfoot
+  t \\
+  \end{longtable}
+  }}
+
+\protect\phantomsection\label{refs}
+\begin{CSLReferences}{0}{1}
+\end{CSLReferences}
+
+\begin{CSLReferences}{1}{2}
+\bibitem[\citeproctext]{ref-a}
+A
+
+\end{CSLReferences}
+
+\begin{description}
+\item[]
+\item[t]
+\end{description}
+
+\begin{quote}
+\end{quote}

@@ -87,8 +87,8 @@ priv fn escape_latex_char(c: std.text.Char, follows: bool, next: std.text.Char, 
 // A control word must not run into a following letter or swallow a space.
 priv fn control_word(word: str, follows: bool, next: std.text.Char, words: bool) -> str {
     if follows {
-        if words && std.text.is_alphabetic(next) { return "$word " }
-        if !std.text.is_whitespace(next) && words { return word.clone() }
+        if words && is_letter(next) { return "$word " }
+        if !is_space_character(next) && words { return word.clone() }
     }
     "$word{}"
 }
@@ -129,7 +129,7 @@ priv fn lower_hex(value: u64) -> str {
 priv fn escape_uri(uri: str) -> str {
     let result = ""
     for c in uri.chars() {
-        if std.text.is_whitespace(c) || (c < 128 && "<>|\"{}[]^`".contains(std.text.from_scalar(c))) {
+        if is_space_character(c) || (c < 128 && "<>|\"{}[]^`".contains(std.text.from_scalar(c))) {
             for byte in std.bytes.of_str(std.text.from_scalar(c)) {
                 result.push("%")
                 result.push(std.text.ascii_upper_str(lower_hex(byte.to_u64() / 16)))

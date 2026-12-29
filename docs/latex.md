@@ -32,10 +32,11 @@ macro definitions from [Pandoc's template](https://github.com/jgm/pandoc/blob/3.
 | Strikeout, underline and the `mark` class | `soul`, or `lua-ul` with its `soul` option in LuaLaTeX |
 | Images | `graphicx` and `\pandocbounded`, defined in Pandoc's template. `svg` for SVG files |
 | Tables | `longtable`, `booktabs` and `array`. `calc` for columns with widths. `multirow` for cells that span rows |
+| Tables without a caption, which includes every GFM table | `\newcounter{none}`, as in Pandoc's template. The table sets `\LTcaptype` to `none` so that it is not numbered |
 | Notes in tables, captions and other places `\footnote` fails | `\pandocfootnotemark` and `\pandocfootnotetext`, defined in Pandoc's template |
 | Code blocks in notes | `fancyvrb` |
 | Figures inside figures | `subcaption` |
-| `lang` attributes | `babel` with each language loaded |
+| `lang` attributes | `babel` with each language loaded. A tag Pandoc cannot map to a Babel name, such as `zh-yue`, adds no command |
 | `dir` attributes | `bidi`, or another package that defines `RTL` and `LTR` |
 | Bibliographies from citeproc | The `CSLReferences` environment and `\citeproc` macros in Pandoc's template |
 | Math | `amsmath` for the environments your formulas use |

@@ -37,6 +37,10 @@ def with_raw_math(node):
         return [with_raw_math(item) for item in node]
     if not isinstance(node, dict):
         return node
+    if node.get("t") == "Image":
+        # Alternative text is plain text, where both programs keep the TeX source.
+        attr, alt, target = node["c"]
+        return {"t": "Image", "c": [attr, alt, target]}
     if node.get("t") == "Math":
         kind, source = node["c"]
         block = "block: true, " if kind["t"] == "DisplayMath" else ""
@@ -53,7 +57,10 @@ def reference_input(document, to):
 
 def pandoc(document, to):
     return subprocess.check_output(
-        ["pandoc", "-f", "json", "-t", to, *FORMATS[to][1]], input=reference_input(document, to)
+        ["pandoc", "-f", "json", "-t", to, *FORMATS[to][1]],
+        input=reference_input(document, to),
+        # Pandoc warns about language tags it cannot read.
+        stderr=subprocess.DEVNULL,
     )
 
 

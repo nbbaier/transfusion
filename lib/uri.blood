@@ -21,3 +21,10 @@ priv fn is_uri(text: str) -> bool {
     }
     URI_SCHEMES.contains(" $scheme ")
 }
+
+/// Decode percent escapes, as `unEscapeString` does.
+priv fn percent_decoded(text: str) -> str {
+    let decoded = ""
+    std.enc.push_percent_decode_lossy(mut decoded, text)
+    decoded
+}

@@ -1,9 +1,5 @@
 namespace transfusion
 
-priv fn latex_caption_text(blocks: [Block], mut state: Latex) -> Vec<Piece> {
-    latex_inline_items(blocks_as_inlines(blocks), mut state)
-}
-
 // The caption text and the short form for the list of figures or tables.
 // Notes cannot go in the short form.
 priv fn latex_caption(caption: Caption, mut state: Latex) -> Pair<Vec<Piece>, Vec<Piece>> {
@@ -12,7 +8,7 @@ priv fn latex_caption(caption: Caption, mut state: Latex) -> Pair<Vec<Piece>, Ve
     let text = latex_inline_items(long, mut state)
     let short: Vec<Piece> = match caption.values.first {
         .Some(inlines) => enclosed("[", latex_inline_items(rewritten_inlines(inlines.items, .NotesRemoved), mut state), "]"),
-        .None => if inlines_hold(long, true) {
+        .None => if inlines_hold(long, .Note) {
             enclosed("[", latex_inline_items(rewritten_inlines(long, .NotesRemoved), mut state), "]")
         } else {
             []
@@ -22,15 +18,20 @@ priv fn latex_caption(caption: Caption, mut state: Latex) -> Pair<Vec<Piece>, Ve
     Pair { first: move text, second: move short }
 }
 
+priv fn caption_command(parts: Pair<Vec<Piece>, Vec<Piece>>, label: str) -> Vec<Piece> {
+    let caption = literal("\\caption")
+    lay(mut caption, parts.second.clone())
+    lay(mut caption, in_braces(parts.first.clone()))
+    lay_text(mut caption, label)
+    caption
+}
+
 priv fn latex_figure(figure: Triple<Attr, Caption, Blocks>, mut state: Latex) -> Vec<Piece> {
     let outside = state.external_notes
     state.external_notes = true
     let parts = latex_caption(figure.second, mut state)
     state.external_notes = outside
-    let caption = literal("\\caption")
-    lay(mut caption, parts.second.clone())
-    lay(mut caption, in_braces(parts.first.clone()))
-    lay_text(mut caption, label_command(figure.first.identifier))
+    let caption = caption_command(parts, label_command(figure.first.identifier))
     let nested_figure = state.in_figure
     state.in_figure = true
     let body = figure.third.items
@@ -55,7 +56,7 @@ priv fn latex_figure(figure: Triple<Attr, Caption, Blocks>, mut state: Latex) ->
     state.in_figure = nested_figure
     let doc: Vec<Piece> = [.Cr]
     // A long table cannot go in a float.
-    if holds_table(body) {
+    if blocks_hold(body, .Table) {
         lay(mut doc, move contents)
         return doc
     }
@@ -101,7 +102,7 @@ priv fn is_simple_cell(cell: Cell) -> bool {
     if blocks.is_empty() { return true }
     if blocks.len() > 1 { return false }
     if !(blocks[0] is .Plain { .. } || blocks[0] is .Para { .. }) { return false }
-    !blocks_hold(blocks, false)
+    !blocks_hold(blocks, .LineBreak)
 }
 
 priv fn is_simple_grid(rows: [Vec<GridCell>]) -> bool {
@@ -134,7 +135,7 @@ priv fn latex_cell(placed: GridCell, header: bool, shape: LatexTable, mut state:
     let first = columns[placed.column]
     let alignment = if cell.alignment is .AlignDefault { first.first } else { cell.alignment }
     let blocks = cell.blocks.items
-    let breaks = blocks_hold(blocks, false)
+    let breaks = blocks_hold(blocks, .LineBreak)
     let text_only = true
     for block in blocks { text_only = text_only && (block is .Plain { .. } || block is .Para { .. }) }
     let doc: Vec<Piece> = []
@@ -245,10 +246,7 @@ priv fn latex_table_body(table: Table, mut state: Latex) -> Vec<Piece> {
         let parts = latex_caption(table.caption, mut state)
         let label = label_command(attr.identifier)
         if !parts.first.is_empty() || !label.is_empty() {
-            lay_text(mut caption, "\\caption")
-            lay(mut caption, parts.second.clone())
-            lay(mut caption, in_braces(parts.first.clone()))
-            lay_text(mut caption, label)
+            caption = caption_command(parts, label)
         }
         if !float && attr.classes.contains("repeat-caption") {
             state.in_caption = true

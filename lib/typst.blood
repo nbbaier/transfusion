@@ -120,12 +120,7 @@ priv fn typst_block(block: Block, mut state: Typst) -> Vec<Piece> {
             doc
         }
         .LineBlock { lines } => {
-            let items: Vec<Inline> = []
-            for i in 0..lines.len() {
-                if i > 0 { items.push(.LineBreak) }
-                for inline in lines[i].items { items.push(inline.clone()) }
-            }
-            let doc = typst_inlines(items, mut state)
+            let doc = typst_inlines(joined_lines(lines), mut state)
             doc.push(.Blank { count: 1 })
             doc
         }
@@ -250,11 +245,7 @@ priv fn typst_division(attr: Attr, blocks: [Block], mut state: Typst) -> Vec<Pie
     if !blocks.is_empty() {
         if blocks[0] is .Header { heading } {
             if heading.second.identifier.is_empty() {
-                let labelled: Block = .Header { heading: Triple {
-                    first: heading.first,
-                    second: Attr { identifier: attr.identifier.clone(), classes: heading.second.classes.clone(), attributes: heading.second.attributes.clone() },
-                    third: heading.third.clone(),
-                } }
+                let labelled = heading_with_identifier(heading, attr.identifier)
                 let doc = typst_block(labelled, mut state)
                 lay_below(mut doc, typst_blocks(blocks[1..blocks.len()], mut state))
                 return doc

@@ -3,44 +3,13 @@ namespace transfusion
 // Language subtags and the Babel names Pandoc 3.15 gives them.
 priv const BABEL_LANGUAGES: str = " af=afrikaans am=amharic ar=arabic as=assamese ast=asturian bg=bulgarian bn=bengali bo=tibetan br=breton ca=catalan cy=welsh cs=czech cop=coptic da=danish dv=divehi el=greek en=english eo=esperanto es=spanish et=estonian eu=basque fa=persian fi=finnish fr=french fur=friulan ga=irish gd=scottish gez=ethiopic gl=galician gu=gujarati he=hebrew hi=hindi hr=croatian hu=magyar hy=armenian ia=interlingua id=indonesian ie=interlingua is=icelandic it=italian ja=japanese km=khmer kmr=kurmanji kn=kannada ko=korean la=latin lo=lao lt=lithuanian lv=latvian ml=malayalam mn=mongolian mr=marathi nb=norsk nl=dutch nn=nynorsk no=norsk nqo=nko oc=occitan or=oriya pa=punjabi pl=polish pms=piedmontese pt=portuguese rm=romansh ro=romanian ru=russian sa=sanskrit se=samin sk=slovak sq=albanian sr=serbian sv=swedish syr=syriac ta=tamil te=telugu th=thai ti=ethiopic tk=turkmen tr=turkish uk=ukrainian ur=urdu vi=vietnamese "
 
-priv fn is_alpha_tag(tag: str, low: u64, high: u64) -> bool {
-    if tag.len() < low || tag.len() > high { return false }
-    for i in 0..tag.len() {
-        if !std.text.is_ascii_alpha(tag.byte(i)) { return false }
-    }
-    true
-}
-
-priv fn is_digit_tag(tag: str) -> bool {
-    if tag.len() != 3 { return false }
-    for i in 0..tag.len() {
-        if !std.text.is_ascii_digit(tag.byte(i)) { return false }
-    }
-    true
-}
-
 /// The Babel name for a BCP 47 language tag, like Pandoc's `toBabel`.
 priv fn babel_language(tag: str) -> Option<str> {
-    let parts = std.text.ascii_lower_str(tag.replace("_", "-")).split("-")
-    let language = parts[0].clone()
-    if !is_alpha_tag(language, 2, 8) { return .None }
-    let at: u64 = 1
-    let script = ""
-    let country = ""
-    if at < parts.len() && is_alpha_tag(parts[at], 4, 4) {
-        script = parts[at].clone()
-        at += 1
-    }
-    if at < parts.len() && (is_alpha_tag(parts[at], 2, 2) || is_digit_tag(parts[at])) {
-        country = parts[at].clone()
-        at += 1
-    }
-    let variants: Vec<str> = []
-    while at < parts.len() {
-        if parts[at].len() < 4 { break }
-        variants.push(parts[at].clone())
-        at += 1
-    }
+    let .Some(parsed) = language_tag(tag) else { return .None }
+    let language = parsed.language
+    let script = parsed.script
+    let country = parsed.country
+    let variants = parsed.variants
     let name = match language {
         "de" => {
             let old = variants.contains("1901")
@@ -86,12 +55,6 @@ priv fn babel_language(tag: str) -> Option<str> {
     let from = start + key.len()
     let end = BABEL_LANGUAGES.find_from(" ", from) ?? BABEL_LANGUAGES.len()
     .Some(BABEL_LANGUAGES[from..end].clone())
-}
-
-/// The language subtag of a tag that names a language.
-priv fn language_subtag(tag: str) -> Option<str> {
-    let parts = std.text.ascii_lower_str(tag.replace("_", "-")).split("-")
-    if is_alpha_tag(parts[0], 2, 8) { .Some(parts[0].clone()) } else { .None }
 }
 
 priv fn attribute_language(attr: Attr) -> Option<str> {

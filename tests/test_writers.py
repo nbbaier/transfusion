@@ -85,6 +85,19 @@ class PandocReference(unittest.TestCase):
                     stored(source, to).read_text(), pandoc(source.read_bytes(), to).decode()
                 )
 
+    def test_markdown_fixtures(self):
+        for dialect in ("commonmark", "gfm"):
+            for source in sorted((ROOT / "tests/fixtures" / dialect).glob("*.md")):
+                for to in FORMATS:
+                    with self.subTest(dialect=dialect, fixture=source.name, to=to):
+                        reference = subprocess.check_output(
+                            ["pandoc", "-f", dialect, "--preserve-tabs", "-t", to, *FORMATS[to][1]],
+                            input=source.read_bytes(),
+                        )
+                        self.assertEqual(
+                            convert(source.read_bytes(), to, dialect).decode(), reference.decode()
+                        )
+
     def test_specification_examples(self):
         for name in SPECIFICATIONS:
             document = specification_document(name)

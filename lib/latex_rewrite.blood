@@ -10,6 +10,8 @@ priv enum Rewrite {
     NotesRemoved,
     // Notes become empty spans.
     NotesEmptied,
+    // Notes of several blocks move out of emphasis, where LaTeX cannot set them.
+    BigNotesRaised,
     // A table cell without a paragraph box: display math goes inline and
     // lines stack in boxes.
     CellLines,
@@ -22,8 +24,7 @@ priv fn rewritten_inlines(items: [Inline], rule: Rewrite) -> Vec<Inline> {
             .Note { blocks } => match rule {
                 .NotesRemoved => result.push(.Str { text: "" }),
                 .NotesEmptied => result.push(.Span { content: Pair { first: no_attr(), second: Inlines { items: [] } } }),
-                .CellLines => result.push(.Note { blocks: rewritten_blocks(blocks, rule) }),
-                _ => result.push(inline.clone()),
+                _ => result.push(.Note { blocks: rewritten_blocks(blocks, rule) }),
             },
             .Span { content } => result.push(.Span { content: Pair { first: content.first.clone(), second: rewritten(content.second, rule) } }),
             .Emph { inlines } => result.push(.Emph { inlines: rewritten(inlines, rule) }),
@@ -34,7 +35,8 @@ priv fn rewritten_inlines(items: [Inline], rule: Rewrite) -> Vec<Inline> {
             .Subscript { inlines } => result.push(.Subscript { inlines: rewritten(inlines, rule) }),
             .SmallCaps { inlines } => result.push(.SmallCaps { inlines: rewritten(inlines, rule) }),
             .Quoted { content } => result.push(.Quoted { content: Pair { first: content.first, second: rewritten(content.second, rule) } }),
-            .Cite { content } => result.push(.Cite { content: Pair { first: content.first.clone(), second: rewritten(content.second, rule) } }),
+            .Cite { content } => result.push(.Cite { content: Pair { first: rewritten_citations(content.first, rule), second: rewritten(content.second, rule) } }),
+            .Image { content } => result.push(.Image { content: Triple { first: content.first.clone(), second: rewritten(content.second, rule), third: content.third.clone() } }),
             .Link { content } => {
                 if rule is .LinksToSpans {
                     result.push(.Span { content: Pair { first: content.first.clone(), second: rewritten(content.second, rule) } })
@@ -52,7 +54,26 @@ priv fn rewritten_inlines(items: [Inline], rule: Rewrite) -> Vec<Inline> {
             _ => result.push(inline.clone()),
         }
     }
-    if rule is .CellLines { stacked_lines(move result) } else { result }
+    match rule {
+        .CellLines => stacked_lines(move result),
+        .BigNotesRaised => raise_big_notes(result),
+        _ => result,
+    }
+}
+
+priv fn rewritten_citations(citations: [Citation], rule: Rewrite) -> Vec<Citation> {
+    let result: Vec<Citation> = []
+    for citation in citations {
+        result.push(Citation {
+            id: citation.id.clone(),
+            prefix: rewritten(citation.prefix, rule),
+            suffix: rewritten(citation.suffix, rule),
+            mode: citation.mode,
+            note_num: citation.note_num,
+            hash: citation.hash,
+        })
+    }
+    result
 }
 
 priv fn rewritten(sequence: Inlines, rule: Rewrite) -> Inlines {
@@ -180,113 +201,6 @@ priv fn rewritten_blocks(blocks: [Block], rule: Rewrite) -> Vec<Block> {
     result
 }
 
-/// Whether inlines hold a note or a line break at any depth outside notes.
-priv fn inlines_hold(items: [Inline], note: bool) -> bool {
-    for inline in items {
-        let found = match inline {
-            .Note { blocks } => note || blocks_hold(blocks, note),
-            .LineBreak => !note,
-            .Emph { inlines } | .Strong { inlines } | .Underline { inlines } | .Strikeout { inlines }
-            | .Superscript { inlines } | .Subscript { inlines } | .SmallCaps { inlines } => inlines_hold(inlines.items, note),
-            .Quoted { content } => inlines_hold(content.second.items, note),
-            .Span { content } => inlines_hold(content.second.items, note),
-            .Cite { content } => inlines_hold(content.second.items, note),
-            .Link { content } | .Image { content } => inlines_hold(content.second.items, note),
-            _ => false,
-        }
-        if found { return true }
-    }
-    false
-}
-
-priv fn items_hold(items: [Blocks], note: bool) -> bool {
-    for item in items {
-        if blocks_hold(item.items, note) { return true }
-    }
-    false
-}
-
-priv fn rows_hold(rows: [Row], note: bool) -> bool {
-    for row in rows {
-        for cell in row.values.second {
-            if blocks_hold(cell.blocks.items, note) { return true }
-        }
-    }
-    false
-}
-
-priv fn caption_holds(caption: Caption, note: bool) -> bool {
-    if caption.values.first is .Some(short) {
-        if inlines_hold(short.items, note) { return true }
-    }
-    blocks_hold(caption.values.second.items, note)
-}
-
-/// Whether blocks hold a note, or else a line break, at any depth.
-priv fn blocks_hold(blocks: [Block], note: bool) -> bool {
-    for block in blocks {
-        let found = match block {
-            .Plain { inlines } | .Para { inlines } => inlines_hold(inlines.items, note),
-            .Header { heading } => inlines_hold(heading.third.items, note),
-            .LineBlock { lines } => {
-                let any = false
-                for line in lines { any = any || inlines_hold(line.items, note) }
-                any
-            }
-            .BlockQuote { blocks: inner } => blocks_hold(inner.items, note),
-            .Div { division } => blocks_hold(division.second.items, note),
-            .BulletList { items } => items_hold(items, note),
-            .OrderedList { list } => items_hold(list.second, note),
-            .DefinitionList { entries } => {
-                let any = false
-                for entry in entries { any = any || inlines_hold(entry.first.items, note) || items_hold(entry.second, note) }
-                any
-            }
-            .Figure { figure } => caption_holds(figure.second, note) || blocks_hold(figure.third.items, note),
-            .Table { table } => {
-                let any = caption_holds(table.caption, note) || rows_hold(table.head.values.second, note) || rows_hold(table.foot.values.second, note)
-                for body in table.bodies { any = any || rows_hold(body.head, note) || rows_hold(body.rows, note) }
-                any
-            }
-            _ => false,
-        }
-        if found { return true }
-    }
-    false
-}
-
-/// Whether blocks hold a table at any depth outside notes.
-priv fn holds_table(blocks: [Block]) -> bool {
-    for block in blocks {
-        let found = match block {
-            .Table { .. } => true,
-            .BlockQuote { blocks: inner } => holds_table(inner.items),
-            .Div { division } => holds_table(division.second.items),
-            .Figure { figure } => holds_table(figure.third.items) || holds_table(figure.second.values.second.items),
-            .BulletList { items } => {
-                let any = false
-                for item in items { any = any || holds_table(item.items) }
-                any
-            }
-            .OrderedList { list } => {
-                let any = false
-                for item in list.second { any = any || holds_table(item.items) }
-                any
-            }
-            .DefinitionList { entries } => {
-                let any = false
-                for entry in entries {
-                    for item in entry.second { any = any || holds_table(item.items) }
-                }
-                any
-            }
-            _ => false,
-        }
-        if found { return true }
-    }
-    false
-}
-
 /// Blocks as one run of inlines with line breaks between them, like
 /// Pandoc's `blocksToInlines`.
 priv fn blocks_as_inlines(blocks: [Block]) -> Vec<Inline> {
@@ -325,14 +239,7 @@ priv fn block_as_inlines(block: Block) -> Vec<Inline> {
     match block {
         .Plain { inlines } | .Para { inlines } => inlines.items.clone(),
         .Header { heading } => heading.third.items.clone(),
-        .LineBlock { lines } => {
-            let result: Vec<Inline> = []
-            for i in 0..lines.len() {
-                if i > 0 { result.push(.LineBreak) }
-                for inline in lines[i].items { result.push(inline.clone()) }
-            }
-            result
-        }
+        .LineBlock { lines } => joined_lines(lines),
         .CodeBlock { content } => [.Code { content: content.clone() }],
         .RawBlock { content } => [.RawInline { content: content.clone() }],
         .BlockQuote { blocks } => blocks_as_inlines(blocks.items),
@@ -371,4 +278,143 @@ priv fn items_as_inlines(items: [Blocks]) -> Vec<Inline> {
     let result: Vec<Inline> = []
     for item in items { join_inlines(mut result, blocks_as_inlines(item.items)) }
     result
+}
+
+priv fn is_big_note(inline: Inline) -> bool {
+    let .Note { blocks } = inline else { return false }
+    if blocks.len() != 1 { return true }
+    !(blocks[0] is .Plain { .. } || blocks[0] is .Para { .. })
+}
+
+priv fn formatted_content(inline: Inline) -> Option<Inlines> {
+    match inline {
+        .Emph { inlines } | .Strong { inlines } | .Underline { inlines } | .Strikeout { inlines } => .Some(inlines.clone()),
+        _ => .None,
+    }
+}
+
+priv fn reformatted(like: Inline, move items: Vec<Inline>) -> Inline {
+    let inlines = Inlines { items: move items }
+    match like {
+        .Emph { .. } => .Emph { inlines: move inlines },
+        .Strong { .. } => .Strong { inlines: move inlines },
+        .Underline { .. } => .Underline { inlines: move inlines },
+        _ => .Strikeout { inlines: move inlines },
+    }
+}
+
+/// One pass of Pandoc's `raiseBigNotes` over a run whose formatted inlines
+/// have had theirs.
+priv fn raise_big_notes(items: [Inline]) -> Vec<Inline> {
+    let result: Vec<Inline> = []
+    for inline in items {
+        let .Some(inner) = formatted_content(inline) else {
+            result.push(inline.clone())
+            continue
+        }
+        let raised = inner.items
+        let part: Vec<Inline> = []
+        for item in raised {
+            if is_big_note(item) {
+                result.push(reformatted(inline, std.mem.replace(mut part, [])))
+                result.push(item.clone())
+            } else {
+                part.push(item.clone())
+            }
+        }
+        result.push(reformatted(inline, move part))
+    }
+    result
+}
+
+// What Pandoc's LaTeX writer looks for with `query`, at any depth and
+// inside notes, captions and citations.
+@derive(Copy)
+priv enum Sought {
+    Note,
+    LineBreak,
+    Table,
+    // What a heading's short form leaves out: a note, an image or a span
+    // with an identifier.
+    HeadingExtra,
+}
+
+priv fn inlines_hold(items: [Inline], sought: Sought) -> bool {
+    for inline in items {
+        let found = match inline {
+            .Note { blocks } => sought is .Note || sought is .HeadingExtra || blocks_hold(blocks, sought),
+            .LineBreak => sought is .LineBreak,
+            .Image { content } => sought is .HeadingExtra || inlines_hold(content.second.items, sought),
+            .Span { content } => (sought is .HeadingExtra && !content.first.identifier.is_empty()) || inlines_hold(content.second.items, sought),
+            .Emph { inlines } | .Strong { inlines } | .Underline { inlines } | .Strikeout { inlines }
+            | .Superscript { inlines } | .Subscript { inlines } | .SmallCaps { inlines } => inlines_hold(inlines.items, sought),
+            .Quoted { content } => inlines_hold(content.second.items, sought),
+            .Link { content } => inlines_hold(content.second.items, sought),
+            .Cite { content } => {
+                let any = inlines_hold(content.second.items, sought)
+                for citation in content.first {
+                    any = any || inlines_hold(citation.prefix.items, sought) || inlines_hold(citation.suffix.items, sought)
+                }
+                any
+            }
+            _ => false,
+        }
+        if found { return true }
+    }
+    false
+}
+
+priv fn items_hold(items: [Blocks], sought: Sought) -> bool {
+    for item in items {
+        if blocks_hold(item.items, sought) { return true }
+    }
+    false
+}
+
+priv fn rows_hold(rows: [Row], sought: Sought) -> bool {
+    for row in rows {
+        for cell in row.values.second {
+            if blocks_hold(cell.blocks.items, sought) { return true }
+        }
+    }
+    false
+}
+
+priv fn caption_holds(caption: Caption, sought: Sought) -> bool {
+    if caption.values.first is .Some(short) {
+        if inlines_hold(short.items, sought) { return true }
+    }
+    blocks_hold(caption.values.second.items, sought)
+}
+
+priv fn blocks_hold(blocks: [Block], sought: Sought) -> bool {
+    for block in blocks {
+        let found = match block {
+            .Plain { inlines } | .Para { inlines } => inlines_hold(inlines.items, sought),
+            .Header { heading } => inlines_hold(heading.third.items, sought),
+            .LineBlock { lines } => {
+                let any = false
+                for line in lines { any = any || inlines_hold(line.items, sought) }
+                any
+            }
+            .BlockQuote { blocks: inner } => blocks_hold(inner.items, sought),
+            .Div { division } => blocks_hold(division.second.items, sought),
+            .BulletList { items } => items_hold(items, sought),
+            .OrderedList { list } => items_hold(list.second, sought),
+            .DefinitionList { entries } => {
+                let any = false
+                for entry in entries { any = any || inlines_hold(entry.first.items, sought) || items_hold(entry.second, sought) }
+                any
+            }
+            .Figure { figure } => caption_holds(figure.second, sought) || blocks_hold(figure.third.items, sought),
+            .Table { table } => {
+                let any = sought is .Table || caption_holds(table.caption, sought) || rows_hold(table.head.values.second, sought) || rows_hold(table.foot.values.second, sought)
+                for body in table.bodies { any = any || rows_hold(body.head, sought) || rows_hold(body.rows, sought) }
+                any
+            }
+            _ => false,
+        }
+        if found { return true }
+    }
+    false
 }

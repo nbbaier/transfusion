@@ -5,7 +5,9 @@ namespace transfusion
 /// Raw LaTeX passes through.
 pub fn render_latex(doc: Document) -> str {
     let state = new_latex()
-    let body = latex_blocks(sectioned(doc.blocks), mut state)
+    // Pandoc raises big notes through the whole document before anything else.
+    let blocks = rewritten_blocks(doc.blocks, .BigNotesRaised)
+    let body = latex_blocks(sectioned(blocks), mut state)
     let text = render_layout(body)
     if !text.ends_with("\n") { text.push("\n") }
     text
@@ -79,11 +81,7 @@ priv fn sectioned(blocks: [Block]) -> Vec<Block> {
                 let classes: Vec<str> = ["section"]
                 for name in attr.classes { classes.push(name.clone()) }
                 attr.classes = move classes
-                let inner: Vec<Block> = [.Header { heading: Triple {
-                    first: heading.first,
-                    second: Attr { identifier: "", classes: heading.second.classes.clone(), attributes: heading.second.attributes.clone() },
-                    third: heading.third.clone(),
-                } }]
+                let inner: Vec<Block> = [heading_with_identifier(heading, "")]
                 inner.append_move(sectioned(blocks[i + 1..end]))
                 result.push(.Div { division: Pair { first: move attr, second: Blocks { items: move inner } } })
                 i = end
@@ -138,11 +136,7 @@ priv fn section_division(attr: Attr, move inner: Vec<Block>, original: [Block]) 
     if !attr.identifier.is_empty() && attr.identifier != section.identifier {
         merged.identifier = attr.identifier.clone()
         if content[0] is .Header { heading: first } {
-            content[0] = .Header { heading: Triple {
-                first: first.first,
-                second: Attr { identifier: section.identifier.clone(), classes: first.second.classes.clone(), attributes: first.second.attributes.clone() },
-                third: first.third.clone(),
-            } }
+            content[0] = heading_with_identifier(first, section.identifier)
         }
     }
     .Div { division: Pair { first: move merged, second: Blocks { items: move content } } }
