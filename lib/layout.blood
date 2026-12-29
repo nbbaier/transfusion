@@ -1,0 +1,260 @@
+namespace transfusion
+
+// The part of Pandoc's doclayout 0.6.1 that its LaTeX and Typst writers use
+// when lines are not wrapped. A document is a list of pieces. An empty list
+// is doclayout's Empty, which the joining functions skip.
+priv enum Piece {
+    Text { text: str },
+    // A space that is dropped at the start of a line.
+    Space,
+    // A line break unless the line is already empty.
+    Cr,
+    NewLine,
+    // Ensures this many blank lines.
+    Blank { count: u64 },
+    // The prefix starts every line of the document.
+    Prefixed { inner: Pair<str, Vec<Piece>> },
+    // Lines of the document ignore the prefix.
+    Flush { doc: Vec<Piece> },
+    // Text that appears only at the start of a line.
+    AfterBreak { text: str },
+}
+
+// Inclusive ranges of the characters that doclayout counts as taking no column.
+priv const ZERO_WIDTHS: [u32; 42] = [
+    0x0, 0x1f, 0x7f, 0x9f, 0xad, 0xad, 0x600, 0x605, 0x61c, 0x61c,
+    0x6dd, 0x6dd, 0x70f, 0x70f, 0x890, 0x896, 0x8e2, 0x8e2, 0x180e, 0x180e,
+    0x200b, 0x200f, 0x202a, 0x202e, 0x2060, 0x206f, 0xfeff, 0xff00, 0xfff9, 0xfffb,
+    0x110bd, 0x110bd, 0x110cd, 0x110cf, 0x13430, 0x1343f, 0x1bca0, 0x1cbff, 0x1d173, 0x1d17a,
+    0xe0001, 0xe00ff,
+]
+
+priv fn takes_columns(text: str) -> bool {
+    for c in text.chars() {
+        let zero = false
+        for i in 0..ZERO_WIDTHS.len() / 2 {
+            if c >= ZERO_WIDTHS[i * 2] && c <= ZERO_WIDTHS[i * 2 + 1] { zero = true }
+        }
+        if !zero { return true }
+    }
+    false
+}
+
+/// Text that may hold line breaks, like doclayout's `literal`.
+priv fn lay_text(mut doc: Vec<Piece>, text: str) {
+    if text.is_empty() { return }
+    if !text.contains("\n") {
+        doc.push(.Text { text: text.clone() })
+        return
+    }
+    let lines = text.split("\n")
+    for i in 0..lines.len() {
+        if i > 0 { doc.push(.NewLine) }
+        if !lines[i].is_empty() { doc.push(.Text { text: lines[i].clone() }) }
+    }
+}
+
+priv fn literal(text: str) -> Vec<Piece> {
+    let doc: Vec<Piece> = []
+    lay_text(mut doc, text)
+    doc
+}
+
+priv fn lay(mut doc: Vec<Piece>, move more: Vec<Piece>) {
+    doc.append_move(move more)
+}
+
+/// Put `below` on a new line, like doclayout's `$$`.
+priv fn lay_below(mut doc: Vec<Piece>, move below: Vec<Piece>) {
+    if below.is_empty() { return }
+    if !doc.is_empty() { doc.push(.Cr) }
+    doc.append_move(move below)
+}
+
+/// Put `below` after a blank line, like doclayout's `$+$`.
+priv fn lay_apart(mut doc: Vec<Piece>, move below: Vec<Piece>) {
+    if below.is_empty() { return }
+    if !doc.is_empty() { doc.push(.Blank { count: 1 }) }
+    doc.append_move(move below)
+}
+
+priv fn lay_line(mut doc: Vec<Piece>, text: str) {
+    lay_below(mut doc, literal(text))
+}
+
+priv fn nested(indent: u64, move doc: Vec<Piece>) -> Vec<Piece> {
+    if doc.is_empty() { return doc }
+    [.Prefixed { inner: Pair { first: std.text.repeat(" ", indent), second: move doc } }]
+}
+
+priv fn flushed(move doc: Vec<Piece>) -> Vec<Piece> {
+    if doc.is_empty() { return doc }
+    [.Flush { doc: move doc }]
+}
+
+priv fn in_braces(move doc: Vec<Piece>) -> Vec<Piece> {
+    enclosed("{", move doc, "}")
+}
+
+priv fn enclosed(open: str, move doc: Vec<Piece>, close: str) -> Vec<Piece> {
+    let result = literal(open)
+    result.append_move(move doc)
+    lay_text(mut result, close)
+    result
+}
+
+/// Remove trailing blank space, like doclayout's `chomp`.
+priv fn chomped(move doc: Vec<Piece>) -> Vec<Piece> {
+    while !doc.is_empty() {
+        let last = doc.len() - 1
+        match doc[last] {
+            .Space | .Cr | .NewLine | .Blank { .. } => { doc.truncate(last) }
+            .Prefixed { inner } => {
+                let prefix = inner.first.clone()
+                let rest = chomped(inner.second.clone())
+                doc[last] = .Prefixed { inner: Pair { first: move prefix, second: move rest } }
+                break
+            }
+            _ => break,
+        }
+    }
+    doc
+}
+
+/// Turn breakable spaces into text, like doclayout's `nowrap`.
+priv fn unbreakable(move pieces: Vec<Piece>) -> Vec<Piece> {
+    let result: Vec<Piece> = []
+    for piece in pieces {
+        match piece {
+            .Space => result.push(.Text { text: " " }),
+            .Prefixed { inner } => result.push(.Prefixed { inner: Pair {
+                first: inner.first.clone(),
+                second: unbreakable(inner.second.clone()),
+            } }),
+            .Flush { doc } => result.push(.Flush { doc: unbreakable(doc.clone()) }),
+            _ => result.push(piece.clone()),
+        }
+    }
+    result
+}
+
+priv struct Layout {
+    out: str,
+    // Whether the line holds anything that takes a column.
+    column: bool,
+    newlines: u64,
+    prefix: str,
+    use_prefix: bool,
+}
+
+priv fn render_layout(doc: Vec<Piece>) -> str {
+    let state = Layout { out: "", column: false, newlines: 2, prefix: "", use_prefix: true }
+    render_pieces(doc, mut state)
+    state.out
+}
+
+priv fn layout_newline(mut state: Layout) {
+    if !state.column && state.use_prefix && !state.prefix.is_empty() {
+        state.out.push(state.prefix.trim_end())
+    }
+    state.out.push("\n")
+    state.column = false
+    state.newlines += 1
+}
+
+priv fn layout_text(text: str, mut state: Layout) {
+    if !state.column && state.use_prefix && !state.prefix.is_empty() {
+        state.out.push(state.prefix)
+        state.column = true
+    }
+    state.out.push(text)
+    if takes_columns(text) { state.column = true }
+    state.newlines = 0
+}
+
+priv fn is_break(piece: Piece) -> bool {
+    match piece {
+        .Cr | .NewLine | .Blank { .. } => true,
+        _ => false,
+    }
+}
+
+// The pairs that doclayout's `normalize` joins into one piece.
+priv fn merge_pieces(first: Piece, second: Piece) -> Option<Piece> {
+    match first {
+        .Blank { count } => match second {
+            .Blank { count: other } => .Some(.Blank { count: std.num.max(count, other) }),
+            .Space | .Cr | .NewLine => .Some(.Blank { count }),
+            _ => .None,
+        },
+        .NewLine => match second {
+            .Blank { count } => .Some(.Blank { count }),
+            .Space | .Cr => .Some(.NewLine),
+            _ => .None,
+        },
+        .Cr => match second {
+            .Blank { count } => .Some(.Blank { count }),
+            .Space | .Cr => .Some(.Cr),
+            _ => .None,
+        },
+        .Space => match second {
+            .Blank { count } => .Some(.Blank { count }),
+            .Cr => .Some(.Cr),
+            .NewLine => .Some(.NewLine),
+            .Space => .Some(.Space),
+            _ => .None,
+        },
+        _ => .None,
+    }
+}
+
+// Spaces and line breaks merge with their neighbours as in doclayout's
+// `normalize`. A pending item is written when something else follows it.
+priv fn render_pieces(pieces: Vec<Piece>, mut state: Layout) {
+    let items: Vec<Piece> = []
+    for piece in pieces {
+        if items.is_empty() {
+            items.push(piece.clone())
+            continue
+        }
+        let last = items.len() - 1
+        let merged = merge_pieces(items[last], piece)
+        if merged is .Some(value) {
+            items[last] = move value
+        } else {
+            items.push(piece.clone())
+        }
+    }
+    if !items.is_empty() {
+        let last = items.len() - 1
+        match items[last] {
+            .NewLine | .Blank { .. } => { items[last] = .Cr }
+            .Space => { items.truncate(last) }
+            _ => (),
+        }
+    }
+    for item in items {
+        match item {
+            .Text { text } => layout_text(text, mut state),
+            .Space => if state.column { layout_text(" ", mut state) },
+            .Cr => if state.newlines == 0 { layout_newline(mut state) },
+            .NewLine => layout_newline(mut state),
+            .Blank { count } => {
+                while state.newlines <= count { layout_newline(mut state) }
+            }
+            .AfterBreak { text } => if state.newlines > 0 { layout_text(text, mut state) },
+            .Prefixed { inner } => {
+                let old = state.prefix.clone()
+                state.prefix.push(inner.first)
+                render_pieces(inner.second, mut state)
+                state.prefix = move old
+            }
+            .Flush { doc } => {
+                let old = state.use_prefix
+                state.use_prefix = false
+                render_pieces(doc, mut state)
+                state.use_prefix = old
+            }
+        }
+    }
+}

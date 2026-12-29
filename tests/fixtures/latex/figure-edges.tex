@@ -1,0 +1,87 @@
+\begin{figure}[h!]
+\centering
+\caption{}
+\end{figure}
+
+\begin{figure}
+\centering
+\begin{subfigure}[t]{0.3\linewidth}
+\centering
+\pandocbounded{\includegraphics[keepaspectratio]{1.png}}
+\caption{sub}\label{b}
+\end{subfigure}
+\hfill
+\begin{subfigure}[t]{0.3\linewidth}
+\centering
+\begin{minipage}[t]{0.3\linewidth}
+x
+\end{minipage}
+\hfill
+\begin{minipage}[t]{0.3\linewidth}
+y
+\end{minipage}
+\hfill
+\begin{minipage}[t]{0.3\linewidth}
+z
+\end{minipage}
+\caption{}
+\end{subfigure}
+\hfill
+\begin{minipage}[t]{0.3\linewidth}
+p
+\end{minipage}
+\caption[]{c\pandocfootnotemark{1}\protect\texttt{x}\\
+d}\label{a}
+\end{figure}
+\pandocfootnotetext{1}{n}
+
+{\def\LTcaptype{none} % do not increment counter
+\begin{longtable}[]{@{}l@{}}
+\toprule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+b \\
+\end{longtable}
+}
+
+\begin{figure}
+\centering
+\begin{minipage}[t]{0.1285714285714286\linewidth}
+1
+\end{minipage}
+\hfill
+\begin{minipage}[t]{0.1285714285714286\linewidth}
+2
+\end{minipage}
+\hfill
+\begin{minipage}[t]{0.1285714285714286\linewidth}
+3
+\end{minipage}
+\hfill
+\begin{minipage}[t]{0.1285714285714286\linewidth}
+4
+\end{minipage}
+\hfill
+\begin{minipage}[t]{0.1285714285714286\linewidth}
+5
+\end{minipage}
+\hfill
+\begin{minipage}[t]{0.1285714285714286\linewidth}
+6
+\end{minipage}
+\hfill
+\begin{minipage}[t]{0.1285714285714286\linewidth}
+7
+\end{minipage}
+\caption{seven}
+\end{figure}
+
+\begin{itemize}
+\item
+  \begin{figure}
+  \centering
+  x
+  \caption{in list}
+  \end{figure}
+\end{itemize}

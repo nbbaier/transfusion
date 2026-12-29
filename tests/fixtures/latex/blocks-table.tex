@@ -1,0 +1,37 @@
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.0000}}
+  >{\centering\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3750}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.6250}}@{}}
+\caption[summary]{long-caption}\label{results}\tabularnewline
+\toprule\noalign{}
+a & \begin{minipage}[b]{\linewidth}\centering
+b
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+c
+\end{minipage} \\
+\midrule\noalign{}
+\endfirsthead
+\toprule\noalign{}
+a & \begin{minipage}[b]{\linewidth}\centering
+b
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+c
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\midrule\noalign{}
+\multicolumn{3}{@{}>{\raggedleft\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{1.3333} + 4\tabcolsep}@{}}{%
+total} \\
+\bottomrule\noalign{}
+\endlastfoot
+\multicolumn{3}{@{}>{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{1.3333} + 4\tabcolsep}@{}}{%
+group} \\
+\multirow{2}{*}{label
+
+\begin{quote}
+nested
+\end{quote}} & \multicolumn{2}{>{\centering\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{1.0000} + 2\tabcolsep}@{}}{%
+wide} \\
+& middle & right \\
+one & two & three \\
+\end{longtable}

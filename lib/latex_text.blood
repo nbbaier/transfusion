@@ -1,0 +1,147 @@
+namespace transfusion
+
+@derive(Copy)
+priv enum LatexText {
+    Words,
+    Url,
+    Verbatim,
+}
+
+/// Escape text as Pandoc's `stringToLaTeX` does. Some escapes depend on the
+/// escaped text that follows, so the text is read from its end.
+priv fn escape_latex(text: str, context: LatexText) -> str {
+    let chars: Vec<std.text.Char> = []
+    for c in text.chars() { chars.push(c) }
+    let parts: Vec<str> = []
+    let follows = false
+    let next: std.text.Char = 0
+    let i = chars.len()
+    while i > 0 {
+        i -= 1
+        let part = escape_latex_char(chars[i], follows, next, context)
+        for c in part.chars() {
+            next = c
+            follows = true
+            break
+        }
+        parts.push(move part)
+    }
+    parts.reverse()
+    std.text.join(parts, "")
+}
+
+priv fn escape_latex_char(c: std.text.Char, follows: bool, next: std.text.Char, context: LatexText) -> str {
+    if context is .Url {
+        return match c {
+            '\\' => "/",
+            '#' => "\\#",
+            '%' => "\\%",
+            '{' => "\\%7B",
+            '}' => "\\%7D",
+            '|' => "\\%7C",
+            '^' => "\\%5E",
+            '[' => "\\%5B",
+            ']' => "\\%5D",
+            '`' => "\\%60",
+            _ => std.text.from_scalar(c),
+        }
+    }
+    let words = context is .Words
+    let before_grave = follows && next == '`'
+    match c {
+        '{' => "\\{",
+        '}' => "\\}",
+        '?' if words && before_grave => "?{\\kern0pt}",
+        '!' if words && before_grave => "!{\\kern0pt}",
+        '`' if !words => control_word("\\textasciigrave", follows, next, words),
+        '$' => "\\$",
+        '%' => "\\%",
+        '&' => "\\&",
+        '_' => "\\_",
+        '#' => "\\#",
+        '-' => if follows && next == '-' { "-\\/" } else { "-" },
+        '~' => control_word("\\textasciitilde", follows, next, words),
+        '^' => "\\^{}",
+        '\\' => control_word("\\textbackslash", follows, next, words),
+        '|' => control_word("\\textbar", follows, next, words),
+        '<' => control_word("\\textless", follows, next, words),
+        '>' => control_word("\\textgreater", follows, next, words),
+        '[' => "{[}",
+        ']' => "{]}",
+        '\'' => control_word("\\textquotesingle", follows, next, words),
+        0xa0 => "~",
+        0xad => "\\-",
+        0x200b => "\\hspace{0pt}",
+        0x202f => "\\,",
+        0x2026 if words => control_word("\\ldots", follows, next, words),
+        0x2018 if words => spaced_quote("`", follows, next),
+        0x2019 if words => spaced_quote("'", follows, next),
+        0x201c if words => spaced_quote("``", follows, next),
+        0x201d if words => spaced_quote("''", follows, next),
+        0x2014 if words => "---",
+        0x2013 if words => "--",
+        _ => std.text.from_scalar(c),
+    }
+}
+
+// A control word must not run into a following letter or swallow a space.
+priv fn control_word(word: str, follows: bool, next: std.text.Char, words: bool) -> str {
+    if follows {
+        if words && std.text.is_alphabetic(next) { return "$word " }
+        if !std.text.is_whitespace(next) && words { return word.clone() }
+    }
+    "$word{}"
+}
+
+priv fn spaced_quote(quote: str, follows: bool, next: std.text.Char) -> str {
+    if follows && (next == '`' || next == '\'') { "$quote\\," } else { quote.clone() }
+}
+
+/// A label that is safe in `\label` and `\hyperref`, like Pandoc's `toLabel`.
+priv fn latex_label(identifier: str) -> str {
+    let label = ""
+    for c in escape_latex(identifier, .Url).chars() {
+        let plain = c < 128 && (std.text.is_ascii_alnum(c.to_u8()) || "_-+=:;.".contains(std.text.from_scalar(c)))
+        if plain {
+            std.text.push_scalar(mut label, c)
+        } else {
+            label.push("ux")
+            label.push(lower_hex(c.to_u64()))
+        }
+    }
+    label
+}
+
+priv fn lower_hex(value: u64) -> str {
+    let digits = "0123456789abcdef"
+    let result = ""
+    let rest = value
+    loop {
+        let digit = rest % 16
+        result = "${digits[digit..digit + 1]}$result"
+        rest = rest / 16
+        if rest == 0 { break }
+    }
+    result
+}
+
+/// Percent-escape the characters Pandoc's `escapeURI` escapes.
+priv fn escape_uri(uri: str) -> str {
+    let result = ""
+    for c in uri.chars() {
+        if std.text.is_whitespace(c) || (c < 128 && "<>|\"{}[]^`".contains(std.text.from_scalar(c))) {
+            for byte in std.bytes.of_str(std.text.from_scalar(c)) {
+                result.push("%")
+                result.push(std.text.ascii_upper_str(lower_hex(byte.to_u64() / 16)))
+                result.push(std.text.ascii_upper_str(lower_hex(byte.to_u64() % 16)))
+            }
+        } else {
+            std.text.push_scalar(mut result, c)
+        }
+    }
+    result
+}
+
+priv fn label_command(identifier: str) -> str {
+    if identifier.is_empty() { "" } else { "\\label{${latex_label(identifier)}}" }
+}

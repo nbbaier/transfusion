@@ -1,0 +1,121 @@
+= not heading
+
+\begin{itemize}
+\tightlist
+\item
+  plus item text / slash
+\item
+  dash
+\end{itemize}
+
+1. not list. 2. x 10. y
+
+a - b + c = d / e; ;semi .dot \ldots{} .x a..b a//b http://x.y a--b -? (paren) x (y) \emph{e}(z) {s}(q) \texttt{c}(r)
+
+Text (starts paren. (line start
+
+\begin{itemize}
+\tightlist
+\item
+  (in list)
+\item
+  = eq
+\item
+  3. three
+\end{itemize}
+
+\begin{description}
+\tightlist
+\item[Term: colon]
+def: colon
+\end{description}
+
+\protect\phantomsection\label{lbl}{span} at start. \hl{mark} \foreignlanguage{french}{typst} \protect\phantomsection\label{a.b:c-d_e}{x} {[}y{]}\{\#``q r''\}
+
+\hyperref[lbl]{link} \hyperref[aux5cux2520b]{link2} \hyperref[lbl]{ref} \hyperref[aux5cux2520b]{ref2} \url{http://a.b} \href{http://q\%22r/s}{x}
+
+\section{Head}\label{h}
+
+\section*{Both}\label{both}
+
+\protect\phantomsection\label{dv}
+\begin{otherlanguage}{ngerman}
+
+block
+
+\end{otherlanguage}
+
+\protect\phantomsection\label{sec}
+\subsection{Sectioned}\label{sectioned}
+
+text
+
+\begin{verbatim}
+```
+inner
+```
+\end{verbatim}
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\setcounter{enumi}{4}
+\tightlist
+\item
+  five
+\item
+  six
+\end{enumerate}
+
+\begin{enumerate}
+\def\labelenumi{\alph{enumi})}
+\item
+  alpha
+
+  para
+\end{enumerate}
+
+\begin{enumerate}
+\def\labelenumi{(\roman{enumi})}
+\tightlist
+\item
+  roman
+\end{enumerate}
+
+\begin{itemize}
+\item
+  loose
+\item
+  items
+\end{itemize}
+
+Nbsp here ' --- -- ``x'' `y' * \_ \textasciitilde{} ` \$ \# @ \textless{} \textgreater{} ~{[} {]}
+
+\begin{longtable}[]{@{}lr@{}}
+\caption{cap}\label{tb}\tabularnewline
+\toprule\noalign{}
+a & b \\
+\midrule\noalign{}
+\endfirsthead
+\toprule\noalign{}
+a & b \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+1 & 2 \\
+\end{longtable}
+
+\begin{longtable}[]{@{}ll@{}}
+\caption{nofig}\tabularnewline
+\toprule\noalign{}
+a & b \\
+\midrule\noalign{}
+\endfirsthead
+\toprule\noalign{}
+a & b \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+1 & 2 \\
+\end{longtable}

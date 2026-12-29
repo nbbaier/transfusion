@@ -1,0 +1,355 @@
+namespace transfusion
+
+priv fn latex_caption_text(blocks: [Block], mut state: Latex) -> Vec<Piece> {
+    latex_inline_items(blocks_as_inlines(blocks), mut state)
+}
+
+// The caption text and the short form for the list of figures or tables.
+// Notes cannot go in the short form.
+priv fn latex_caption(caption: Caption, mut state: Latex) -> Pair<Vec<Piece>, Vec<Piece>> {
+    state.in_caption = true
+    let long = blocks_as_inlines(caption.values.second.items)
+    let text = latex_inline_items(long, mut state)
+    let short: Vec<Piece> = match caption.values.first {
+        .Some(inlines) => enclosed("[", latex_inline_items(rewritten_inlines(inlines.items, .NotesRemoved), mut state), "]"),
+        .None => if inlines_hold(long, true) {
+            enclosed("[", latex_inline_items(rewritten_inlines(long, .NotesRemoved), mut state), "]")
+        } else {
+            []
+        },
+    }
+    state.in_caption = false
+    Pair { first: move text, second: move short }
+}
+
+priv fn latex_figure(figure: Triple<Attr, Caption, Blocks>, mut state: Latex) -> Vec<Piece> {
+    let outside = state.external_notes
+    state.external_notes = true
+    let parts = latex_caption(figure.second, mut state)
+    state.external_notes = outside
+    let caption = literal("\\caption")
+    lay(mut caption, parts.second.clone())
+    lay(mut caption, in_braces(parts.first.clone()))
+    lay_text(mut caption, label_command(figure.first.identifier))
+    let nested_figure = state.in_figure
+    state.in_figure = true
+    let body = figure.third.items
+    let contents: Vec<Piece> = []
+    if body.len() == 1 {
+        contents = latex_block(body[0], mut state)
+    } else {
+        let width = "${show_double(0.9 / body.len().to_f64())}\\linewidth"
+        for i in 0..body.len() {
+            if i > 0 {
+                contents.push(.Cr)
+                lay_text(mut contents, "\\hfill")
+            }
+            let name = if body[i] is .Figure { .. } { "subfigure" } else { "minipage" }
+            let part = literal("\\begin{$name}[t]{$width}")
+            lay_below(mut part, latex_block(body[i], mut state))
+            lay_line(mut part, "\\end{$name}")
+            contents.push(.Cr)
+            lay(mut contents, move part)
+        }
+    }
+    state.in_figure = nested_figure
+    let doc: Vec<Piece> = [.Cr]
+    // A long table cannot go in a float.
+    if holds_table(body) {
+        lay(mut doc, move contents)
+        return doc
+    }
+    // A float cannot go in a table cell's paragraph box.
+    if state.in_minipage {
+        lay_text(mut doc, "\\begin{center}")
+        let rest = parts.first.clone()
+        lay_line(mut rest, "\\end{center}")
+        lay_apart(mut contents, move rest)
+        lay_below(mut doc, move contents)
+        return doc
+    }
+    let inner = literal("\\centering")
+    lay_below(mut contents, move caption)
+    lay_below(mut inner, move contents)
+    inner.push(.Cr)
+    if nested_figure { return inner }
+    lay_text(mut doc, "\\begin{figure}")
+    if attribute_value(figure.first, "latex-placement") is .Some(placement) { lay_text(mut doc, "[$placement]") }
+    lay_below(mut doc, move inner)
+    lay_line(mut doc, "\\end{figure}")
+    doc
+}
+
+priv fn column_command(alignment: Alignment) -> str {
+    match alignment {
+        .AlignRight => "\\raggedleft",
+        .AlignCenter => "\\centering",
+        _ => "\\raggedright",
+    }
+}
+
+priv fn column_letter(alignment: Alignment) -> str {
+    match alignment {
+        .AlignRight => "r",
+        .AlignCenter => "c",
+        _ => "l",
+    }
+}
+
+priv fn is_simple_cell(cell: Cell) -> bool {
+    let blocks = cell.blocks.items
+    if blocks.is_empty() { return true }
+    if blocks.len() > 1 { return false }
+    if !(blocks[0] is .Plain { .. } || blocks[0] is .Para { .. }) { return false }
+    !blocks_hold(blocks, false)
+}
+
+priv fn is_simple_grid(rows: [Vec<GridCell>]) -> bool {
+    for row in rows {
+        for placed in row {
+            if placed.cell is .Some(cell) {
+                if !is_simple_cell(cell) { return false }
+            }
+        }
+    }
+    true
+}
+
+priv struct LatexTable {
+    columns: Vec<Pair<Alignment, ColWidth>>,
+    // No column has a width and every cell is one line of text.
+    simple: bool,
+}
+
+priv fn column_width(column: Pair<Alignment, ColWidth>) -> Option<f64> {
+    match column.second {
+        .ColWidth { width } => .Some(width),
+        .ColWidthDefault => .None,
+    }
+}
+
+priv fn latex_cell(placed: GridCell, header: bool, shape: LatexTable, mut state: Latex) -> Vec<Piece> {
+    let .Some(cell) = placed.cell else { return [] }
+    let columns = shape.columns
+    let first = columns[placed.column]
+    let alignment = if cell.alignment is .AlignDefault { first.first } else { cell.alignment }
+    let blocks = cell.blocks.items
+    let breaks = blocks_hold(blocks, false)
+    let text_only = true
+    for block in blocks { text_only = text_only && (block is .Plain { .. } || block is .Para { .. }) }
+    let doc: Vec<Piece> = []
+    if column_width(first).is_none() || (!header && text_only && !breaks) {
+        doc = latex_blocks(rewritten_blocks(blocks, .CellLines), mut state)
+    } else {
+        let old = state.in_minipage
+        state.in_minipage = true
+        let contents = latex_blocks(blocks, mut state)
+        state.in_minipage = old
+        lay_text(mut doc, "\\begin{minipage}${if header { "[b]" } else { "[t]" }}{\\linewidth}${column_command(alignment)}")
+        doc.push(.Cr)
+        lay(mut doc, move contents)
+        if breaks { lay_text(mut doc, "\\strut") }
+        doc.push(.Cr)
+        lay_text(mut doc, "\\end{minipage}")
+    }
+    let total: f64 = 0.0
+    let widths = false
+    for i in placed.column..placed.column + placed.width {
+        match column_width(columns[i]) {
+            .Some(width) => {
+                total += width
+                widths = true
+            }
+            .None => total += 1.0 / columns.len().to_f64(),
+        }
+    }
+    if placed.height != 1 {
+        let command = match first.first {
+            .AlignCenter => "\\centering\\arraybackslash ",
+            .AlignRight => "\\raggedright\\arraybackslash ",
+            _ => "",
+        }
+        doc = enclosed("\\multirow{${placed.height}}{${if widths { "=" } else { "*" }}}{$command", move doc, "}")
+    }
+    if placed.width != 1 {
+        let left = if placed.column == 0 { "@{}" } else { "" }
+        let right = if placed.column + placed.width >= columns.len() { "@{}" } else { "" }
+        let description = if shape.simple {
+            "$left${column_letter(alignment)}$right"
+        } else {
+            let gaps = 2 * (columns.len() - 1)
+            let inner = 2 * (placed.width - 1)
+            "$left>{${column_command(alignment)}\\arraybackslash}p{(\\linewidth - $gaps\\tabcolsep) * \\real{${fixed_decimal(total, 4, false)}} + $inner\\tabcolsep}$right"
+        }
+        doc = enclosed("\\multicolumn{${placed.width}}{$description}{%\n", move doc, "}")
+    }
+    doc
+}
+
+priv fn latex_row(row: [GridCell], header: bool, shape: LatexTable, mut state: Latex) -> Vec<Piece> {
+    let doc: Vec<Piece> = []
+    for i in 0..row.len() {
+        if i > 0 {
+            if !doc.is_empty() { doc.push(.Space) }
+            lay_text(mut doc, "&")
+        }
+        let cell = latex_cell(row[i], header, shape, mut state)
+        if !cell.is_empty() && !doc.is_empty() { doc.push(.Space) }
+        lay(mut doc, move cell)
+    }
+    lay_text(mut doc, " \\\\")
+    doc
+}
+
+priv fn latex_rows(rows: [Vec<GridCell>], header: bool, shape: LatexTable, mut state: Latex) -> Vec<Piece> {
+    let doc: Vec<Piece> = []
+    for row in rows { lay_below(mut doc, latex_row(row, header, shape, mut state)) }
+    doc
+}
+
+priv fn latex_table_head(rows: [Vec<GridCell>], shape: LatexTable, mut state: Latex) -> Vec<Piece> {
+    let doc = literal("\\toprule\\noalign{}")
+    lay_below(mut doc, latex_rows(rows, true, shape, mut state))
+    lay_line(mut doc, "\\midrule\\noalign{}")
+    doc
+}
+
+// Whether any row of a section has a cell of its own.
+priv fn has_cells(rows: [Vec<GridCell>]) -> bool {
+    for row in rows {
+        for placed in row {
+            if placed.cell.is_some() { return true }
+        }
+    }
+    false
+}
+
+priv fn latex_table(table: Table, mut state: Latex) -> Vec<Piece> {
+    let outside = state.external_notes
+    state.external_notes = true
+    let doc = latex_table_body(table, mut state)
+    state.external_notes = outside
+    lay_below(mut doc, held_notes(mut state))
+    doc
+}
+
+priv fn latex_table_body(table: Table, mut state: Latex) -> Vec<Piece> {
+    let attr = table.attr
+    let columns = table.columns.len()
+    let float = attr.classes.contains("float")
+    let unnumbered = attr.classes.contains("unnumbered")
+    let caption: Vec<Piece> = []
+    let repeated: Vec<Piece> = []
+    let captioned = table.caption.values.first.is_some() || !table.caption.values.second.items.is_empty()
+    if captioned || !(unnumbered || attr.identifier.is_empty()) {
+        let parts = latex_caption(table.caption, mut state)
+        let label = label_command(attr.identifier)
+        if !parts.first.is_empty() || !label.is_empty() {
+            lay_text(mut caption, "\\caption")
+            lay(mut caption, parts.second.clone())
+            lay(mut caption, in_braces(parts.first.clone()))
+            lay_text(mut caption, label)
+        }
+        if !float && attr.classes.contains("repeat-caption") {
+            state.in_caption = true
+            let text = latex_inline_items(blocks_as_inlines(rewritten_blocks(table.caption.values.second.items, .NotesRemoved)), mut state)
+            state.in_caption = false
+            if !text.is_empty() { repeated = enclosed("\\caption[]{", move text, "}") }
+        }
+    }
+    let head = grid_rows(table.head.values.second, columns, 0)
+    let foot = grid_rows(table.foot.values.second, columns, 0)
+    let body: Vec<Vec<GridCell>> = []
+    for section in table.bodies {
+        let stub = std.num.clamp(section.row_header_columns, 0, columns.to_i64()).to_u64()
+        body.append_move(grid_rows(section.head, columns, 0))
+        body.append_move(grid_rows(section.rows, columns, stub))
+    }
+    let default_widths = true
+    for column in table.columns { default_widths = default_widths && column_width(column).is_none() }
+    let shape = LatexTable {
+        columns: table.columns.clone(),
+        simple: default_widths && is_simple_grid(head) && is_simple_grid(body) && is_simple_grid(foot),
+    }
+    let description = literal("{@{}")
+    if columns == 0 {
+        lay_text(mut description, "l")
+    } else if shape.simple {
+        for column in table.columns { lay_text(mut description, column_letter(column.first)) }
+    } else {
+        let lines: Vec<Piece> = []
+        for column in table.columns {
+            let width = if default_widths { 1.0 / columns.to_f64() } else { column_width(column) ?? 0.0 }
+            lay_line(mut lines, ">{${column_command(column.first)}\\arraybackslash}p{(\\linewidth - ${(columns - 1) * 2}\\tabcolsep) * \\real{${fixed_decimal(width, 4, false)}}}")
+        }
+        description.push(.Cr)
+        lay(mut description, nested(2, move lines))
+    }
+    lay_text(mut description, "@{}}")
+    let titled = !caption.is_empty()
+    // Notes are numbered in the order Pandoc renders the parts.
+    let top = literal("\\toprule\\noalign{}")
+    let again: Vec<Piece> = []
+    if has_cells(head) {
+        top = latex_table_head(head, shape, mut state)
+        if titled && !float {
+            // The repeated head cannot hold note marks.
+            let plain = grid_rows(rewritten_rows(table.head.values.second, .NotesEmptied), columns, 0)
+            again = latex_table_head(plain, shape, mut state)
+        }
+    } else if titled && !repeated.is_empty() {
+        again = literal("\\toprule\\noalign{}")
+    }
+    let rows = latex_rows(body, false, shape, mut state)
+    let last = literal(if has_cells(foot) { "\\midrule\\noalign{}" } else { "" })
+    if has_cells(foot) { lay_below(mut last, latex_rows(foot, false, shape, mut state)) }
+    lay_line(mut last, "\\bottomrule\\noalign{}")
+    let doc: Vec<Piece> = []
+    if float {
+        lay_text(mut doc, "\\begin{table}[${attribute_value(attr, "latex-placement") ?? ""}]")
+        lay_line(mut doc, "\\centering")
+        if titled {
+            let line = caption.clone()
+            lay_text(mut line, "\\tabularnewline")
+            lay_below(mut doc, move line)
+        }
+        let open = literal("\\begin{tabular}")
+        lay(mut open, move description)
+        lay_below(mut doc, move open)
+        lay_below(mut doc, move top)
+        lay_below(mut doc, move rows)
+        lay_below(mut doc, move last)
+        lay_line(mut doc, "\\end{tabular}")
+        lay_line(mut doc, "\\end{table}")
+    } else {
+        lay_text(mut doc, "\\begin{longtable}[]")
+        lay(mut doc, move description)
+        if titled {
+            let line = caption.clone()
+            lay_text(mut line, "\\tabularnewline")
+            lay_below(mut doc, move line)
+            lay_below(mut doc, move top)
+            lay_line(mut doc, "\\endfirsthead")
+            if !repeated.is_empty() {
+                let line = repeated.clone()
+                lay_text(mut line, "\\tabularnewline")
+                lay_below(mut doc, move line)
+            }
+            lay_below(mut doc, move again)
+        } else {
+            lay_below(mut doc, move top)
+        }
+        lay_line(mut doc, "\\endhead")
+        lay_below(mut doc, move last)
+        lay_line(mut doc, "\\endlastfoot")
+        lay_below(mut doc, move rows)
+        lay_line(mut doc, "\\end{longtable}")
+    }
+    if unnumbered || !titled {
+        let wrapped = literal("{\\def\\LTcaptype{none} % do not increment counter")
+        lay_below(mut wrapped, move doc)
+        lay_line(mut wrapped, "}")
+        return wrapped
+    }
+    doc
+}

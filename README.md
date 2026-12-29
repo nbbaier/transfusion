@@ -45,11 +45,13 @@ attributes and inlines. It can collect information or edit levels in place.
 <!-- Readers in lib/commonmark*.blood, options in cli/main.blood -->
 Choose formats with `-f` (`--from`) and `-t` (`--to`), as in Pandoc. Both
 default to `json`. Transfusion reads `json`, `commonmark` and `gfm` and
-writes `json` and `html`. None of the commands below runs Pandoc.
+writes `json`, `html`, `latex` and `typst`. None of the commands below runs Pandoc.
 
 ```sh
 printf '# Menu\n\n- *café*\n- **tea**\n' | ./transfusion -f commonmark -t html
-printf '# Menu\n' | ./transfusion -f commonmark | pandoc -f json -t latex
+printf '# Menu\n\nA *café*.\n' | ./transfusion -f commonmark -t latex
+printf '# Menu\n\nA *café*.\n' | ./transfusion -f gfm -t typst
+printf '# Menu\n' | ./transfusion -f commonmark | pandoc -f json -t docx -o menu.docx
 printf '| Drink | Hot |\n|:--|:-:|\n| ~~tea~~ | yes |\n\n- [x] order\n' | ./transfusion -f gfm -t html
 ```
 
@@ -75,6 +77,23 @@ for math, citations and other output rules.
 printf '# Menu\n\nA *café* and **tea**.^[Served hot.]\n' | pandoc -f markdown -t json | ./transfusion -t html
 ```
 
+## Write LaTeX and Typst fragments
+
+<!-- Writers in lib/latex*.blood and lib/typst*.blood -->
+`-t latex` and `-t typst` write the document body as Pandoc 3.15 does,
+byte for byte on the test corpus. In Blood, call
+`transfusion.render_latex(doc)` or `transfusion.render_typst(doc)`.
+
+```sh
+printf 'A *café* and **tea**.^[Served hot.]\n' | pandoc -f markdown -t json | ./transfusion -t latex
+printf '| Drink | Hot |\n|:--|:-:|\n| tea | yes |\n' | ./transfusion -f gfm -t typst
+```
+
+The output has no preamble. [LaTeX output](docs/latex.md) lists the
+packages and macros your document must load. [Typst output](docs/typst.md)
+explains why math stays TeX source for now. Use trusted input because raw
+LaTeX and Typst pass through unchanged.
+
 ## Verify
 
 <!-- Integration suite in tests/test_*.py -->
@@ -96,4 +115,6 @@ python3 -B -m unittest discover -s tests
 - [Roadmap](docs/roadmap.md) lists released milestones and the formats planned next.
 - [CommonMark support](docs/commonmark.md) lists the syntax the reader accepts.
 - [GFM support](docs/gfm.md) covers tables, task lists and the other GitHub extensions.
+- [LaTeX output](docs/latex.md) lists the packages a fragment needs and the differences from Pandoc.
+- [Typst output](docs/typst.md) covers Typst markup and how math is written.
 - [Compatibility plan](docs/compatibility.md) describes how to test the filter and HTML writer against Pandoc.

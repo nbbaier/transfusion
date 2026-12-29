@@ -1,6 +1,6 @@
 namespace filter
 
-priv const USAGE: str = "Usage: transfusion [-f json|commonmark|gfm] [-t json|html] [--promote-headings]"
+priv const USAGE: str = "Usage: transfusion [-f json|commonmark|gfm] [-t json|html|latex|typst] [--promote-headings]"
 
 priv struct BadOption {
     message: str,
@@ -46,7 +46,7 @@ priv fn read_options(args: Vec<str>) -> Options fails { BadOption } {
             if format != "json" && format != "commonmark" && format != "gfm" { fail BadOption { message: "Unknown input format: $format" } }
             options.from = move format
         } else {
-            if format != "json" && format != "html" { fail BadOption { message: "Unknown output format: $format" } }
+            if format != "json" && format != "html" && format != "latex" && format != "typst" { fail BadOption { message: "Unknown output format: $format" } }
             options.to = move format
         }
         converting = true
@@ -89,6 +89,10 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError
     }
     if options.to == "html" {
         std.sys.Stdio.write_out(transfusion.render_html(doc))?
+    } else if options.to == "latex" {
+        std.sys.Stdio.write_out(transfusion.render_latex(doc))?
+    } else if options.to == "typst" {
+        std.sys.Stdio.write_out(transfusion.render_typst(doc))?
     } else {
         std.sys.Stdio.write_out(transfusion.encode(doc))?
     }

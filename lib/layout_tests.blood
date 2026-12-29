@@ -1,0 +1,20 @@
+namespace transfusion
+
+test "lay out lines, blank lines and nested prefixes" {
+    let inner = literal("a\n\nb")
+    lay_apart(mut inner, literal("c"))
+    let doc = literal("x")
+    doc.push(.Space)
+    doc.push(.Space)
+    lay_text(mut doc, "y")
+    lay_below(mut doc, nested(2, move inner))
+    doc.push(.Blank { count: 1 })
+    assert render_layout(doc) == "x y\n  a\n\n  b\n\n  c\n"
+}
+
+test "drop spaces at line starts and trailing blank space" {
+    let doc: Vec<Piece> = [.Space, .Text { text: "a" }, .Cr, .Space, .AfterBreak { text: "\\" }, .Text { text: "b" }, .Space, .Blank { count: 2 }]
+    assert render_layout(doc) == "a\n\\b\n"
+    assert render_layout(chomped(doc)) == "a\n\\b"
+    assert render_layout(unbreakable([.Text { text: "a" }, .Cr, .Space, .Text { text: "b" }])) == "a\n b"
+}

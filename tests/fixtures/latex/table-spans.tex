@@ -1,0 +1,123 @@
+{\def\LTcaptype{none} % do not increment counter
+\begin{longtable}[]{@{}l@{}}
+\toprule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+\end{longtable}
+}
+
+\begin{longtable}[]{@{}r@{}}
+\caption{}\label{t}\tabularnewline
+\toprule\noalign{}
+ \\
+\midrule\noalign{}
+\endfirsthead
+\toprule\noalign{}
+ \\
+\midrule\noalign{}
+\endhead
+\midrule\noalign{}
+ \\
+\bottomrule\noalign{}
+\endlastfoot
+ \\
+\end{longtable}
+
+{\def\LTcaptype{none} % do not increment counter
+\begin{longtable}[]{@{}
+  >{\centering\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.2500}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.0000}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.5000}}@{}}
+\caption[short]{one\\
+two\pandocfootnotemark{1}\\
+ab}\tabularnewline
+\toprule\noalign{}
+\multirow{2}{=}{\centering\arraybackslash \begin{minipage}[b]{\linewidth}\centering
+h1\pandocfootnotemark{2}
+\end{minipage}} & \multicolumn{2}{>{\raggedleft\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.8333} + 2\tabcolsep}@{}}{%
+h2} \\
+& & \begin{minipage}[b]{\linewidth}\raggedleft
+\end{minipage} \\
+\midrule\noalign{}
+\endfirsthead
+\caption[]{one\\
+two\\
+ab}\tabularnewline
+\toprule\noalign{}
+\multirow{2}{=}{\centering\arraybackslash \begin{minipage}[b]{\linewidth}\centering
+h1{}
+\end{minipage}} & \multicolumn{2}{>{\raggedleft\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.8333} + 2\tabcolsep}@{}}{%
+h2} \\
+& & \begin{minipage}[b]{\linewidth}\raggedleft
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\midrule\noalign{}
+f\pandocfootnotemark{3} & & \\
+\bottomrule\noalign{}
+\endlastfoot
+\multicolumn{3}{@{}>{\centering\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{1.0833} + 4\tabcolsep}@{}}{%
+sub} \\
+\multirow{3}{=}{\centering\arraybackslash stub} & \multicolumn{2}{>{\centering\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.8333} + 2\tabcolsep}@{}}{%
+\multirow{2}{=}{a
+
+b}} \\
+ \\
+& 1 & \(m\) \\
+\begin{minipage}[t]{\linewidth}\centering
+\begin{verbatim}
+code
+\end{verbatim}
+\end{minipage} &
+\begin{figure}
+\centering
+\pandocbounded{\includegraphics[keepaspectratio]{i.png}}
+\caption{fc}\label{f}
+\end{figure} & \\
+\end{longtable}
+}
+\pandocfootnotetext{1}{ln}
+\pandocfootnotetext{2}{hn}
+\pandocfootnotetext{3}{fn}
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 2\tabcolsep) * \real{0.5000}}
+  >{\centering\arraybackslash}p{(\linewidth - 2\tabcolsep) * \real{0.5000}}@{}}
+\caption{c}\tabularnewline
+\toprule\noalign{}
+\endfirsthead
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+a & \vtop{\hbox{\strut }\hbox{\strut b}\hbox{\strut \emph{\vtop{\hbox{\strut c}\hbox{\strut d}}}}} \\
+\multicolumn{2}{@{}>{\raggedleft\arraybackslash}p{(\linewidth - 2\tabcolsep) * \real{1.0000} + 2\tabcolsep}@{}}{%
+\multirow{2}{*}{span}} \\
+ \\
+\end{longtable}
+
+\begin{table}[ht]
+\centering
+\caption{c}\label{fl}\tabularnewline
+\begin{tabular}{@{}l@{}}
+\toprule\noalign{}
+h \\
+\midrule\noalign{}
+b \\
+\midrule\noalign{}
+f \\
+\bottomrule\noalign{}
+\end{tabular}
+\end{table}
+
+{\def\LTcaptype{none} % do not increment counter
+\begin{table}[]
+\centering
+\begin{tabular}{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 0\tabcolsep) * \real{0.5000}}@{}}
+\toprule\noalign{}
+b \\
+\bottomrule\noalign{}
+\end{tabular}
+\end{table}
+}

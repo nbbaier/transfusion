@@ -37,6 +37,15 @@ in one document. Its level-one title stays fixed while the eight other
 headings move up one level. The [rewrite test](../test_headings.py) checks
 the complete output, including the original attributes and inline content.
 
+## Writer output
+
+<!-- Stored and live comparisons in tests/test_writers.py -->
+The [latex](latex) and [typst](typst) directories hold Pandoc 3.15's output
+for every JSON file here and in [writers](writers), which adds cases for
+the LaTeX and Typst writers alone. The [writer tests](../test_writers.py)
+use them without Pandoc. Run `python3 -B tests/writer_fixtures.py` to
+regenerate them.
+
 ## Markdown sources
 
 <!-- Stored and live comparisons in tests/test_markdown.py -->

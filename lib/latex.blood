@@ -1,0 +1,179 @@
+namespace transfusion
+
+/// Render a LaTeX fragment from trusted Pandoc input, as Pandoc's `latex`
+/// writer does without a template, line wrapping or syntax highlighting.
+/// Raw LaTeX passes through.
+pub fn render_latex(doc: Document) -> str {
+    let state = new_latex()
+    let body = latex_blocks(sectioned(doc.blocks), mut state)
+    let text = render_layout(body)
+    if !text.ends_with("\n") { text.push("\n") }
+    text
+}
+
+priv struct Latex {
+    in_note: bool,
+    // Note texts are held back and written after the enclosing block.
+    external_notes: bool,
+    notes: Vec<Pair<u64, Vec<Piece>>>,
+    note_count: u64,
+    in_heading: bool,
+    in_item: bool,
+    in_soul: bool,
+    in_caption: bool,
+    in_quote: bool,
+    in_cite: bool,
+    in_minipage: bool,
+    in_figure: bool,
+    first_in_definition: bool,
+    // Whether a line break would start an empty line.
+    empty_line: bool,
+    list_depth: u64,
+}
+
+priv fn new_latex() -> Latex {
+    Latex {
+        in_note: false,
+        external_notes: false,
+        notes: [],
+        note_count: 0,
+        in_heading: false,
+        in_item: false,
+        in_soul: false,
+        in_caption: false,
+        in_quote: false,
+        in_cite: false,
+        in_minipage: false,
+        in_figure: false,
+        first_in_definition: false,
+        empty_line: true,
+        list_depth: 1,
+    }
+}
+
+priv fn heading_level(block: Block) -> Option<i64> {
+    match block {
+        .Header { heading } => .Some(heading.first),
+        .Div { division } => if division.second.items.is_empty() { .None } else { heading_level(division.second.items[0]) },
+        _ => .None,
+    }
+}
+
+/// Wrap each heading and the blocks under it in a division, as Pandoc's
+/// `makeSections` does. The division takes the heading's identifier, classes
+/// and attributes.
+priv fn sectioned(blocks: [Block]) -> Vec<Block> {
+    let result: Vec<Block> = []
+    let i: u64 = 0
+    while i < blocks.len() {
+        match blocks[i] {
+            .Header { heading } => {
+                let end = i + 1
+                while end < blocks.len() {
+                    if heading_level(blocks[end]) is .Some(level) {
+                        if level <= heading.first { break }
+                    }
+                    end += 1
+                }
+                let attr = heading.second.clone()
+                let classes: Vec<str> = ["section"]
+                for name in attr.classes { classes.push(name.clone()) }
+                attr.classes = move classes
+                let inner: Vec<Block> = [.Header { heading: Triple {
+                    first: heading.first,
+                    second: Attr { identifier: "", classes: heading.second.classes.clone(), attributes: heading.second.attributes.clone() },
+                    third: heading.third.clone(),
+                } }]
+                inner.append_move(sectioned(blocks[i + 1..end]))
+                result.push(.Div { division: Pair { first: move attr, second: Blocks { items: move inner } } })
+                i = end
+            }
+            .Div { division } => {
+                result.push(section_division(division.first, sectioned(division.second.items), division.second.items))
+                i += 1
+            }
+            _ => {
+                result.push(blocks[i].clone())
+                i += 1
+            }
+        }
+    }
+    result
+}
+
+// A division that starts with a heading and holds only deeper headings
+// becomes that heading's section instead of wrapping it.
+priv fn section_division(attr: Attr, move inner: Vec<Block>, original: [Block]) -> Block {
+    let plain: Block = .Div { division: Pair { first: attr.clone(), second: Blocks { items: inner.clone() } } }
+    if original.is_empty() || inner.len() != 1 { return plain }
+    let .Header { heading } = original[0] else { return plain }
+    for i in 1..original.len() {
+        if original[i] is .Header { heading: other } {
+            if other.first <= heading.first { return plain }
+        }
+    }
+    let classes = attr.classes
+    if !classes.contains("section") && (classes.contains("column") || classes.contains("columns")
+        || classes.contains("fragment") || classes.contains("cell")) { return plain }
+    let .Div { division } = inner[0] else { return plain }
+    let section = division.first
+    let merged = Attr { identifier: section.identifier.clone(), classes: section.classes.clone(), attributes: section.attributes.clone() }
+    for name in classes {
+        if !merged.classes.contains(name) { merged.classes.push(name.clone()) }
+    }
+    // The division's attributes come first. A repeated key keeps its last value.
+    let front: Vec<Pair<str, str>> = []
+    let i = attr.attributes.len()
+    while i > 0 {
+        i -= 1
+        let known = false
+        for pair in merged.attributes { known = known || pair.first == attr.attributes[i].first }
+        for pair in front { known = known || pair.first == attr.attributes[i].first }
+        if !known { front.push(attr.attributes[i].clone()) }
+    }
+    front.reverse()
+    front.append_move(std.mem.replace(mut merged.attributes, []))
+    merged.attributes = move front
+    let content = division.second.items.clone()
+    if !attr.identifier.is_empty() && attr.identifier != section.identifier {
+        merged.identifier = attr.identifier.clone()
+        if content[0] is .Header { heading: first } {
+            content[0] = .Header { heading: Triple {
+                first: first.first,
+                second: Attr { identifier: section.identifier.clone(), classes: first.second.classes.clone(), attributes: first.second.attributes.clone() },
+                third: first.third.clone(),
+            } }
+        }
+    }
+    .Div { division: Pair { first: move merged, second: Blocks { items: move content } } }
+}
+
+priv fn latex_blocks(blocks: [Block], mut state: Latex) -> Vec<Piece> {
+    let doc: Vec<Piece> = []
+    for block in blocks {
+        state.empty_line = true
+        let rendered = latex_block(block, mut state)
+        if !state.external_notes { lay_below(mut rendered, held_notes(mut state)) }
+        lay_apart(mut doc, move rendered)
+    }
+    doc
+}
+
+/// The texts of the notes whose marks have been written.
+priv fn held_notes(mut state: Latex) -> Vec<Piece> {
+    let doc: Vec<Piece> = []
+    let notes = std.mem.replace(mut state.notes, [])
+    for note in notes {
+        let text = literal("\\pandocfootnotetext{${note.first}}")
+        lay(mut text, in_braces(note.second.clone()))
+        lay_below(mut doc, move text)
+    }
+    doc
+}
+
+/// The anchor for an identifier, like Pandoc's `hypertarget`.
+priv fn latex_anchor(identifier: str, state: Latex) -> str {
+    if identifier.is_empty() { return "" }
+    let label = latex_label(identifier)
+    if state.in_heading { "\\protect\\hypertarget{$label}{}" } else { "\\protect\\phantomsection\\label{$label}" }
+}
