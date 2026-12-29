@@ -1,0 +1,52 @@
+namespace transfusion
+
+/// Whether Pandoc treats a list as tight.
+priv fn is_tight_list(items: [Blocks]) -> bool {
+    for item in items {
+        let blocks = item.items
+        if blocks.is_empty() { continue }
+        let tight = match blocks[0] {
+            .Plain { .. } => true,
+            .BulletList { items: inner } => blocks.len() == 1 && is_tight_list(inner),
+            .OrderedList { list } => blocks.len() == 1 && is_tight_list(list.second),
+            _ => false,
+        }
+        if !tight { return false }
+    }
+    true
+}
+
+/// Whether an item starts with a task marker in the form Pandoc's writers accept.
+priv fn task_item(blocks: [Block]) -> Option<bool> {
+    if blocks.is_empty() { return .None }
+    let inlines = match blocks[0] {
+        .Plain { inlines } => inlines,
+        .Para { inlines } => inlines,
+        _ => return .None,
+    }
+    if inlines.items.is_empty() { return .None }
+    if inlines.items.len() > 1 && !(inlines.items[1] is .Space) { return .None }
+    let .Str { text } = inlines.items[0] else { return .None }
+    if text == "☒" { return .Some(true) }
+    if text == "☐" { return .Some(false) }
+    .None
+}
+
+/// The lines of a line block as one run with a line break between lines.
+priv fn joined_lines(lines: [Inlines]) -> Vec<Inline> {
+    let items: Vec<Inline> = []
+    for i in 0..lines.len() {
+        if i > 0 { items.push(.LineBreak) }
+        for inline in lines[i].items { items.push(inline.clone()) }
+    }
+    items
+}
+
+/// A heading with another identifier.
+priv fn heading_with_identifier(heading: Triple<i64, Attr, Inlines>, identifier: str) -> Block {
+    .Header { heading: Triple {
+        first: heading.first,
+        second: Attr { identifier: identifier.clone(), classes: heading.second.classes.clone(), attributes: heading.second.attributes.clone() },
+        third: heading.third.clone(),
+    } }
+}

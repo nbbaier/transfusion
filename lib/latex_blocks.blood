@@ -5,12 +5,7 @@ priv fn latex_block(block: Block, mut state: Latex) -> Vec<Piece> {
         .Plain { inlines } => latex_inlines(inlines, mut state),
         .Para { inlines } => latex_inlines(inlines, mut state),
         .LineBlock { lines } => {
-            let items: Vec<Inline> = []
-            for i in 0..lines.len() {
-                if i > 0 { items.push(.LineBreak) }
-                for inline in lines[i].items { items.push(inline.clone()) }
-            }
-            latex_inline_items(items, mut state)
+            latex_inline_items(joined_lines(lines), mut state)
         }
         .Header { heading } => {
             state.in_heading = true
@@ -69,32 +64,12 @@ priv fn latex_block(block: Block, mut state: Latex) -> Vec<Piece> {
     }
 }
 
-/// Whether Pandoc treats a list as tight.
-priv fn is_tight_list(items: [Blocks]) -> bool {
-    for item in items {
-        let blocks = item.items
-        if blocks.is_empty() { continue }
-        let tight = match blocks[0] {
-            .Plain { .. } => true,
-            .BulletList { items: inner } => blocks.len() == 1 && is_tight_list(inner),
-            .OrderedList { list } => blocks.len() == 1 && is_tight_list(list.second),
-            _ => false,
-        }
-        if !tight { return false }
-    }
-    true
-}
-
 priv fn latex_division(attr: Attr, blocks: [Block], mut state: Latex) -> Vec<Piece> {
     // A section's identifier labels its heading.
     if !attr.identifier.is_empty() && !blocks.is_empty() {
         if blocks[0] is .Header { heading } {
             if heading.second.identifier.is_empty() {
-                let moved: Vec<Block> = [.Header { heading: Triple {
-                    first: heading.first,
-                    second: Attr { identifier: attr.identifier.clone(), classes: heading.second.classes.clone(), attributes: heading.second.attributes.clone() },
-                    third: heading.third.clone(),
-                } }]
+                let moved: Vec<Block> = [heading_with_identifier(heading, attr.identifier)]
                 for i in 1..blocks.len() { moved.push(blocks[i].clone()) }
                 let rest = Attr { identifier: "", classes: attr.classes.clone(), attributes: attr.attributes.clone() }
                 return latex_division(rest, moved, mut state)
@@ -107,8 +82,9 @@ priv fn latex_division(attr: Attr, blocks: [Block], mut state: Latex) -> Vec<Pie
         let hanging = if attr.classes.contains("hanging-indent") { "1" } else { "0" }
         let spacing = attribute_value(attr, "entry-spacing") ?? "1"
         lay_text(mut doc, "\\begin{CSLReferences}{$hanging}{$spacing}")
+        // The operators join from the right, so an empty body leaves no blank line.
+        lay_apart(mut inner, literal("\\end{CSLReferences}"))
         lay_below(mut doc, move inner)
-        lay_apart(mut doc, literal("\\end{CSLReferences}"))
     } else {
         doc = move inner
     }
@@ -155,22 +131,6 @@ priv fn latex_item(blocks: [Block], ordered: bool, mut state: Latex) -> Vec<Piec
     let doc = literal(marker)
     lay_below(mut doc, nested(2, move content))
     doc
-}
-
-/// Whether an item starts with a task marker in the form Pandoc's writers accept.
-priv fn task_item(blocks: [Block]) -> Option<bool> {
-    if blocks.is_empty() { return .None }
-    let inlines = match blocks[0] {
-        .Plain { inlines } => inlines,
-        .Para { inlines } => inlines,
-        _ => return .None,
-    }
-    if inlines.items.is_empty() { return .None }
-    if inlines.items.len() > 1 && !(inlines.items[1] is .Space) { return .None }
-    let .Str { text } = inlines.items[0] else { return .None }
-    if text == "☒" { return .Some(true) }
-    if text == "☐" { return .Some(false) }
-    .None
 }
 
 // The item without its marker, with a first plain block made a paragraph.
@@ -276,23 +236,6 @@ priv fn latex_definition(entry: Pair<Inlines, Vec<Blocks>>, mut state: Latex) ->
     doc
 }
 
-priv fn has_heading_extras(items: [Inline]) -> bool {
-    for inline in items {
-        let found = match inline {
-            .Note { .. } | .Image { .. } => true,
-            .Span { content } => !content.first.identifier.is_empty() || has_heading_extras(content.second.items),
-            .Emph { inlines } | .Strong { inlines } | .Underline { inlines } | .Strikeout { inlines }
-            | .Superscript { inlines } | .Subscript { inlines } | .SmallCaps { inlines } => has_heading_extras(inlines.items),
-            .Quoted { content } => has_heading_extras(content.second.items),
-            .Cite { content } => has_heading_extras(content.second.items),
-            .Link { content } => has_heading_extras(content.second.items),
-            _ => false,
-        }
-        if found { return true }
-    }
-    false
-}
-
 priv fn latex_heading(heading: Triple<i64, Attr, Inlines>, mut state: Latex) -> Vec<Piece> {
     let level = heading.first
     let classes = heading.second.classes
@@ -305,7 +248,7 @@ priv fn latex_heading(heading: Triple<i64, Attr, Inlines>, mut state: Latex) -> 
     // with an identifier.
     let short: Vec<Inline> = []
     for i in 0..items.len() {
-        if !has_heading_extras(items[i..i + 1]) { short.push(items[i].clone()) }
+        if !inlines_hold(items[i..i + 1], .HeadingExtra) { short.push(items[i].clone()) }
     }
     let doc = literal(if state.in_quote { "\\mbox{}%" } else { "" })
     let kind = match level {
@@ -321,7 +264,7 @@ priv fn latex_heading(heading: Triple<i64, Attr, Inlines>, mut state: Latex) -> 
     let line = literal("\\$kind")
     if unnumbered { lay_text(mut line, "*") }
     // A note needs a short form without it for the table of contents.
-    if !unnumbered && has_heading_extras(items) && !short.is_empty() {
+    if !unnumbered && inlines_hold(items, .HeadingExtra) && !short.is_empty() {
         lay(mut line, enclosed("[", latex_inline_items(short, mut state), "]"))
     }
     if render_layout(text) == plain {

@@ -42,7 +42,10 @@ the complete output, including the original attributes and inline content.
 <!-- Stored and live comparisons in tests/test_writers.py -->
 The [latex](latex) and [typst](typst) directories hold Pandoc 3.15's output
 for every JSON file here and in [writers](writers), which adds cases for
-the LaTeX and Typst writers alone. The [writer tests](../test_writers.py)
+the LaTeX and Typst writers alone. The Typst files are Pandoc's output
+after `with_raw_math` in [writer_fixtures.py](../writer_fixtures.py) has
+replaced each formula with the raw element Transfusion writes, because
+Pandoc translates math and Transfusion does not yet. The [writer tests](../test_writers.py)
 use them without Pandoc. Run `python3 -B tests/writer_fixtures.py` to
 regenerate them.
 

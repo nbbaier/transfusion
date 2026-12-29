@@ -11,3 +11,19 @@ test "escape text that would be markup" {
     assert render_latex(doc) == "\\# 50\\% of \\$$5 \\_ \\textless x\\textgreater{}\n"
     assert render_typst(doc) == "\\# 50% of \\$$5 \\_ \\<x\\>\n"
 }
+
+test "read language tags as Pandoc does" {
+    assert language_subtag("zh-yue-Hant-HK") == .Some("zh-yue")
+    assert language_subtag("en US") == .Some("en")
+    assert language_subtag("x") == .None
+    assert babel_language("de-AT-1901") == .Some("austrian")
+    assert babel_language("de-1901-AT") == .Some("german")
+    assert babel_language("zh-yue") == .None
+}
+
+test "tell letters from combining marks" {
+    assert is_letter(std.text.Char(0x915))
+    assert !is_letter(std.text.Char(0x93f))
+    assert is_xid_continue(std.text.Char(0x93f))
+    assert !is_space_character(std.text.Char(0x2028))
+}

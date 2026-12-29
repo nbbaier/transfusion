@@ -39,7 +39,7 @@ priv fn render_block(block: Block, top_level: bool, mut html: str, mut notes: Fo
         }
         .BulletList { items } => {
             let tasks = !items.is_empty()
-            for item in items { tasks = tasks && task_state(item).is_some() }
+            for item in items { tasks = tasks && task_item(item.items).is_some() }
             html.push(if tasks { "<ul class=\"task-list\">\n" } else { "<ul>\n" })
             render_list_items(items, mut html, mut notes)
             html.push("</ul>")
@@ -93,30 +93,13 @@ priv fn render_block(block: Block, top_level: bool, mut html: str, mut notes: Fo
 priv fn render_list_items(items: Vec<Blocks>, mut html: str, mut notes: Footnotes) {
     for item in items {
         html.push("<li>")
-        if task_state(item) is .Some(checked) {
+        if task_item(item.items) is .Some(checked) {
             render_task(item.items, checked, mut html, mut notes)
         } else {
             render_blocks(item.items, mut html, mut notes)
         }
         html.push("</li>\n")
     }
-}
-
-/// Pandoc marks a task with a ballot box that starts the item's first paragraph.
-/// The result says whether the box is checked.
-priv fn task_state(item: Blocks) -> Option<bool> {
-    if item.items.is_empty() { return .None }
-    let inlines = match item.items[0] {
-        .Plain { inlines } => inlines,
-        .Para { inlines } => inlines,
-        _ => return .None,
-    }
-    if inlines.items.is_empty() { return .None }
-    if inlines.items.len() > 1 && !(inlines.items[1] is .Space) { return .None }
-    let .Str { text } = inlines.items[0] else { return .None }
-    if text == "☒" { return .Some(true) }
-    if text == "☐" { return .Some(false) }
-    .None
 }
 
 priv fn render_task(blocks: Vec<Block>, checked: bool, mut html: str, mut notes: Footnotes) {

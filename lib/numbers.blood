@@ -1,0 +1,33 @@
+namespace transfusion
+
+/// A number with at most five decimals and no trailing zeros, like Pandoc's `showFl`.
+priv fn show_decimal(value: f64) -> str {
+    fixed_decimal(value, 5, true)
+}
+
+priv fn fixed_decimal(value: f64, places: u64, strip: bool) -> str {
+    let scale: f64 = 1.0
+    for _ in 0..places { scale = scale * 10.0 }
+    let negative = value < 0.0
+    let magnitude = if negative { 0.0 - value } else { value }
+    let scaled = std.f64.round(magnitude * scale).to_u64()
+    let unit = scale.to_u64()
+    let fraction = "${scaled % unit}"
+    while fraction.len() < places { fraction = "0$fraction" }
+    if strip {
+        while fraction.ends_with("0") { fraction = fraction[0..fraction.len() - 1] }
+    }
+    let result = if negative && scaled > 0 { "-" } else { "" }
+    result.push("${scaled / unit}")
+    if !fraction.is_empty() {
+        result.push(".")
+        result.push(fraction)
+    }
+    result
+}
+
+/// A number as Haskell's `show` prints a `Double` between 0.1 and ten million.
+priv fn show_double(value: f64) -> str {
+    let text = "$value"
+    if text.contains(".") || text.contains("e") { text } else { "$text.0" }
+}

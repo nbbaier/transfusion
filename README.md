@@ -81,7 +81,8 @@ printf '# Menu\n\nA *café* and **tea**.^[Served hot.]\n' | pandoc -f markdown -
 
 <!-- Writers in lib/latex*.blood and lib/typst*.blood -->
 `-t latex` and `-t typst` write the document body as Pandoc 3.15 does,
-byte for byte on the test corpus. In Blood, call
+byte for byte on the test corpus, except that Typst formulas stay TeX
+source. In Blood, call
 `transfusion.render_latex(doc)` or `transfusion.render_typst(doc)`.
 
 ```sh
@@ -117,4 +118,4 @@ python3 -B -m unittest discover -s tests
 - [GFM support](docs/gfm.md) covers tables, task lists and the other GitHub extensions.
 - [LaTeX output](docs/latex.md) lists the packages a fragment needs and the differences from Pandoc.
 - [Typst output](docs/typst.md) covers Typst markup and how math is written.
-- [Compatibility plan](docs/compatibility.md) describes how to test the filter and HTML writer against Pandoc.
+- [Compatibility plan](docs/compatibility.md) describes how to test the filter and the HTML, LaTeX and Typst writers against Pandoc.

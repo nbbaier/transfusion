@@ -45,7 +45,7 @@ document.
 | Code | Backticks, or `#raw` when the code has a language or a backtick |
 | Tables | `#table` in a `#figure`, with alignment, widths, spans, header and footer |
 | Figures | `#figure` with a caption and a label |
-| Attributes | `typst:` and `typst:text:` attributes become arguments, as in Pandoc |
+| Attributes | `typst:` and `typst:text:` attributes become arguments, as in Pandoc. `lang` sets the text language, with extended subtags as in `zh-yue` and without the region |
 | Raw content | `typst` passes through. Other formats are dropped |
 
 ## Math
@@ -81,7 +81,8 @@ The [writer tests](../tests/test_writers.py) run every JSON fixture through
 Transfusion without Pandoc and compare with the stored `.typ` files in
 [tests/fixtures/typst](../tests/fixtures/typst). The stored files are
 Pandoc's output for the fixture with each formula replaced by the raw
-element above. A second class checks them against live Pandoc and converts
+element above. Formulas in image alternative text are left alone, because
+both programs write their TeX source there. A second class checks them against live Pandoc and converts
 every CommonMark and GFM specification example with both programs.
 Regenerate the stored output after changing a fixture.
 

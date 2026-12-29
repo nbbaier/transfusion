@@ -1,62 +1,5 @@
 namespace transfusion
 
-priv fn is_big_note(inline: Inline) -> bool {
-    let .Note { blocks } = inline else { return false }
-    if blocks.len() != 1 { return true }
-    !(blocks[0] is .Plain { .. } || blocks[0] is .Para { .. })
-}
-
-priv fn formatted_content(inline: Inline) -> Option<Inlines> {
-    match inline {
-        .Emph { inlines } | .Strong { inlines } | .Underline { inlines } | .Strikeout { inlines } => .Some(inlines.clone()),
-        _ => .None,
-    }
-}
-
-priv fn holds_big_note(items: [Inline]) -> bool {
-    for inline in items {
-        if is_big_note(inline) { return true }
-        if formatted_content(inline) is .Some(inner) {
-            if holds_big_note(inner.items) { return true }
-        }
-    }
-    false
-}
-
-priv fn reformatted(like: Inline, move items: Vec<Inline>) -> Inline {
-    let inlines = Inlines { items: move items }
-    match like {
-        .Emph { .. } => .Emph { inlines: move inlines },
-        .Strong { .. } => .Strong { inlines: move inlines },
-        .Underline { .. } => .Underline { inlines: move inlines },
-        _ => .Strikeout { inlines: move inlines },
-    }
-}
-
-/// Move notes of several blocks out of emphasis, where LaTeX cannot set
-/// them, as Pandoc's `raiseBigNotes` does.
-priv fn raise_big_notes(items: [Inline]) -> Vec<Inline> {
-    let result: Vec<Inline> = []
-    for inline in items {
-        let .Some(inner) = formatted_content(inline) else {
-            result.push(inline.clone())
-            continue
-        }
-        let raised = raise_big_notes(inner.items)
-        let part: Vec<Inline> = []
-        for item in raised {
-            if is_big_note(item) {
-                result.push(reformatted(inline, std.mem.replace(mut part, [])))
-                result.push(item.clone())
-            } else {
-                part.push(item.clone())
-            }
-        }
-        result.push(reformatted(inline, move part))
-    }
-    result
-}
-
 priv fn ends_with_quote_mark(text: str) -> bool {
     text.ends_with("\"") || text.ends_with("'") || text.ends_with("‘") || text.ends_with("’")
         || text.ends_with("“") || text.ends_with("”")
@@ -72,11 +15,6 @@ priv fn latex_inlines(sequence: Inlines, mut state: Latex) -> Vec<Piece> {
 }
 
 priv fn latex_inline_items(items: [Inline], mut state: Latex) -> Vec<Piece> {
-    for inline in items {
-        if formatted_content(inline) is .Some(inner) {
-            if holds_big_note(inner.items) { return latex_inline_run(raise_big_notes(items), mut state) }
-        }
-    }
     latex_inline_run(items, mut state)
 }
 
@@ -290,12 +228,6 @@ priv fn latex_math(content: Pair<MathType, str>, mut state: Latex) -> Vec<Piece>
     }
 }
 
-priv fn single_word(items: [Inline]) -> Option<str> {
-    if items.len() != 1 { return .None }
-    let .Str { text } = items[0] else { return .None }
-    .Some(text.clone())
-}
-
 priv fn is_ascii(text: str) -> bool {
     for i in 0..text.len() {
         if text.byte(i) >= 128 { return false }
@@ -401,7 +333,7 @@ priv fn split_words(text: str) -> Vec<str> {
     let words: Vec<str> = []
     let word = ""
     for c in text.chars() {
-        if std.text.is_whitespace(c) {
+        if is_space_character(c) {
             if !word.is_empty() { words.push(std.mem.replace(mut word, "")) }
         } else {
             std.text.push_scalar(mut word, c)

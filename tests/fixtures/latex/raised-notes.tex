@@ -1,0 +1,45 @@
+\section[Title \textbf{bold}\textbf{}]{\texorpdfstring{Title \textbf{bold}\footnote{p1
+
+  p2}\textbf{}}{Title bold}}\label{title-bold1}
+
+\section[Head ]{Head {[}@a, p. 3\^{}{[}x{]}{]}}\label{head-a-p.-3x}
+
+\subsection*{\texorpdfstring{Sub \emph{a \st{b}}\footnote{q1
+
+  \begin{itemize}
+  \tightlist
+  \item
+    q2
+  \end{itemize}}\emph{\st{} c} {[}see @k, p. 1\^{}{[}y{]}{]}}{Sub a b c {[}see @k, p. 1\^{}{[}y{]}{]}}}\label{sub-a-b2-c-see-k-p.-1y}
+\addcontentsline{toc}{subsection}{Sub \emph{a \st{b}}\emph{\st{} c} }
+
+\begin{figure}
+\centering
+\pandocbounded{\includegraphics[keepaspectratio,alt={cap b}]{i.png}}
+\caption[cap \textbf{b}\textbf{}]{cap \textbf{b}\pandocfootnotemark{1}\textbf{}}
+\end{figure}
+\pandocfootnotetext{1}{r1
+
+  r2}
+
+\begin{longtable}[]{@{}l@{}}
+\caption[tc \emph{x}\emph{}]{tc \emph{x}\pandocfootnotemark{2}\emph{}}\tabularnewline
+\toprule\noalign{}
+h \emph{e}\pandocfootnotemark{3}\emph{} \\
+\midrule\noalign{}
+\endfirsthead
+\caption[]{tc \emph{x}\emph{}}\tabularnewline
+\toprule\noalign{}
+h \emph{e}{}\emph{} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+c \\
+\end{longtable}
+\pandocfootnotetext{2}{s1
+
+  s2}
+\pandocfootnotetext{3}{s1
+
+  s2}
