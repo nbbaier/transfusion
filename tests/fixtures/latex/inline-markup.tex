@@ -1,0 +1,47 @@
+\section*{\texorpdfstring{Head \emph{em} \texttt{code} \hyperref[x]{link} \footnote{note in head}}{Head em code link }}\label{h1}
+\addcontentsline{toc}{section}{Head \emph{em} \texttt{code} {link} }
+
+\subsection*{Unlisted}\label{unlisted}
+
+Deep six
+
+Text with special chars: \textbackslash{} \{ \} \$ \& \# \% \_ \^{} \textasciitilde{} \textless{} \textgreater{} \textbar{} {[} {]} ' '' \texttt{-\/-\ -\/-\/-\ ...\ a-\/-b\ a-\/-\/-b\ ?} !\texttt{}x` `q' ``dq'' `a ``b'' c' ``\,`x'\,'' ``\,'' `\,' \ldots{}
+
+Nbsp here, soft\-hyphen, zero\hspace{0pt}width, narrow nbsp.
+
+\textsubscript{tilde} H\textsubscript{2}O x\textsuperscript{2} \st{strike \mbox{\texttt{code}} $x$ \mbox{\href{http://x.y}{l}}} \ul{underline \mbox{\texttt{c}} \mbox{\url{http://a.b}}} \hl{mark \mbox{\texttt{c}}} \textsc{sc}
+
+\url{http://example.com/a_b\#c\%20d} \href{mailto:me@example.com}{\nolinkurl{me@example.com}} \href{http://x.y/a\%20b\%7Bc\%7D\%7Cd\%5Ee\%60f\%5Bg\%5D/h}{text} \hyperref[sec:oneux5cux2520two]{internal} \href{u}{\pandocbounded{\includegraphics[keepaspectratio,alt={img}]{a b.png}}}
+
+\includegraphics[width=0.5\linewidth,height=2in,alt={alt text}]{pic.png} \includesvg[width=1.04167in,height=\textheight,keepaspectratio]{a.svg} \includegraphics[width=\linewidth,height=3cm,keepaspectratio,alt={x}]{b.png} \includegraphics[width=0.10417in,height=0.20833in,page=2,trim=1 2 3 4,alt={custom alt},clip]{c.png} \pandocbounded{\includegraphics[keepaspectratio,alt={z}]{http://e.com/a\%20b.png}}
+
+Math \(a_b%$ and $$x = y % c
+\)\$ and
+\begin{align} a &= b \end{align}
+and \(\cancel{x}\)
+
+Line\\
+break and\\
+another.\\
+nbsp-start
+
+\hfill\break
+leading break
+
+\texttt{code\ with\ spaces\ \ and\ \textasciitilde{}\ \^{}\ \textbackslash{}\ \{\ \}\ \$\ \&\ \#\ \%\ \_\ \textquotesingle{}\ "\ -\ -\/-\ \textbar{}\ \textless{}\ \textgreater{}} \texttt{\textasciigrave{}}
+
+Raw \LaTeX{} and and \tex.
+
+Note\footnote{Simple note.} and another\footnote{Para one.
+
+  Para two with nested note\pandocfootnotemark{1}.
+
+\begin{verbatim}
+code in note
+\end{verbatim}
+} and inline\footnote{inline \emph{note} with \texttt{code}} and \emph{emph with note}\footnote{Big
+
+  note.}\emph{ inside} \textbf{strong\footnote{small}}.
+\pandocfootnotetext{1}{nested!}
+
+\protect\phantomsection\label{sp}{Span \emph{x}} \foreignlanguage{french}{fr} \foreignlanguage{austrian}{de-AT} \RL{rtl} \LR{\foreignlanguage{british}{ltr}} \foreignlanguage{chinese-hant-hk}{zh} {bad}

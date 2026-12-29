@@ -1,0 +1,13 @@
+namespace transfusion
+
+test "write LaTeX and Typst from Markdown" {
+    let doc = read_gfm("A *hot* drink & more.\n\n- [x] steep\n")
+    assert render_latex(doc) == "A \\emph{hot} drink \\& more.\n\n\\begin{itemize}\n\\tightlist\n\\item[$$\\boxtimes$$]\n  steep\n\\end{itemize}\n"
+    assert render_typst(doc) == "A #emph[hot] drink & more.\n\n- ☒ steep\n"
+}
+
+test "escape text that would be markup" {
+    let doc = read_commonmark("\\# 50% of $$5 \\_ \\<x\\>\n")
+    assert render_latex(doc) == "\\# 50\\% of \\$$5 \\_ \\textless x\\textgreater{}\n"
+    assert render_typst(doc) == "\\# 50% of \\$$5 \\_ \\<x\\>\n"
+}

@@ -1,7 +1,8 @@
 # Roadmap
 
 Each release takes over one more part of the conversion pipeline from Pandoc.
-v0.1 to v0.3 are released. Later milestones are proposals. Track individual
+v0.1 to v0.4 are released and v0.5 is implemented. Later milestones are
+proposals. Track individual
 tasks in [GitHub Issues](https://github.com/nbbaier/transfusion/issues).
 
 Writers come before readers. Markdown is the main input, and LaTeX, HTML
@@ -48,9 +49,11 @@ the entire model.
 
 ## v0.5 — LaTeX and Typst output
 
-11. Write LaTeX fragments. Compare with Pandoc's LaTeX writer on the shared
-    JSON fixtures.
-12. Write Typst fragments the same way.
+11. Write [LaTeX fragments](latex.md). Compare with Pandoc's LaTeX writer on
+    the shared JSON fixtures.
+12. Write [Typst fragments](typst.md) the same way. Math stays TeX source
+    until [issue #35](https://github.com/nbbaier/transfusion/issues/35)
+    is decided.
 
 ## v0.6 — HTML input
 

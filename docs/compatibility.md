@@ -87,6 +87,10 @@ The [Markdown tests](../tests/test_markdown.py) cover the standalone
 readers. See [CommonMark support](commonmark.md#test-against-pandoc) and
 [GFM support](gfm.md#test-against-pandoc).
 
+The [writer tests](../tests/test_writers.py) cover LaTeX and Typst the
+same way. See [LaTeX output](latex.md#test-against-pandoc) and
+[Typst output](typst.md#test-against-pandoc).
+
 ### Output rules and differences
 
 - Only body blocks appear in the fragment. Lines stay unwrapped. Soft

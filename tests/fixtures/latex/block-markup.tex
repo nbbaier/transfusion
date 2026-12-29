@@ -1,0 +1,205 @@
+\begin{itemize}
+\item
+  tight
+\item
+  list
+
+  \begin{itemize}
+  \tightlist
+  \item
+    nested
+
+    \begin{enumerate}
+    \def\labelenumi{\arabic{enumi}.}
+    \tightlist
+    \item
+      deep
+    \item
+      deeper
+
+      \begin{enumerate}
+      \def\labelenumii{\alph{enumii})}
+      \tightlist
+      \item
+        alpha
+
+        \begin{enumerate}
+        \def\labelenumiii{\roman{enumiii}.}
+        \tightlist
+        \item
+          roman A. Upper I. UR (1) paren \#. hash
+        \end{enumerate}
+      \end{enumerate}
+    \end{enumerate}
+  \end{itemize}
+\item
+  loose
+\item
+  list
+
+  with para
+\end{itemize}
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\setcounter{enumi}{4}
+\tightlist
+\item
+  start five
+\item
+  six
+\end{enumerate}
+
+\begin{enumerate}
+\def\labelenumi{(\alph{enumi})}
+\tightlist
+\item
+  x
+\item
+  y
+\end{enumerate}
+
+\begin{enumerate}
+\def\labelenumi{\roman{enumi})}
+\tightlist
+\item
+  r
+\item
+  s
+\end{enumerate}
+
+\begin{enumerate}
+\def\labelenumi{\Alph{enumi}.}
+\tightlist
+\item
+  Upper
+\item
+  Upper two
+\end{enumerate}
+
+\begin{enumerate}
+\tightlist
+\item
+  default
+\item
+  default
+\end{enumerate}
+
+\begin{enumerate}
+\def\labelenumi{(\arabic{enumi})}
+\tightlist
+\item
+  example
+\item
+  example two
+\end{enumerate}
+
+\begin{itemize}
+\item[$\square$]
+  task
+\item[$\boxtimes$]
+  done
+\item
+  plain
+\item[$\square$]
+  loose task
+\item[$\boxtimes$]
+  loose done
+
+  more
+\end{itemize}
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  ☐ ordered task
+\end{enumerate}
+
+\begin{description}
+\item[Term 1]
+Definition 1
+\item[{Term \emph{2} with \texttt{code} and = sign and \hyperref[x]{l}}]
+Def 2a
+
+Def 2b
+
+more
+\item[Term 3] ~ 
+\begin{verbatim}
+code first
+\end{verbatim}
+\item[Term 4]
+\hfill
+\begin{itemize}
+\tightlist
+\item
+  list first
+\item
+  in def
+\end{itemize}
+\item[Term 5] ~ 
+\section{heading in def}\label{heading-in-def}
+\item[Term\pandocfootnotemark{1}]
+def
+\end{description}
+\pandocfootnotetext{1}{note in term}
+
+\begin{quote}
+quote
+
+\begin{quote}
+nested quote
+
+\mbox{}%
+\subparagraph{heading in quote}\label{heading-in-quote}
+\end{quote}
+
+\begin{itemize}
+\tightlist
+\item
+  list in quote
+\end{itemize}
+\end{quote}
+
+line block\\
+\strut ~~indented \emph{line}\\
+\strut \\
+after blank
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+\protect\phantomsection\label{divid}
+Div content.
+
+\begin{RTL}
+\begin{otherlanguage}{french}
+
+nested div
+
+\end{otherlanguage}
+\end{RTL}
+
+\protect\phantomsection\label{refs}
+\begin{CSLReferences}{1}{0}
+\bibitem[\citeproctext]{ref-a}
+\CSLLeftMargin{A}%
+\CSLRightInline{B}
+\CSLBlock{C}
+\CSLIndent{D}\textup{E}\textnormal{F}\textnormal{G}
+
+\end{CSLReferences}
+
+\protect\phantomsection\label{code}%
+\begin{verbatim}
+def f():
+    return "\end{verbatimx}"
+\end{verbatim}
+
+\begin{verbatim}
+indented code
+\end{verbatim}
+
+\raw{latex}
+
+Cite {[}@a; see @b, p. 3{]} and @c {[}p. 4{]} and {[}-@d{]}.

@@ -1,0 +1,57 @@
+namespace transfusion
+
+// A cell with its place in the table grid, like a cell of Pandoc's
+// annotated table.
+priv struct GridCell {
+    column: u64,
+    // Columns covered, never past the grid or into a cell spanning rows.
+    width: u64,
+    height: u64,
+    // Absent where a cell from a row above covers the column.
+    cell: Option<Cell>,
+}
+
+priv fn empty_cell() -> Cell {
+    Cell { attr: no_attr(), alignment: .AlignDefault, row_span: 1, col_span: 1, blocks: Blocks { items: [] } }
+}
+
+/// Place the rows of one table section on a grid of `columns` columns.
+/// Cells do not cross the first `stub` columns' edge. Short rows are padded
+/// with empty cells and long rows are cut.
+priv fn grid_rows(rows: [Row], columns: u64, stub: u64) -> Vec<Vec<GridCell>> {
+    let result: Vec<Vec<GridCell>> = []
+    // Rows that the cell in each column still covers, counting its own.
+    let cover: Vec<u64> = []
+    for _ in 0..columns { cover.push(1) }
+    for r in 0..rows.len() {
+        let cells = rows[r].values.second
+        let remaining = rows.len() - r
+        let next: u64 = 0
+        let placed: Vec<GridCell> = []
+        let column: u64 = 0
+        while column < columns {
+            if cover[column] > 1 {
+                cover[column] -= 1
+                placed.push(GridCell { column, width: 1, height: 1, cell: .None })
+                column += 1
+                continue
+            }
+            let edge = if column < stub { stub } else { columns }
+            let cell = if next < cells.len() { cells[next].clone() } else { empty_cell() }
+            next += 1
+            let height = std.num.clamp(cell.row_span, 1, remaining.to_i64()).to_u64()
+            let wanted = std.num.max(cell.col_span, 1).to_u64()
+            let width: u64 = 0
+            while column + width < edge && width < wanted && cover[column + width] == 1 {
+                width += 1
+            }
+            for i in 0..width { cover[column + i] = height }
+            placed.push(GridCell { column, width, height, cell: .Some(move cell) })
+            column += width
+        }
+        // Covered columns after the last cell take no place.
+        while !placed.is_empty() && placed[placed.len() - 1].cell.is_none() { placed.truncate(placed.len() - 1) }
+        result.push(move placed)
+    }
+    result
+}

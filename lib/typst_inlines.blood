@@ -1,0 +1,214 @@
+namespace transfusion
+
+priv fn is_break_or_space(inline: Inline) -> bool {
+    inline is .Space || inline is .SoftBreak || inline is .LineBreak
+}
+
+priv fn typst_inlines(items: [Inline], mut state: Typst) -> Vec<Piece> {
+    let doc: Vec<Piece> = []
+    // A label at the start of a line would attach to the element before it.
+    if !items.is_empty() {
+        if items[0] is .Span { content } {
+            if !content.first.identifier.is_empty() { lay_text(mut doc, std.text.from_scalar(0x200b)) }
+        }
+    }
+    let i: u64 = 0
+    while i < items.len() {
+        if is_break_or_space(items[i]) && i + 1 < items.len() {
+            lay(mut doc, typst_inline(items[i], mut state))
+            lay(mut doc, typst_inline(items[i + 1], mut state))
+            i += 2
+            continue
+        }
+        // A parenthesis after a function call would be read as its arguments.
+        if items[i] is .Str { text } {
+            if text.starts_with("(") { lay_text(mut doc, "\\") }
+        }
+        lay(mut doc, typst_inline(items[i], mut state))
+        i += 1
+    }
+    doc
+}
+
+priv fn typst_styled(function: str, content: Inlines, mut state: Typst) -> Vec<Piece> {
+    let inner = typst_inlines(content.items, mut state)
+    // Inside brackets the content never starts a line of markup.
+    if !inner.is_empty() {
+        if inner[0] is .AfterBreak { text } {
+            if text == "\\" { inner[0] = .Text { text: "\\" } }
+        }
+    }
+    enclosed("$function[", move inner, "]")
+}
+
+priv fn typst_inline(inline: Inline, mut state: Typst) -> Vec<Piece> {
+    match inline {
+        .Str { text } => escape_typst(text, state.term),
+        .Space | .SoftBreak => [.Space],
+        .LineBreak => [.Space, .Text { text: "\\" }, .Space],
+        .Emph { inlines } => typst_styled("#emph", inlines, mut state),
+        .Strong { inlines } => typst_styled("#strong", inlines, mut state),
+        .Underline { inlines } => typst_styled("#underline", inlines, mut state),
+        .Strikeout { inlines } => typst_styled("#strike", inlines, mut state),
+        .Superscript { inlines } => typst_styled("#super", inlines, mut state),
+        .Subscript { inlines } => typst_styled("#sub", inlines, mut state),
+        .SmallCaps { inlines } => typst_styled("#smallcaps", inlines, mut state),
+        .Quoted { content } => {
+            let mark = if content.first is .SingleQuote { "'" } else { "\"" }
+            enclosed(mark, typst_inlines(content.second.items, mut state), mark)
+        }
+        .Span { content } => {
+            let attrs = typst_attrs(content.first)
+            let doc = typst_inlines(content.second.items, mut state)
+            if !attrs.text.is_empty() {
+                let open = literal("#text(")
+                lay(mut open, typst_arguments(attrs.text))
+                lay_text(mut open, ")[")
+                lay(mut open, move doc)
+                lay_text(mut open, "]")
+                doc = move open
+            }
+            if content.first.classes.contains("mark") { doc = enclosed("#highlight[", move doc, "]") }
+            lay_text(mut doc, typst_attr_label(content.first))
+            doc
+        }
+        .Code { content } => {
+            let code = content.second
+            if !content.first.classes.is_empty() {
+                literal("#raw(lang:${typst_string(content.first.classes[0])}, ${typst_string(code)})")
+            } else if code.contains("`") {
+                literal("#raw(${typst_string(code)})")
+            } else {
+                literal("`$code`")
+            }
+        }
+        // Typst cannot set TeX math. Its source is kept for a show rule or a reader.
+        .Math { content } => {
+            let block = if content.first is .DisplayMath { "block: true, " } else { "" }
+            literal("#raw(${block}lang: \"latex\", ${typst_string(content.second)})")
+        }
+        .RawInline { content } => if content.first == "typst" { literal(content.second) } else { [] },
+        .Cite { content } => {
+            let doc: Vec<Piece> = []
+            for citation in content.first { lay(mut doc, typst_citation(citation, mut state)) }
+            doc
+        }
+        .Link { content } => typst_link(content, mut state),
+        .Image { content } => typst_image(content, true),
+        .Note { blocks } => enclosed("#footnote[", chomped(typst_blocks(blocks, mut state)), "]"),
+    }
+}
+
+priv fn is_list_number(text: str) -> bool {
+    if text.len() < 2 || !text.ends_with(".") { return false }
+    for i in 0..text.len() - 1 {
+        if !std.text.is_ascii_digit(text.byte(i)) { return false }
+    }
+    true
+}
+
+/// Escape text as Pandoc's `escapeTypst` does with smart punctuation on.
+priv fn escape_typst(text: str, term: bool) -> Vec<Piece> {
+    let doc: Vec<Piece> = []
+    if text.is_empty() { return doc }
+    let first = text.byte(0)
+    if first == ';' || (first == '.' && text.len() > 1) {
+        lay_text(mut doc, "\\")
+    } else if first == '/' || first == '+' || first == '-' || first == '=' || is_list_number(text) {
+        // These start a list item, a term or a heading at the start of a line.
+        doc.push(.AfterBreak { text: "\\" })
+    }
+    let escaped = ""
+    let last: std.text.Char = '\n'
+    for c in text.chars() {
+        match c {
+            0xa0 => escaped.push("~"),
+            0x2019 => escaped.push("'"),
+            0x2014 => escaped.push("---"),
+            0x2013 => escaped.push("--"),
+            '\'' | '"' | '[' | ']' | '#' | '<' | '>' | '@' | '$' | '\\' | '`' | '_' | '*' | '~' => {
+                escaped.push("\\")
+                std.text.push_scalar(mut escaped, c)
+            }
+            ':' if term => escaped.push("\\:"),
+            '-' if last == '-' => escaped.push("\\-"),
+            '?' if last == '-' => escaped.push("\\?"),
+            '.' if last == '.' => escaped.push("\\."),
+            '/' if last == '/' => escaped.push("\\/"),
+            _ => std.text.push_scalar(mut escaped, c),
+        }
+        last = c
+    }
+    lay_text(mut doc, escaped)
+    doc
+}
+
+priv fn typst_citation(citation: Citation, mut state: Typst) -> Vec<Piece> {
+    let identifier = percent_decoded(citation.id)
+    let named = is_label_text(identifier)
+    let suffix = citation.suffix.items
+    // The suffix starts after the comma that follows the key.
+    let start: u64 = 0
+    if suffix.len() >= 2 && suffix[1] is .Space {
+        if suffix[0] is .Str { text } {
+            if text == "," { start = 2 }
+        }
+    }
+    let supplement = typst_inlines(suffix[start..suffix.len()], mut state)
+    if citation.mode is .NormalCitation && named {
+        let doc = literal("@$identifier")
+        if !suffix.is_empty() { lay(mut doc, enclosed("[", move supplement, "]")) }
+        return doc
+    }
+    let suppressed = citation.mode is .SuppressAuthor
+    let doc = literal(if suppressed { "(#cite(" } else { "#cite(" })
+    lay_text(mut doc, if named { "<$identifier>" } else { "label(${typst_string(identifier)})" })
+    lay_text(mut doc, match citation.mode {
+        .NormalCitation => "",
+        .SuppressAuthor => ", form: \"year\"",
+        .AuthorInText => ", form: \"prose\"",
+    })
+    if !suffix.is_empty() { lay(mut doc, enclosed(", supplement: [", move supplement, "]")) }
+    lay_text(mut doc, if suppressed { "))" } else { ")" })
+    doc
+}
+
+priv fn typst_link(content: Triple<Attr, Inlines, Pair<str, str>>, mut state: Typst) -> Vec<Piece> {
+    let target = content.third.first
+    let internal = target.starts_with("#")
+    if internal && (attribute_value(content.first, "reference-type") ?? "") == "ref" {
+        let name = target[1..target.len()]
+        return literal(if is_label_text(name) { "@$name" } else { "#ref(${typst_label(name, true)})" })
+    }
+    let text = typst_inlines(content.second.items, mut state)
+    let destination = if internal { typst_label(target[1..target.len()], true) } else { typst_string(target) }
+    let doc = literal("#link($destination)")
+    if single_word(content.second.items) is .Some(word) {
+        if word == target { return doc }
+    }
+    lay(mut doc, unbreakable(enclosed("[", move text, "]")))
+    doc
+}
+
+priv fn typst_dimension(attr: Attr, key: str) -> str {
+    match dimension(attr, key) {
+        .Some(.Pixel { count }) => ", $key: ${pixels_in_inches(count)}in",
+        .Some(.Percent { value }) => ", $key: ${show_double(value)}%",
+        .Some(.Length { content }) => ", $key: ${show_decimal(content.first)}${content.second}",
+        .None => "",
+    }
+}
+
+priv fn typst_image(content: Triple<Attr, Inlines, Pair<str, str>>, boxed: bool) -> Vec<Piece> {
+    let attr = content.first
+    let call = "image(${typst_string(percent_decoded(content.third.first))}"
+    call.push(typst_dimension(attr, "height"))
+    call.push(typst_dimension(attr, "width"))
+    let alt: Option<str> = match attribute_value(attr, "alt") {
+        .Some(text) => if text.is_empty() { .None } else { .Some(text) },
+        .None => if content.second.items.is_empty() { .None } else { .Some(stringified(content.second.items)) },
+    }
+    if alt is .Some(text) { call.push(", alt: ${typst_string(text)}") }
+    call.push(")")
+    literal(if boxed { "#box($call)" } else { call })
+}

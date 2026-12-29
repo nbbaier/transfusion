@@ -1,0 +1,40 @@
+\protect\phantomsection\label{outer}
+still\\
+flowing
+
+\begin{quote}
+Quoted.
+
+\begin{itemize}
+\tightlist
+\item
+  outer
+
+  \begin{enumerate}
+  \def\labelenumi{\roman{enumi}.}
+  \tightlist
+  \item
+    inner
+  \end{enumerate}
+\end{itemize}
+\end{quote}
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+\begin{description}
+\tightlist
+\item[Term]
+first
+
+second
+\end{description}
+
+\begin{enumerate}
+\def\labelenumi{(\Alph{enumi})}
+\setcounter{enumi}{2}
+\tightlist
+\item
+  three
+\item
+  four
+\end{enumerate}

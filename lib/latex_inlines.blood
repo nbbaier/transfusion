@@ -1,0 +1,438 @@
+namespace transfusion
+
+priv fn is_big_note(inline: Inline) -> bool {
+    let .Note { blocks } = inline else { return false }
+    if blocks.len() != 1 { return true }
+    !(blocks[0] is .Plain { .. } || blocks[0] is .Para { .. })
+}
+
+priv fn formatted_content(inline: Inline) -> Option<Inlines> {
+    match inline {
+        .Emph { inlines } | .Strong { inlines } | .Underline { inlines } | .Strikeout { inlines } => .Some(inlines.clone()),
+        _ => .None,
+    }
+}
+
+priv fn holds_big_note(items: [Inline]) -> bool {
+    for inline in items {
+        if is_big_note(inline) { return true }
+        if formatted_content(inline) is .Some(inner) {
+            if holds_big_note(inner.items) { return true }
+        }
+    }
+    false
+}
+
+priv fn reformatted(like: Inline, move items: Vec<Inline>) -> Inline {
+    let inlines = Inlines { items: move items }
+    match like {
+        .Emph { .. } => .Emph { inlines: move inlines },
+        .Strong { .. } => .Strong { inlines: move inlines },
+        .Underline { .. } => .Underline { inlines: move inlines },
+        _ => .Strikeout { inlines: move inlines },
+    }
+}
+
+/// Move notes of several blocks out of emphasis, where LaTeX cannot set
+/// them, as Pandoc's `raiseBigNotes` does.
+priv fn raise_big_notes(items: [Inline]) -> Vec<Inline> {
+    let result: Vec<Inline> = []
+    for inline in items {
+        let .Some(inner) = formatted_content(inline) else {
+            result.push(inline.clone())
+            continue
+        }
+        let raised = raise_big_notes(inner.items)
+        let part: Vec<Inline> = []
+        for item in raised {
+            if is_big_note(item) {
+                result.push(reformatted(inline, std.mem.replace(mut part, [])))
+                result.push(item.clone())
+            } else {
+                part.push(item.clone())
+            }
+        }
+        result.push(reformatted(inline, move part))
+    }
+    result
+}
+
+priv fn ends_with_quote_mark(text: str) -> bool {
+    text.ends_with("\"") || text.ends_with("'") || text.ends_with("‘") || text.ends_with("’")
+        || text.ends_with("“") || text.ends_with("”")
+}
+
+priv fn starts_with_quote_mark(text: str) -> bool {
+    text.starts_with("\"") || text.starts_with("'") || text.starts_with("‘") || text.starts_with("’")
+        || text.starts_with("“") || text.starts_with("”")
+}
+
+priv fn latex_inlines(sequence: Inlines, mut state: Latex) -> Vec<Piece> {
+    latex_inline_items(sequence.items, mut state)
+}
+
+priv fn latex_inline_items(items: [Inline], mut state: Latex) -> Vec<Piece> {
+    for inline in items {
+        if formatted_content(inline) is .Some(inner) {
+            if holds_big_note(inner.items) { return latex_inline_run(raise_big_notes(items), mut state) }
+        }
+    }
+    latex_inline_run(items, mut state)
+}
+
+priv fn latex_inline_run(items: [Inline], mut state: Latex) -> Vec<Piece> {
+    let doc: Vec<Piece> = []
+    let leading = true
+    for i in 0..items.len() {
+        let inline = items[i]
+        // A line break cannot start a paragraph.
+        if leading && inline is .LineBreak {
+            lay_text(mut doc, "\\hfill\\break\n")
+            state.empty_line = false
+            continue
+        }
+        leading = false
+        lay(mut doc, latex_inline(inline, mut state))
+        if i + 1 == items.len() { continue }
+        let next = items[i + 1]
+        match inline {
+            // A non-breaking space does not hold after a line break.
+            .LineBreak => if next is .Str { text } {
+                if text.starts_with(std.text.from_scalar(0xa0)) {
+                    lay_text(mut doc, "\\strut ")
+                    state.empty_line = false
+                }
+            },
+            // Keep adjacent quotation marks apart.
+            .Str { text } => if next is .Quoted { .. } && ends_with_quote_mark(text) { lay_text(mut doc, "\\,") },
+            .Quoted { .. } => if next is .Str { text } {
+                if starts_with_quote_mark(text) { lay_text(mut doc, "\\,") }
+            },
+            _ => (),
+        }
+    }
+    doc
+}
+
+priv fn latex_command(name: str, content: Inlines, mut state: Latex) -> Vec<Piece> {
+    enclosed("\\$name{", latex_inlines(content, mut state), "}")
+}
+
+// The soul package cannot hold `\(` or unprotected commands.
+priv fn soul_command(name: str, content: Inlines, mut state: Latex) -> Vec<Piece> {
+    let old = state.in_soul
+    state.in_soul = true
+    let doc = latex_command(name, content, mut state)
+    state.in_soul = old
+    doc
+}
+
+priv fn boxed_in_soul(move doc: Vec<Piece>, state: Latex) -> Vec<Piece> {
+    if state.in_soul { enclosed("\\mbox{", move doc, "}") } else { doc }
+}
+
+priv fn latex_inline(inline: Inline, mut state: Latex) -> Vec<Piece> {
+    match inline {
+        .Str { text } => {
+            state.empty_line = false
+            literal(escape_latex(text, .Words))
+        }
+        .Space | .SoftBreak => [.Space],
+        .LineBreak => {
+            let doc = literal(if state.empty_line { "\\strut \\\\" } else { "\\\\" })
+            state.empty_line = true
+            doc.push(.Cr)
+            doc
+        }
+        .Emph { inlines } => latex_command("emph", inlines, mut state),
+        .Strong { inlines } => latex_command("textbf", inlines, mut state),
+        .Underline { inlines } => soul_command("ul", inlines, mut state),
+        .Strikeout { inlines } => soul_command("st", inlines, mut state),
+        .Superscript { inlines } => latex_command("textsuperscript", inlines, mut state),
+        .Subscript { inlines } => latex_command("textsubscript", inlines, mut state),
+        .SmallCaps { inlines } => latex_command("textsc", inlines, mut state),
+        .Quoted { content } => latex_quoted(content, mut state),
+        .Span { content } => latex_span(content, mut state),
+        .Cite { content } => {
+            state.in_cite = true
+            let doc = latex_inlines(content.second, mut state)
+            state.in_cite = false
+            doc
+        }
+        .Code { content } => {
+            let code = escape_latex(content.second, .Verbatim).replace(" ", "\\ ")
+            let doc = literal("\\texttt{$code}")
+            if state.in_soul {
+                enclosed("\\mbox{", move doc, "}")
+            } else if state.in_caption {
+                enclosed("\\protect", move doc, "")
+            } else {
+                doc
+            }
+        }
+        .Math { content } => latex_math(content, mut state),
+        .RawInline { content } => {
+            if content.first != "latex" && content.first != "tex" { return [] }
+            state.empty_line = false
+            literal(content.second)
+        }
+        .Link { content } => latex_link(content, mut state),
+        .Image { content } => latex_image(content, mut state),
+        .Note { blocks } => latex_note(blocks, mut state),
+    }
+}
+
+priv fn latex_quoted(content: Pair<QuoteType, Inlines>, mut state: Latex) -> Vec<Piece> {
+    let items = content.second.items
+    let single = content.first is .SingleQuote
+    let doc = literal(if single { "`" } else { "``" })
+    if quote_at_edge(items, true) { lay_text(mut doc, "\\,") }
+    lay(mut doc, latex_inlines(content.second, mut state))
+    if quote_at_edge(items, false) { lay_text(mut doc, "\\,") }
+    lay_text(mut doc, if single { "'" } else { "''" })
+    doc
+}
+
+priv fn quote_at_edge(items: [Inline], start: bool) -> bool {
+    if items.is_empty() { return false }
+    match items[if start { 0 } else { items.len() - 1 }] {
+        .Quoted { .. } => true,
+        .Span { content } => quote_at_edge(content.second.items, start),
+        .Str { text } => if start { text.starts_with("`") } else { text.ends_with("'") },
+        _ => false,
+    }
+}
+
+priv fn latex_span(content: Pair<Attr, Inlines>, mut state: Latex) -> Vec<Piece> {
+    let attr = content.first
+    if attr.identifier.is_empty() && attr.attributes.is_empty() && attr.classes.len() == 1 && attr.classes[0] == "mark" {
+        return soul_command("hl", content.second, mut state)
+    }
+    let commands: Vec<str> = []
+    let block = false
+    for name in attr.classes {
+        match name {
+            "csl-no-emph" => commands.push("textup"),
+            "csl-no-strong" | "csl-no-smallcaps" => commands.push("textnormal"),
+            "csl-block" => commands.push("CSLBlock"),
+            "csl-left-margin" => commands.push("CSLLeftMargin"),
+            "csl-right-inline" => commands.push("CSLRightInline"),
+            "csl-indent" => commands.push("CSLIndent"),
+            _ => (),
+        }
+        block = block || name == "csl-block" || name == "csl-left-margin" || name == "csl-right-inline" || name == "csl-indent"
+    }
+    for pair in attr.attributes {
+        if pair.first == "dir" && pair.second == "rtl" { commands.push("RL") }
+        if pair.first == "dir" && pair.second == "ltr" { commands.push("LR") }
+    }
+    if attribute_language(attr) is .Some(language) { commands.push("foreignlanguage{$language}") }
+    let doc: Vec<Piece> = []
+    if attr.classes.contains("csl-right-inline") { lay_text(mut doc, "%") }
+    if block { doc.push(.Cr) }
+    lay_text(mut doc, latex_anchor(attr.identifier, state))
+    let open = ""
+    let close = ""
+    for command in commands {
+        open.push("\\$command{")
+        close.push("}")
+    }
+    if commands.is_empty() {
+        open = "{"
+        close = "}"
+    }
+    lay(mut doc, enclosed(open, latex_inlines(content.second, mut state), close))
+    doc
+}
+
+priv const MATH_ENVIRONMENTS: str = " align align* flalign flalign* alignat alignat* dmath dmath* dgroup dgroup* darray darray* gather gather* multline multline* subequations equation equation* eqnarray displaymath "
+
+priv fn is_math_space(byte: u8) -> bool {
+    byte == ' ' || byte == '\t' || byte == '\n' || byte == '\r'
+}
+
+priv fn is_math_environment(tex: str) -> bool {
+    let start = std.text.skip_bytes(tex, 0) { byte => is_math_space(byte) }
+    let rest = tex[start..tex.len()]
+    if !rest.starts_with("\\begin{") { return false }
+    let name = rest[7..rest.len()]
+    let end = name.find("}") ?? name.len()
+    if name[0..end].contains(" ") { return false }
+    MATH_ENVIRONMENTS.contains(" ${name[0..end]} ")
+}
+
+priv fn latex_math(content: Pair<MathType, str>, mut state: Latex) -> Vec<Piece> {
+    state.empty_line = false
+    let tex = content.second
+    if is_math_environment(tex) {
+        let doc: Vec<Piece> = [.Cr]
+        lay_text(mut doc, std.text.trim_bytes(tex) { byte => is_math_space(byte) })
+        doc.push(.Cr)
+        return doc
+    }
+    // A comment at the end would swallow the closing delimiter.
+    let body = tex.clone()
+    let at = tex.len()
+    while at > 0 {
+        let byte = tex.byte(at - 1)
+        if byte == '\n' { break }
+        if byte == '%' {
+            if at < 2 || tex.byte(at - 2) != '\\' { body.push("\n") }
+            break
+        }
+        at -= 1
+    }
+    let inline = content.first is .InlineMath
+    if state.in_soul {
+        literal(if inline { "$$${body}$$" } else { "$$$$${body}$$$$" })
+    } else {
+        literal(if inline { "\\($body\\)" } else { "\\[$body\\]" })
+    }
+}
+
+priv fn single_word(items: [Inline]) -> Option<str> {
+    if items.len() != 1 { return .None }
+    let .Str { text } = items[0] else { return .None }
+    .Some(text.clone())
+}
+
+priv fn is_ascii(text: str) -> bool {
+    for i in 0..text.len() {
+        if text.byte(i) >= 128 { return false }
+    }
+    true
+}
+
+priv fn latex_link(content: Triple<Attr, Inlines, Pair<str, str>>, mut state: Latex) -> Vec<Piece> {
+    let target = content.third.first
+    let doc = literal(latex_anchor(content.first.identifier, state))
+    if target.starts_with("#") {
+        let label = latex_label(target[1..target.len()])
+        let text = latex_inlines(content.second, mut state)
+        let open = if state.in_cite && target.starts_with("#ref-") { "\\citeproc{$label}{" } else { "\\hyperref[$label]{" }
+        lay(mut doc, enclosed(open, move text, "}"))
+        return doc
+    }
+    let url = escape_latex(escape_uri(target), .Url)
+    if single_word(content.second.items) is .Some(word) {
+        if is_ascii(word) && percent_decoded(word) == percent_decoded(target) {
+            lay(mut doc, boxed_in_soul(literal("\\url{$url}"), state))
+            return doc
+        }
+        if target.starts_with("mailto:") && percent_decoded(word) == percent_decoded(target[7..target.len()]) {
+            let text = latex_inlines(content.second, mut state)
+            lay(mut doc, boxed_in_soul(enclosed("\\href{$url}{\\nolinkurl{", move text, "}}"), state))
+            return doc
+        }
+    }
+    let text = latex_inlines(content.second, mut state)
+    lay(mut doc, boxed_in_soul(enclosed("\\href{$url}{", move text, "}"), state))
+    doc
+}
+
+priv fn latex_dimension(attr: Attr, key: str, full: str) -> Option<str> {
+    match dimension(attr, key) {
+        .Some(.Pixel { count }) => .Some("$key=${pixels_in_inches(count)}in"),
+        .Some(.Percent { value }) => .Some("$key=${show_decimal(value / 100.0)}$full"),
+        .Some(.Length { content }) => .Some("$key=${show_decimal(content.first)}${content.second}"),
+        .None => .None,
+    }
+}
+
+priv fn latex_image(content: Triple<Attr, Inlines, Pair<str, str>>, mut state: Latex) -> Vec<Piece> {
+    let attr = content.first
+    let source = content.third.first
+    if source.starts_with("data:") { return [] }
+    state.empty_line = false
+    let vector = source.ends_with(".svg") || source.ends_with(".SVG")
+    let width = latex_dimension(attr, "width", "\\linewidth")
+    let height = latex_dimension(attr, "height", "\\textheight")
+    let options: Vec<Vec<Piece>> = []
+    if width is .Some(option) {
+        options.push(literal(option))
+    } else if height.is_some() {
+        options.push(literal("width=\\linewidth"))
+    }
+    if height is .Some(option) {
+        options.push(literal(option))
+    } else if width.is_some() {
+        options.push(literal("height=\\textheight"))
+    }
+    if width.is_none() || height.is_none() { options.push(literal("keepaspectratio")) }
+    if attribute_value(attr, "page") is .Some(page) { options.push(literal("page=$page")) }
+    if attribute_value(attr, "trim") is .Some(trim) { options.push(literal("trim=$trim")) }
+    if !vector {
+        let alt: Option<str> = match attribute_value(attr, "alt") {
+            .Some(text) => .Some(escape_latex(text, .Words)),
+            .None => if content.second.items.is_empty() { .None } else { .Some(escape_latex(stringified(content.second.items), .Words)) },
+        }
+        if alt is .Some(text) {
+            let words = literal("alt={")
+            let first = true
+            for word in split_words(text) {
+                if !first { words.push(.Space) }
+                first = false
+                lay_text(mut words, word)
+            }
+            lay_text(mut words, "}")
+            options.push(move words)
+        }
+    }
+    if attribute_value(attr, "clip").is_some() { options.push(literal("clip")) }
+    let path = escape_latex(if is_uri(source) { source.clone() } else { percent_decoded(source) }, .Url)
+    let bounded = width.is_none() && height.is_none()
+    let doc = literal(if state.in_heading { "\\protect" } else { "" })
+    if bounded { lay_text(mut doc, "\\pandocbounded{") }
+    lay_text(mut doc, if vector { "\\includesvg" } else { "\\includegraphics" })
+    if !options.is_empty() {
+        lay_text(mut doc, "[")
+        for i in 0..options.len() {
+            if i > 0 { lay_text(mut doc, ",") }
+            lay(mut doc, options[i].clone())
+        }
+        lay_text(mut doc, "]")
+    }
+    lay_text(mut doc, "{$path}")
+    if bounded { lay_text(mut doc, "}") }
+    doc
+}
+
+priv fn split_words(text: str) -> Vec<str> {
+    let words: Vec<str> = []
+    let word = ""
+    for c in text.chars() {
+        if std.text.is_whitespace(c) {
+            if !word.is_empty() { words.push(std.mem.replace(mut word, "")) }
+        } else {
+            std.text.push_scalar(mut word, c)
+        }
+    }
+    if !word.is_empty() { words.push(move word) }
+    words
+}
+
+priv fn latex_note(blocks: Vec<Block>, mut state: Latex) -> Vec<Piece> {
+    state.empty_line = false
+    state.in_note = true
+    let before = state.notes.len()
+    let outside = state.external_notes
+    state.external_notes = true
+    let text = nested(2, latex_blocks(blocks, mut state))
+    state.external_notes = outside
+    state.in_note = false
+    // A verbatim environment must end on its own line.
+    if !blocks.is_empty() {
+        if blocks[blocks.len() - 1] is .CodeBlock { .. } { text.push(.Cr) }
+    }
+    if !outside { return enclosed("\\footnote{", move text, "}") }
+    // The marks of notes inside this one are set with its text, so their
+    // texts follow it.
+    state.note_count += 1
+    let number = state.note_count
+    let inner: Vec<Pair<u64, Vec<Piece>>> = []
+    for i in before..state.notes.len() { inner.push(state.notes[i].clone()) }
+    state.notes.truncate(before)
+    state.notes.push(Pair { first: number, second: move text })
+    state.notes.append_move(move inner)
+    literal("\\pandocfootnotemark{$number}")
+}

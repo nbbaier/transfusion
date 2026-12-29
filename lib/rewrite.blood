@@ -1,0 +1,374 @@
+namespace transfusion
+
+// The rewrites Pandoc's writers apply to inlines at every depth before
+// rendering them.
+@derive(Copy)
+priv enum Rewrite {
+    // Links become spans.
+    LinksToSpans,
+    // Notes become empty text.
+    NotesRemoved,
+    // Notes become empty spans.
+    NotesEmptied,
+    // A table cell without a paragraph box: display math goes inline and
+    // lines stack in boxes.
+    CellLines,
+}
+
+priv fn rewritten_inlines(items: [Inline], rule: Rewrite) -> Vec<Inline> {
+    let result: Vec<Inline> = []
+    for inline in items {
+        match inline {
+            .Note { blocks } => match rule {
+                .NotesRemoved => result.push(.Str { text: "" }),
+                .NotesEmptied => result.push(.Span { content: Pair { first: no_attr(), second: Inlines { items: [] } } }),
+                .CellLines => result.push(.Note { blocks: rewritten_blocks(blocks, rule) }),
+                _ => result.push(inline.clone()),
+            },
+            .Span { content } => result.push(.Span { content: Pair { first: content.first.clone(), second: rewritten(content.second, rule) } }),
+            .Emph { inlines } => result.push(.Emph { inlines: rewritten(inlines, rule) }),
+            .Strong { inlines } => result.push(.Strong { inlines: rewritten(inlines, rule) }),
+            .Underline { inlines } => result.push(.Underline { inlines: rewritten(inlines, rule) }),
+            .Strikeout { inlines } => result.push(.Strikeout { inlines: rewritten(inlines, rule) }),
+            .Superscript { inlines } => result.push(.Superscript { inlines: rewritten(inlines, rule) }),
+            .Subscript { inlines } => result.push(.Subscript { inlines: rewritten(inlines, rule) }),
+            .SmallCaps { inlines } => result.push(.SmallCaps { inlines: rewritten(inlines, rule) }),
+            .Quoted { content } => result.push(.Quoted { content: Pair { first: content.first, second: rewritten(content.second, rule) } }),
+            .Cite { content } => result.push(.Cite { content: Pair { first: content.first.clone(), second: rewritten(content.second, rule) } }),
+            .Link { content } => {
+                if rule is .LinksToSpans {
+                    result.push(.Span { content: Pair { first: content.first.clone(), second: rewritten(content.second, rule) } })
+                } else {
+                    result.push(.Link { content: Triple { first: content.first.clone(), second: rewritten(content.second, rule), third: content.third.clone() } })
+                }
+            }
+            .Math { content } => {
+                if rule is .CellLines {
+                    result.push(.Math { content: Pair { first: .InlineMath, second: content.second.clone() } })
+                } else {
+                    result.push(inline.clone())
+                }
+            }
+            _ => result.push(inline.clone()),
+        }
+    }
+    if rule is .CellLines { stacked_lines(move result) } else { result }
+}
+
+priv fn rewritten(sequence: Inlines, rule: Rewrite) -> Inlines {
+    Inlines { items: rewritten_inlines(sequence.items, rule) }
+}
+
+priv fn raw_tex(text: str) -> Inline {
+    .RawInline { content: Pair { first: "tex", second: text.clone() } }
+}
+
+// Lines in a cell without a paragraph box stack as boxes. A final line
+// break is dropped.
+priv fn stacked_lines(move items: Vec<Inline>) -> Vec<Inline> {
+    let chunks: Vec<Vec<Inline>> = []
+    let chunk: Vec<Inline> = []
+    let open = false
+    let broken = false
+    for inline in items {
+        if inline is .LineBreak {
+            // A run of line breaks is one break.
+            if !broken { chunks.push(std.mem.replace(mut chunk, [])) }
+            broken = true
+            open = false
+        } else {
+            broken = false
+            chunk.push(inline.clone())
+            open = true
+        }
+    }
+    if open { chunks.push(move chunk) }
+    if chunks.is_empty() { return [] }
+    if chunks.len() == 1 { return chunks[0].clone() }
+    let result: Vec<Inline> = [raw_tex("\\vtop{")]
+    for part in chunks {
+        result.push(raw_tex("\\hbox{\\strut "))
+        for inline in part { result.push(inline.clone()) }
+        result.push(raw_tex("}"))
+    }
+    result.push(raw_tex("}"))
+    result
+}
+
+priv fn rewritten_items(items: [Blocks], rule: Rewrite) -> Vec<Blocks> {
+    let result: Vec<Blocks> = []
+    for item in items { result.push(Blocks { items: rewritten_blocks(item.items, rule) }) }
+    result
+}
+
+priv fn rewritten_rows(rows: [Row], rule: Rewrite) -> Vec<Row> {
+    let result: Vec<Row> = []
+    for row in rows {
+        let cells: Vec<Cell> = []
+        for cell in row.values.second {
+            cells.push(Cell {
+                attr: cell.attr.clone(),
+                alignment: cell.alignment,
+                row_span: cell.row_span,
+                col_span: cell.col_span,
+                blocks: Blocks { items: rewritten_blocks(cell.blocks.items, rule) },
+            })
+        }
+        result.push(Row { values: Pair { first: row.values.first.clone(), second: move cells } })
+    }
+    result
+}
+
+priv fn rewritten_caption(caption: Caption, rule: Rewrite) -> Caption {
+    let short: Option<Inlines> = match caption.values.first {
+        .Some(inlines) => .Some(rewritten(inlines, rule)),
+        .None => .None,
+    }
+    Caption { values: Pair { first: move short, second: Blocks { items: rewritten_blocks(caption.values.second.items, rule) } } }
+}
+
+priv fn rewritten_blocks(blocks: [Block], rule: Rewrite) -> Vec<Block> {
+    let result: Vec<Block> = []
+    for block in blocks {
+        match block {
+            .Plain { inlines } => result.push(.Plain { inlines: rewritten(inlines, rule) }),
+            .Para { inlines } => result.push(.Para { inlines: rewritten(inlines, rule) }),
+            .Header { heading } => result.push(.Header { heading: Triple { first: heading.first, second: heading.second.clone(), third: rewritten(heading.third, rule) } }),
+            .LineBlock { lines } => {
+                let changed: Vec<Inlines> = []
+                for line in lines { changed.push(rewritten(line, rule)) }
+                result.push(.LineBlock { lines: move changed })
+            }
+            .BlockQuote { blocks: inner } => result.push(.BlockQuote { blocks: Blocks { items: rewritten_blocks(inner.items, rule) } }),
+            .Div { division } => result.push(.Div { division: Pair { first: division.first.clone(), second: Blocks { items: rewritten_blocks(division.second.items, rule) } } }),
+            .BulletList { items } => result.push(.BulletList { items: rewritten_items(items, rule) }),
+            .OrderedList { list } => result.push(.OrderedList { list: Pair { first: list.first, second: rewritten_items(list.second, rule) } }),
+            .DefinitionList { entries } => {
+                let changed: Vec<Pair<Inlines, Vec<Blocks>>> = []
+                for entry in entries {
+                    changed.push(Pair { first: rewritten(entry.first, rule), second: rewritten_items(entry.second, rule) })
+                }
+                result.push(.DefinitionList { entries: move changed })
+            }
+            .Figure { figure } => result.push(.Figure { figure: Triple {
+                first: figure.first.clone(),
+                second: rewritten_caption(figure.second, rule),
+                third: Blocks { items: rewritten_blocks(figure.third.items, rule) },
+            } }),
+            .Table { table } => {
+                let bodies: Vec<TableBody> = []
+                for body in table.bodies {
+                    bodies.push(TableBody {
+                        attr: body.attr.clone(),
+                        row_header_columns: body.row_header_columns,
+                        head: rewritten_rows(body.head, rule),
+                        rows: rewritten_rows(body.rows, rule),
+                    })
+                }
+                result.push(.Table { table: Table {
+                    attr: table.attr.clone(),
+                    caption: rewritten_caption(table.caption, rule),
+                    columns: table.columns.clone(),
+                    head: TableSection { values: Pair { first: table.head.values.first.clone(), second: rewritten_rows(table.head.values.second, rule) } },
+                    bodies: move bodies,
+                    foot: TableSection { values: Pair { first: table.foot.values.first.clone(), second: rewritten_rows(table.foot.values.second, rule) } },
+                } })
+            }
+            _ => result.push(block.clone()),
+        }
+    }
+    result
+}
+
+/// Whether inlines hold a note or a line break at any depth outside notes.
+priv fn inlines_hold(items: [Inline], note: bool) -> bool {
+    for inline in items {
+        let found = match inline {
+            .Note { blocks } => note || blocks_hold(blocks, note),
+            .LineBreak => !note,
+            .Emph { inlines } | .Strong { inlines } | .Underline { inlines } | .Strikeout { inlines }
+            | .Superscript { inlines } | .Subscript { inlines } | .SmallCaps { inlines } => inlines_hold(inlines.items, note),
+            .Quoted { content } => inlines_hold(content.second.items, note),
+            .Span { content } => inlines_hold(content.second.items, note),
+            .Cite { content } => inlines_hold(content.second.items, note),
+            .Link { content } | .Image { content } => inlines_hold(content.second.items, note),
+            _ => false,
+        }
+        if found { return true }
+    }
+    false
+}
+
+priv fn items_hold(items: [Blocks], note: bool) -> bool {
+    for item in items {
+        if blocks_hold(item.items, note) { return true }
+    }
+    false
+}
+
+priv fn rows_hold(rows: [Row], note: bool) -> bool {
+    for row in rows {
+        for cell in row.values.second {
+            if blocks_hold(cell.blocks.items, note) { return true }
+        }
+    }
+    false
+}
+
+priv fn caption_holds(caption: Caption, note: bool) -> bool {
+    if caption.values.first is .Some(short) {
+        if inlines_hold(short.items, note) { return true }
+    }
+    blocks_hold(caption.values.second.items, note)
+}
+
+/// Whether blocks hold a note, or else a line break, at any depth.
+priv fn blocks_hold(blocks: [Block], note: bool) -> bool {
+    for block in blocks {
+        let found = match block {
+            .Plain { inlines } | .Para { inlines } => inlines_hold(inlines.items, note),
+            .Header { heading } => inlines_hold(heading.third.items, note),
+            .LineBlock { lines } => {
+                let any = false
+                for line in lines { any = any || inlines_hold(line.items, note) }
+                any
+            }
+            .BlockQuote { blocks: inner } => blocks_hold(inner.items, note),
+            .Div { division } => blocks_hold(division.second.items, note),
+            .BulletList { items } => items_hold(items, note),
+            .OrderedList { list } => items_hold(list.second, note),
+            .DefinitionList { entries } => {
+                let any = false
+                for entry in entries { any = any || inlines_hold(entry.first.items, note) || items_hold(entry.second, note) }
+                any
+            }
+            .Figure { figure } => caption_holds(figure.second, note) || blocks_hold(figure.third.items, note),
+            .Table { table } => {
+                let any = caption_holds(table.caption, note) || rows_hold(table.head.values.second, note) || rows_hold(table.foot.values.second, note)
+                for body in table.bodies { any = any || rows_hold(body.head, note) || rows_hold(body.rows, note) }
+                any
+            }
+            _ => false,
+        }
+        if found { return true }
+    }
+    false
+}
+
+/// Whether blocks hold a table at any depth outside notes.
+priv fn holds_table(blocks: [Block]) -> bool {
+    for block in blocks {
+        let found = match block {
+            .Table { .. } => true,
+            .BlockQuote { blocks: inner } => holds_table(inner.items),
+            .Div { division } => holds_table(division.second.items),
+            .Figure { figure } => holds_table(figure.third.items) || holds_table(figure.second.values.second.items),
+            .BulletList { items } => {
+                let any = false
+                for item in items { any = any || holds_table(item.items) }
+                any
+            }
+            .OrderedList { list } => {
+                let any = false
+                for item in list.second { any = any || holds_table(item.items) }
+                any
+            }
+            .DefinitionList { entries } => {
+                let any = false
+                for entry in entries {
+                    for item in entry.second { any = any || holds_table(item.items) }
+                }
+                any
+            }
+            _ => false,
+        }
+        if found { return true }
+    }
+    false
+}
+
+/// Blocks as one run of inlines with line breaks between them, like
+/// Pandoc's `blocksToInlines`.
+priv fn blocks_as_inlines(blocks: [Block]) -> Vec<Inline> {
+    let result: Vec<Inline> = []
+    for i in 0..blocks.len() {
+        if i > 0 { join_inlines(mut result, [.LineBreak]) }
+        join_inlines(mut result, block_as_inlines(blocks[i]))
+    }
+    result
+}
+
+// Pandoc's inline sequences drop a space beside a line break and merge
+// adjacent words when two sequences join.
+priv fn join_inlines(mut left: Vec<Inline>, move right: Vec<Inline>) {
+    if left.is_empty() || right.is_empty() {
+        left.append_move(move right)
+        return
+    }
+    let last = left.len() - 1
+    let spaced = left[last] is .Space || left[last] is .SoftBreak
+    let start: u64 = 0
+    if right[0] is .LineBreak && spaced {
+        left.truncate(last)
+    } else if left[last] is .LineBreak && (right[0] is .Space || right[0] is .SoftBreak) {
+        start = 1
+    } else if left[last] is .Str { text } {
+        if right[0] is .Str { text: more } {
+            left[last] = .Str { text: "$text$more" }
+            start = 1
+        }
+    }
+    for i in start..right.len() { left.push(right[i].clone()) }
+}
+
+priv fn block_as_inlines(block: Block) -> Vec<Inline> {
+    match block {
+        .Plain { inlines } | .Para { inlines } => inlines.items.clone(),
+        .Header { heading } => heading.third.items.clone(),
+        .LineBlock { lines } => {
+            let result: Vec<Inline> = []
+            for i in 0..lines.len() {
+                if i > 0 { result.push(.LineBreak) }
+                for inline in lines[i].items { result.push(inline.clone()) }
+            }
+            result
+        }
+        .CodeBlock { content } => [.Code { content: content.clone() }],
+        .RawBlock { content } => [.RawInline { content: content.clone() }],
+        .BlockQuote { blocks } => blocks_as_inlines(blocks.items),
+        .Div { division } => blocks_as_inlines(division.second.items),
+        .Figure { figure } => blocks_as_inlines(figure.third.items),
+        .BulletList { items } => items_as_inlines(items),
+        .OrderedList { list } => items_as_inlines(list.second),
+        .DefinitionList { entries } => {
+            let result: Vec<Inline> = []
+            for entry in entries {
+                join_inlines(mut result, entry.first.items.clone())
+                join_inlines(mut result, [.Str { text: ":" }, .Space])
+                join_inlines(mut result, items_as_inlines(entry.second))
+            }
+            result
+        }
+        .Table { table } => {
+            let rows: Vec<Row> = table.head.values.second.clone()
+            for body in table.bodies {
+                for row in body.head { rows.push(row.clone()) }
+                for row in body.rows { rows.push(row.clone()) }
+            }
+            for row in table.foot.values.second { rows.push(row.clone()) }
+            let result: Vec<Inline> = []
+            for i in 0..rows.len() {
+                if i > 0 { join_inlines(mut result, [.LineBreak]) }
+                for cell in rows[i].values.second { join_inlines(mut result, blocks_as_inlines(cell.blocks.items)) }
+            }
+            result
+        }
+        .HorizontalRule => [],
+    }
+}
+
+priv fn items_as_inlines(items: [Blocks]) -> Vec<Inline> {
+    let result: Vec<Inline> = []
+    for item in items { join_inlines(mut result, blocks_as_inlines(item.items)) }
+    result
+}

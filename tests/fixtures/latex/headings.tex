@@ -1,0 +1,34 @@
+\begin{otherlanguage}{french}
+
+\section{\texorpdfstring{\emph{Titre}}{Titre}}\label{title}
+
+\footnote{\subsection{\texorpdfstring{\textbf{Heading}}{Heading}}\label{note}}
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\setcounter{enumi}{3}
+\item ~
+  \paragraph{Item}\label{list}
+\end{enumerate}
+
+\protect\phantomsection\label{part}
+\subsection{Section}\label{division}
+
+\begin{figure}
+\centering
+\subparagraph{Diagram}\label{figure}
+\caption[Short]{Caption}\label{fig}
+\end{figure}
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 0\tabcolsep) * \real{1.0000}}@{}}
+\caption{Results}\label{data}\tabularnewline
+\toprule\noalign{}
+\endfirsthead
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Value \\
+\end{longtable}
+
+\end{otherlanguage}

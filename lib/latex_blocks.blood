@@ -1,0 +1,339 @@
+namespace transfusion
+
+priv fn latex_block(block: Block, mut state: Latex) -> Vec<Piece> {
+    match block {
+        .Plain { inlines } => latex_inlines(inlines, mut state),
+        .Para { inlines } => latex_inlines(inlines, mut state),
+        .LineBlock { lines } => {
+            let items: Vec<Inline> = []
+            for i in 0..lines.len() {
+                if i > 0 { items.push(.LineBreak) }
+                for inline in lines[i].items { items.push(inline.clone()) }
+            }
+            latex_inline_items(items, mut state)
+        }
+        .Header { heading } => {
+            state.in_heading = true
+            let doc = latex_heading(heading, mut state)
+            state.in_heading = false
+            doc
+        }
+        .Div { division } => latex_division(division.first, division.second.items, mut state),
+        .HorizontalRule => literal("\\begin{center}\\rule{0.5\\linewidth}{0.5pt}\\end{center}"),
+        .BlockQuote { blocks } => {
+            let old = state.in_quote
+            state.in_quote = true
+            let doc = literal("\\begin{quote}")
+            lay_below(mut doc, latex_blocks(blocks.items, mut state))
+            lay_line(mut doc, "\\end{quote}")
+            state.in_quote = old
+            doc
+        }
+        .CodeBlock { content } => {
+            let name = if state.in_note { "Verbatim" } else { "verbatim" }
+            let doc: Vec<Piece> = []
+            if !content.first.identifier.is_empty() {
+                lay_text(mut doc, "${latex_anchor(content.first.identifier, state)}%")
+                doc.push(.Cr)
+            }
+            lay_line(mut doc, "\\begin{$name}")
+            lay_below(mut doc, literal(content.second))
+            lay_line(mut doc, "\\end{$name}")
+            let result = flushed(move doc)
+            result.push(.Cr)
+            result
+        }
+        .RawBlock { content } => if content.first == "latex" || content.first == "tex" { literal(content.second) } else { [] },
+        .BulletList { items } => {
+            if items.is_empty() { return [] }
+            let doc = literal(if state.first_in_definition { "\\hfill" } else { "" })
+            lay_line(mut doc, "\\begin{itemize}")
+            if is_tight_list(items) { lay_line(mut doc, "\\tightlist") }
+            for item in items { lay_below(mut doc, latex_item(item.items, false, mut state)) }
+            lay_line(mut doc, "\\end{itemize}")
+            doc
+        }
+        .OrderedList { list } => latex_ordered_list(list.first, list.second, mut state),
+        .DefinitionList { entries } => {
+            if entries.is_empty() { return [] }
+            let doc = literal("\\begin{description}")
+            let tight = true
+            for entry in entries { tight = tight && is_tight_list(entry.second) }
+            if tight { lay_line(mut doc, "\\tightlist") }
+            for entry in entries { lay_below(mut doc, latex_definition(entry, mut state)) }
+            lay_line(mut doc, "\\end{description}")
+            doc
+        }
+        .Table { table } => latex_table(table, mut state),
+        .Figure { figure } => latex_figure(figure, mut state),
+    }
+}
+
+/// Whether Pandoc treats a list as tight.
+priv fn is_tight_list(items: [Blocks]) -> bool {
+    for item in items {
+        let blocks = item.items
+        if blocks.is_empty() { continue }
+        let tight = match blocks[0] {
+            .Plain { .. } => true,
+            .BulletList { items: inner } => blocks.len() == 1 && is_tight_list(inner),
+            .OrderedList { list } => blocks.len() == 1 && is_tight_list(list.second),
+            _ => false,
+        }
+        if !tight { return false }
+    }
+    true
+}
+
+priv fn latex_division(attr: Attr, blocks: [Block], mut state: Latex) -> Vec<Piece> {
+    // A section's identifier labels its heading.
+    if !attr.identifier.is_empty() && !blocks.is_empty() {
+        if blocks[0] is .Header { heading } {
+            if heading.second.identifier.is_empty() {
+                let moved: Vec<Block> = [.Header { heading: Triple {
+                    first: heading.first,
+                    second: Attr { identifier: attr.identifier.clone(), classes: heading.second.classes.clone(), attributes: heading.second.attributes.clone() },
+                    third: heading.third.clone(),
+                } }]
+                for i in 1..blocks.len() { moved.push(blocks[i].clone()) }
+                let rest = Attr { identifier: "", classes: attr.classes.clone(), attributes: attr.attributes.clone() }
+                return latex_division(rest, moved, mut state)
+            }
+        }
+    }
+    let doc: Vec<Piece> = []
+    let inner = latex_blocks(blocks, mut state)
+    if (attr.identifier == "refs" || attr.classes.contains("csl-bib-body")) && !blocks.is_empty() {
+        let hanging = if attr.classes.contains("hanging-indent") { "1" } else { "0" }
+        let spacing = attribute_value(attr, "entry-spacing") ?? "1"
+        lay_text(mut doc, "\\begin{CSLReferences}{$hanging}{$spacing}")
+        lay_below(mut doc, move inner)
+        lay_apart(mut doc, literal("\\end{CSLReferences}"))
+    } else {
+        doc = move inner
+    }
+    if attribute_language(attr) is .Some(language) {
+        let wrapped = literal("\\begin{otherlanguage}{$language}")
+        wrapped.push(.Cr)
+        wrapped.push(.Blank { count: 1 })
+        lay(mut wrapped, move doc)
+        wrapped.push(.Blank { count: 1 })
+        lay_line(mut wrapped, "\\end{otherlanguage}")
+        doc = move wrapped
+    }
+    let direction = attribute_value(attr, "dir") ?? ""
+    if direction == "rtl" || direction == "ltr" {
+        let name = if direction == "rtl" { "RTL" } else { "LTR" }
+        let wrapped = literal("\\begin{$name}")
+        lay_below(mut wrapped, move doc)
+        lay_line(mut wrapped, "\\end{$name}")
+        doc = move wrapped
+    }
+    let anchor = if attr.identifier.starts_with("ref-") {
+        "\\bibitem[\\citeproctext]{${latex_label(attr.identifier)}}"
+    } else {
+        latex_anchor(attr.identifier, state)
+    }
+    let result = literal(anchor)
+    lay_below(mut result, move doc)
+    result
+}
+
+priv fn latex_item(blocks: [Block], ordered: bool, mut state: Latex) -> Vec<Piece> {
+    let marker = "\\item"
+    let content: Vec<Piece> = []
+    if !blocks.is_empty() && blocks[0] is .Header { .. } {
+        // A heading cannot start an item.
+        marker = "\\item ~"
+        content = latex_blocks(blocks, mut state)
+    } else if !ordered && task_item(blocks) is .Some(checked) {
+        marker = if checked { "\\item[$$\\boxtimes$$]" } else { "\\item[$$\\square$$]" }
+        content = latex_blocks(without_task_marker(blocks), mut state)
+    } else {
+        content = latex_blocks(blocks, mut state)
+    }
+    let doc = literal(marker)
+    lay_below(mut doc, nested(2, move content))
+    doc
+}
+
+/// Whether an item starts with a task marker in the form Pandoc's writers accept.
+priv fn task_item(blocks: [Block]) -> Option<bool> {
+    if blocks.is_empty() { return .None }
+    let inlines = match blocks[0] {
+        .Plain { inlines } => inlines,
+        .Para { inlines } => inlines,
+        _ => return .None,
+    }
+    if inlines.items.is_empty() { return .None }
+    if inlines.items.len() > 1 && !(inlines.items[1] is .Space) { return .None }
+    let .Str { text } = inlines.items[0] else { return .None }
+    if text == "☒" { return .Some(true) }
+    if text == "☐" { return .Some(false) }
+    .None
+}
+
+// The item without its marker, with a first plain block made a paragraph.
+priv fn without_task_marker(blocks: [Block]) -> Vec<Block> {
+    let result: Vec<Block> = []
+    let inlines = match blocks[0] {
+        .Plain { inlines } => inlines,
+        .Para { inlines } => inlines,
+        _ => return result,
+    }
+    let rest: Vec<Inline> = []
+    for i in 2..inlines.items.len() { rest.push(inlines.items[i].clone()) }
+    result.push(.Para { inlines: Inlines { items: move rest } })
+    for i in 1..blocks.len() { result.push(blocks[i].clone()) }
+    result
+}
+
+priv fn lower_roman(number: u64) -> str {
+    let values: Vec<u64> = [1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1]
+    let names: Vec<str> = ["m", "cm", "d", "cd", "c", "xc", "l", "xl", "x", "ix", "v", "iv", "i"]
+    let result = ""
+    let rest = number
+    for i in 0..values.len() {
+        while rest >= values[i] {
+            result.push(names[i])
+            rest -= values[i]
+        }
+    }
+    result
+}
+
+priv fn latex_ordered_list(attributes: ListAttributes, items: [Blocks], mut state: Latex) -> Vec<Piece> {
+    if items.is_empty() { return [] }
+    let level = state.list_depth
+    let hfill = state.first_in_definition
+    state.list_depth = level + 1
+    let rendered: Vec<Vec<Piece>> = []
+    for item in items { rendered.push(latex_item(item.items, true, mut state)) }
+    state.list_depth = level
+    let counter = "enum${lower_roman(level)}"
+    let style = attributes.values.second
+    let delimiter = attributes.values.third
+    let doc = literal(if hfill { "\\hfill" } else { "" })
+    lay_line(mut doc, "\\begin{enumerate}")
+    if !(style is .DefaultStyle && delimiter is .DefaultDelim) {
+        let command = match style {
+            .UpperRoman => "\\Roman",
+            .LowerRoman => "\\roman",
+            .UpperAlpha => "\\Alph",
+            .LowerAlpha => "\\alph",
+            _ => "\\arabic",
+        }
+        let number = "$command{$counter}"
+        let label = match delimiter {
+            .OneParen => "$number)",
+            .TwoParens => "($number)",
+            _ => "$number.",
+        }
+        lay_line(mut doc, "\\def\\label$counter{$label}")
+    }
+    let start = attributes.values.first
+    if start != 1 && level <= 4 { lay_line(mut doc, "\\setcounter{$counter}{${start - 1}}") }
+    if is_tight_list(items) { lay_line(mut doc, "\\tightlist") }
+    for item in rendered { lay_below(mut doc, item.clone()) }
+    lay_line(mut doc, "\\end{enumerate}")
+    doc
+}
+
+priv fn latex_definition(entry: Pair<Inlines, Vec<Blocks>>, mut state: Latex) -> Vec<Piece> {
+    // Notes in the term are written after the list.
+    state.in_item = true
+    let outside = state.external_notes
+    state.external_notes = true
+    let term = latex_inlines(entry.first, mut state)
+    state.external_notes = outside
+    state.in_item = false
+    // A link target or an equals sign would end the optional argument.
+    let braced = false
+    for inline in entry.first.items {
+        match inline {
+            .Link { content } => braced = braced || content.third.first.starts_with("#"),
+            .Str { text } => braced = braced || text.contains("="),
+            _ => (),
+        }
+    }
+    let doc = literal("\\item[")
+    lay(mut doc, if braced { in_braces(move term) } else { term })
+    lay_text(mut doc, "]")
+    let blocks: Vec<Block> = []
+    for definition in entry.second {
+        for block in definition.items { blocks.push(block.clone()) }
+    }
+    if !entry.second.is_empty() && !entry.second[0].items.is_empty() {
+        let first = entry.second[0].items[0]
+        if first is .Header { .. } || first is .CodeBlock { .. } { lay_text(mut doc, " ~ ") }
+    }
+    if blocks.is_empty() { return doc }
+    state.first_in_definition = true
+    let body = latex_block(blocks[0], mut state)
+    state.first_in_definition = false
+    lay_apart(mut body, latex_blocks(blocks[1..blocks.len()], mut state))
+    lay_below(mut doc, move body)
+    doc
+}
+
+priv fn has_heading_extras(items: [Inline]) -> bool {
+    for inline in items {
+        let found = match inline {
+            .Note { .. } | .Image { .. } => true,
+            .Span { content } => !content.first.identifier.is_empty() || has_heading_extras(content.second.items),
+            .Emph { inlines } | .Strong { inlines } | .Underline { inlines } | .Strikeout { inlines }
+            | .Superscript { inlines } | .Subscript { inlines } | .SmallCaps { inlines } => has_heading_extras(inlines.items),
+            .Quoted { content } => has_heading_extras(content.second.items),
+            .Cite { content } => has_heading_extras(content.second.items),
+            .Link { content } => has_heading_extras(content.second.items),
+            _ => false,
+        }
+        if found { return true }
+    }
+    false
+}
+
+priv fn latex_heading(heading: Triple<i64, Attr, Inlines>, mut state: Latex) -> Vec<Piece> {
+    let level = heading.first
+    let classes = heading.second.classes
+    let items = heading.third.items
+    let text = latex_inline_items(items, mut state)
+    if level > 5 { return text }
+    let unnumbered = classes.contains("unnumbered")
+    let plain = escape_latex(stringified(items), .Words)
+    // The short form drops each inline that holds a note, an image or a span
+    // with an identifier.
+    let short: Vec<Inline> = []
+    for i in 0..items.len() {
+        if !has_heading_extras(items[i..i + 1]) { short.push(items[i].clone()) }
+    }
+    let doc = literal(if state.in_quote { "\\mbox{}%" } else { "" })
+    let kind = match level {
+        -1 => "part",
+        0 => "chapter",
+        1 => "section",
+        2 => "subsection",
+        3 => "subsubsection",
+        4 => "paragraph",
+        5 => "subparagraph",
+        _ => "",
+    }
+    let line = literal("\\$kind")
+    if unnumbered { lay_text(mut line, "*") }
+    // A note needs a short form without it for the table of contents.
+    if !unnumbered && has_heading_extras(items) && !short.is_empty() {
+        lay(mut line, enclosed("[", latex_inline_items(short, mut state), "]"))
+    }
+    if render_layout(text) == plain {
+        lay(mut line, in_braces(move text))
+    } else {
+        lay(mut line, enclosed("{\\texorpdfstring{", move text, "}{$plain}}"))
+    }
+    lay_text(mut line, label_command(heading.second.identifier))
+    lay_below(mut doc, move line)
+    if unnumbered && !classes.contains("unlisted") {
+        let entry = latex_inline_items(rewritten_inlines(short, .LinksToSpans), mut state)
+        lay_below(mut doc, enclosed("\\addcontentsline{toc}{$kind}{", move entry, "}"))
+    }
+    doc
+}

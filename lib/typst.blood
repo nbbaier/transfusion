@@ -1,0 +1,448 @@
+namespace transfusion
+
+/// Render Typst markup from trusted Pandoc input, as Pandoc's `typst` writer
+/// does without a template or line wrapping. Raw Typst passes through. Math
+/// keeps its TeX source in a raw element.
+pub fn render_typst(doc: Document) -> str {
+    let state = Typst { term: false }
+    let text = render_layout(typst_blocks(doc.blocks, mut state))
+    if !text.ends_with("\n") { text.push("\n") }
+    text
+}
+
+@derive(Copy)
+priv struct Typst {
+    // A definition list's term, where a colon ends the term.
+    term: bool,
+}
+
+priv fn typst_blocks(blocks: [Block], mut state: Typst) -> Vec<Piece> {
+    let doc: Vec<Piece> = []
+    for block in blocks { lay_below(mut doc, typst_block(block, mut state)) }
+    doc
+}
+
+priv fn typst_string(text: str) -> str {
+    "\"${text.replace("\\", "\\\\").replace("\"", "\\\"")}\""
+}
+
+priv fn is_label_text(text: str) -> bool {
+    for c in text.chars() {
+        let plain = is_xid_continue(c) || c == '-' || c == '.' || c == ':'
+        if !plain { return false }
+    }
+    true
+}
+
+/// A label, standing alone or as an argument.
+priv fn typst_label(identifier: str, argument: bool) -> str {
+    if identifier.is_empty() { return "" }
+    let name = percent_decoded(identifier)
+    if is_label_text(name) { return "<$name>" }
+    if argument { "label(${typst_string(name)})" } else { "#label(${typst_string(name)})" }
+}
+
+priv fn typst_attr_label(attr: Attr) -> str {
+    typst_label(attribute_value(attr, "typst-label") ?? attr.identifier.clone(), false)
+}
+
+priv struct TypstAttrs {
+    // Arguments for the element itself, from `typst:name` attributes.
+    element: Vec<str>,
+    // Arguments for its text, from `typst:text:name` and `lang` attributes.
+    text: Vec<str>,
+}
+
+priv fn typst_attrs(attr: Attr) -> TypstAttrs {
+    let result = TypstAttrs { element: [], text: [] }
+    for pair in attr.attributes {
+        if pair.first == "lang" {
+            if language_subtag(pair.second) is .Some(language) { result.text.push("lang: \"$language\"") }
+            continue
+        }
+        let parts = pair.first.split(":")
+        if parts[0] != "typst" { continue }
+        if parts.len() == 3 && parts[1] == "text" { result.text.push("${parts[2]}: ${pair.second}") }
+        if parts.len() == 2 { result.element.push("${parts[1]}: ${pair.second}") }
+    }
+    result
+}
+
+// Pandoc joins arguments with a comma between two spaces.
+priv fn typst_arguments(arguments: [str]) -> Vec<Piece> {
+    let doc: Vec<Piece> = []
+    for i in 0..arguments.len() {
+        if i > 0 {
+            doc.push(.Space)
+            lay_text(mut doc, ",")
+            doc.push(.Space)
+        }
+        lay_text(mut doc, arguments[i])
+    }
+    doc
+}
+
+priv fn typst_set_text(arguments: [str]) -> Vec<Piece> {
+    if arguments.is_empty() { return [] }
+    enclosed("#set text(", typst_arguments(arguments), ");")
+}
+
+priv fn longest_backtick_run(code: str) -> u64 {
+    let longest: u64 = 0
+    let run: u64 = 0
+    for i in 0..code.len() {
+        run = if code.byte(i) == '`' { run + 1 } else { 0 }
+        longest = std.num.max(longest, run)
+    }
+    longest
+}
+
+priv fn typst_block(block: Block, mut state: Typst) -> Vec<Piece> {
+    match block {
+        .Plain { inlines } => typst_inlines(inlines.items, mut state),
+        .Para { inlines } => {
+            let doc = typst_inlines(inlines.items, mut state)
+            if !doc.is_empty() { doc.push(.Cr) }
+            doc.push(.Blank { count: 1 })
+            doc
+        }
+        .Header { heading } => typst_heading(heading, mut state),
+        .RawBlock { content } => if content.first == "typst" { literal(content.second) } else { [] },
+        .CodeBlock { content } => {
+            let fence = std.text.repeat("`", std.num.max(3, longest_backtick_run(content.second) + 1))
+            let language = if content.first.classes.is_empty() { "" } else { content.first.classes[0].clone() }
+            let doc = literal("$fence$language")
+            doc.push(.Cr)
+            lay_text(mut doc, content.second)
+            doc.push(.Cr)
+            lay_text(mut doc, fence)
+            doc.push(.Blank { count: 1 })
+            doc
+        }
+        .LineBlock { lines } => {
+            let items: Vec<Inline> = []
+            for i in 0..lines.len() {
+                if i > 0 { items.push(.LineBreak) }
+                for inline in lines[i].items { items.push(inline.clone()) }
+            }
+            let doc = typst_inlines(items, mut state)
+            doc.push(.Blank { count: 1 })
+            doc
+        }
+        .BlockQuote { blocks } => {
+            let doc = literal("#quote(block: true)[")
+            lay_below(mut doc, chomped(typst_blocks(blocks.items, mut state)))
+            lay_line(mut doc, "]")
+            doc.push(.Cr)
+            doc.push(.Blank { count: 1 })
+            doc
+        }
+        .HorizontalRule => [.Blank { count: 1 }, .Text { text: "#divider()" }, .Blank { count: 1 }],
+        .BulletList { items } => typst_list(items, "-", mut state),
+        .OrderedList { list } => {
+            let items = typst_list(list.second, "+", mut state)
+            let start = list.first.values.first
+            let style = list.first.values.second
+            let delimiter = list.first.values.third
+            let default = (style is .DefaultStyle && delimiter is .DefaultDelim) || (style is .Decimal && delimiter is .Period)
+            if start == 1 && default { return items }
+            let number = match style {
+                .UpperAlpha => "A",
+                .LowerAlpha => "a",
+                .UpperRoman => "I",
+                .LowerRoman => "i",
+                _ => "1",
+            }
+            let marker = match delimiter {
+                .OneParen => "$number)",
+                .TwoParens => "($number)",
+                _ => "$number.",
+            }
+            let doc = literal("#block[")
+            lay_line(mut doc, "#set enum(numbering: ${typst_string(marker)}, start: $start)")
+            // The list ends with a blank line, which the closing bracket follows.
+            lay_below(mut doc, chomped(move items))
+            lay_line(mut doc, "]")
+            doc.push(.Cr)
+            doc.push(.Blank { count: 1 })
+            doc
+        }
+        .DefinitionList { entries } => {
+            let tight = true
+            for entry in entries { tight = tight && is_tight_list(entry.second) }
+            let doc: Vec<Piece> = []
+            for entry in entries {
+                let item = typst_definition(entry, mut state)
+                if tight { lay_below(mut doc, move item) } else { lay_apart(mut doc, move item) }
+            }
+            if !doc.is_empty() { doc.push(.Cr) }
+            doc.push(.Blank { count: 1 })
+            doc
+        }
+        .Div { division } => typst_division(division.first, division.second.items, mut state),
+        .Table { table } => typst_table(table, mut state),
+        .Figure { figure } => typst_figure(figure, mut state),
+    }
+}
+
+priv fn typst_heading(heading: Triple<i64, Attr, Inlines>, mut state: Typst) -> Vec<Piece> {
+    let attr = heading.second
+    let contents = typst_inlines(heading.third.items, mut state)
+    let level = heading.first
+    let doc: Vec<Piece> = []
+    let options = ""
+    if attr.classes.contains("unlisted") { options.push(", outlined: false") }
+    if attr.classes.contains("unnumbered") { options.push(", numbering: none") }
+    if options.is_empty() {
+        let marks = if level > 0 { std.text.repeat("=", level.to_u64()) } else { "" }
+        lay_text(mut doc, marks)
+        doc.push(.Space)
+        lay(mut doc, move contents)
+        doc = unbreakable(move doc)
+    } else {
+        doc = enclosed("#heading(level: $level$options)[", move contents, "]")
+    }
+    doc.push(.Cr)
+    lay_text(mut doc, typst_attr_label(attr))
+    doc
+}
+
+priv fn typst_list(items: [Blocks], marker: str, mut state: Typst) -> Vec<Piece> {
+    let tight = is_tight_list(items)
+    let doc: Vec<Piece> = []
+    for item in items {
+        let rendered = literal(marker)
+        rendered.push(.Space)
+        lay(mut rendered, nested(2, typst_blocks(item.items, mut state)))
+        rendered = chomped(move rendered)
+        if tight { lay_below(mut doc, move rendered) } else { lay_apart(mut doc, move rendered) }
+    }
+    if !doc.is_empty() { doc.push(.Cr) }
+    doc.push(.Blank { count: 1 })
+    doc
+}
+
+priv fn typst_definition(entry: Pair<Inlines, Vec<Blocks>>, mut state: Typst) -> Vec<Piece> {
+    state.term = true
+    let term = typst_inlines(entry.first.items, mut state)
+    state.term = false
+    let start = literal("/ ")
+    lay(mut start, move term)
+    lay_text(mut start, ": ")
+    let definitions = entry.second
+    let plain = definitions.len() == 1 && definitions[0].items.len() == 1 && definitions[0].items[0] is .Plain { .. }
+    if plain {
+        let doc = unbreakable(move start)
+        lay(mut doc, nested(4, typst_blocks(definitions[0].items, mut state)))
+        return doc
+    }
+    lay_text(mut start, "#block[")
+    let doc = unbreakable(move start)
+    let body: Vec<Piece> = []
+    for definition in definitions { lay_apart(mut body, typst_blocks(definition.items, mut state)) }
+    lay_below(mut doc, chomped(move body))
+    lay_line(mut doc, "]")
+    doc
+}
+
+priv fn typst_division(attr: Attr, blocks: [Block], mut state: Typst) -> Vec<Piece> {
+    // A section's identifier labels its heading.
+    if !blocks.is_empty() {
+        if blocks[0] is .Header { heading } {
+            if heading.second.identifier.is_empty() {
+                let labelled: Block = .Header { heading: Triple {
+                    first: heading.first,
+                    second: Attr { identifier: attr.identifier.clone(), classes: heading.second.classes.clone(), attributes: heading.second.attributes.clone() },
+                    third: heading.third.clone(),
+                } }
+                let doc = typst_block(labelled, mut state)
+                lay_below(mut doc, typst_blocks(blocks[1..blocks.len()], mut state))
+                return doc
+            }
+        }
+    }
+    let attrs = typst_attrs(attr)
+    let doc = literal("#block")
+    if !attrs.element.is_empty() { lay(mut doc, enclosed("(", typst_arguments(attrs.element), ")")) }
+    lay_text(mut doc, "[")
+    lay_below(mut doc, typst_set_text(attrs.text))
+    lay_below(mut doc, typst_blocks(blocks, mut state))
+    let close = literal("]")
+    let label = typst_attr_label(attr)
+    if !label.is_empty() {
+        close.push(.Space)
+        lay_text(mut close, label)
+    }
+    lay_below(mut doc, move close)
+    doc
+}
+
+priv fn typst_figure(figure: Triple<Attr, Caption, Blocks>, mut state: Typst) -> Vec<Piece> {
+    let caption = typst_blocks(figure.second.values.second.items, mut state)
+    let body = figure.third.items
+    let contents: Vec<Piece> = []
+    let image = false
+    if body.len() == 1 {
+        let inlines: Option<Inlines> = match body[0] {
+            .Para { inlines } | .Plain { inlines } => .Some(inlines.clone()),
+            _ => .None,
+        }
+        if inlines is .Some(sequence) {
+            if sequence.items.len() == 1 {
+                if sequence.items[0] is .Image { content } {
+                    contents = typst_image(content, false)
+                    image = true
+                }
+            }
+        }
+    }
+    if !image { contents = enclosed("[", typst_blocks(body, mut state), "]") }
+    lay_text(mut contents, ",")
+    let captioned = literal("caption: [")
+    lay_below(mut captioned, nested(2, move caption))
+    lay_line(mut captioned, "]")
+    lay_below(mut contents, move captioned)
+    let doc = literal("#figure(")
+    lay(mut doc, nested(2, move contents))
+    lay_line(mut doc, ")")
+    lay_line(mut doc, typst_attr_label(figure.first))
+    doc.push(.Cr)
+    doc.push(.Blank { count: 1 })
+    doc
+}
+
+priv fn typst_cell(cell: Cell, mut state: Typst) -> Vec<Piece> {
+    let attrs = typst_attrs(cell.attr)
+    let alignments: Vec<str> = []
+    let arguments: Vec<str> = []
+    let others: Vec<str> = []
+    for argument in attrs.element {
+        if argument.starts_with("align: ") {
+            if alignments.is_empty() { alignments.push(argument[7..argument.len()].clone()) }
+        } else {
+            others.push(argument.clone())
+        }
+    }
+    match cell.alignment {
+        .AlignLeft => alignments.push("left"),
+        .AlignRight => alignments.push("right"),
+        .AlignCenter => alignments.push("center"),
+        .AlignDefault => (),
+    }
+    if !alignments.is_empty() { arguments.push("align: ${std.text.join(alignments, " + ")}") }
+    if cell.row_span != 1 { arguments.push("rowspan: ${cell.row_span}") }
+    if cell.col_span != 1 { arguments.push("colspan: ${cell.col_span}") }
+    for argument in others { arguments.push(argument.clone()) }
+    let inner = typst_set_text(attrs.text)
+    lay_below(mut inner, typst_blocks(cell.blocks.items, mut state))
+    let contents = enclosed("[", move inner, "]")
+    if arguments.is_empty() { return contents }
+    let doc = literal("table.cell(${std.text.join(arguments, ", ")})")
+    lay(mut doc, move contents)
+    doc
+}
+
+priv fn typst_rows(rows: [Row], mut state: Typst) -> Vec<Piece> {
+    let doc: Vec<Piece> = []
+    for row in rows {
+        let line: Vec<Piece> = []
+        let cells = row.values.second
+        for i in 0..cells.len() {
+            if i > 0 { lay_text(mut line, ", ") }
+            lay(mut line, typst_cell(cells[i], mut state))
+        }
+        lay_text(mut line, ",")
+        lay_below(mut doc, move line)
+    }
+    doc
+}
+
+priv fn typst_percentage(width: f64) -> str {
+    let text = fixed_decimal(width * 100.0, 2, true)
+    "$text%"
+}
+
+priv fn typst_table(table: Table, mut state: Typst) -> Vec<Piece> {
+    let attr = table.attr
+    let caption: Vec<Piece> = []
+    if !table.caption.values.second.items.is_empty() {
+        caption = enclosed(", caption: [", typst_blocks(table.caption.values.second.items, mut state), "]")
+    }
+    let widths: Vec<str> = []
+    let sized = false
+    let aligns = "("
+    for column in table.columns {
+        match column.second {
+            .ColWidth { width } => {
+                widths.push(typst_percentage(width))
+                sized = true
+            }
+            .ColWidthDefault => widths.push("auto"),
+        }
+        aligns.push(match column.first {
+            .AlignLeft => "left,",
+            .AlignRight => "right,",
+            .AlignCenter => "center,",
+            .AlignDefault => "auto,",
+        })
+    }
+    aligns.push(")")
+    let columns = if sized { "(${std.text.join(widths, ", ")})" } else { "${table.columns.len()}" }
+    let attrs = typst_attrs(attr)
+    let inner = literal("columns: $columns,")
+    lay_line(mut inner, "align: $aligns,")
+    if !attrs.element.is_empty() {
+        let arguments = typst_arguments(attrs.element)
+        lay_text(mut arguments, ",")
+        lay_below(mut inner, move arguments)
+    }
+    if !table.head.values.second.is_empty() {
+        let head = literal("table.header(")
+        lay(mut head, nested(2, typst_rows(table.head.values.second, mut state)))
+        lay_text(mut head, "),")
+        lay_below(mut inner, move head)
+        lay_line(mut inner, "table.hline(),")
+    }
+    for body in table.bodies {
+        lay_below(mut inner, typst_rows(body.head, mut state))
+        if !body.head.is_empty() { lay_line(mut inner, "table.hline(),") }
+        lay_below(mut inner, typst_rows(body.rows, mut state))
+    }
+    if !table.foot.values.second.is_empty() {
+        lay_line(mut inner, "table.hline(),")
+        let foot = literal("table.footer(")
+        lay(mut foot, nested(2, typst_rows(table.foot.values.second, mut state)))
+        lay_text(mut foot, "),")
+        lay_below(mut inner, move foot)
+    }
+    let grid = literal("table(")
+    lay_below(mut grid, nested(2, move inner))
+    lay_line(mut grid, ")")
+    let doc: Vec<Piece> = []
+    if attr.classes.contains("typst:no-figure") {
+        if attrs.text.is_empty() {
+            lay_text(mut doc, "#")
+            lay(mut doc, move grid)
+        } else {
+            lay_text(mut doc, "#{")
+            lay(mut doc, enclosed("set text(", typst_arguments(attrs.text), ");"))
+            lay(mut doc, move grid)
+            lay_text(mut doc, "}")
+        }
+    } else {
+        let figure = literal("align(center)[")
+        lay(mut figure, typst_set_text(attrs.text))
+        lay_text(mut figure, "#")
+        lay(mut figure, move grid)
+        lay_text(mut figure, "]")
+        lay_below(mut figure, move caption)
+        lay_line(mut figure, ", kind: ${attribute_value(attr, "typst:figure:kind") ?? "table"}")
+        lay_line(mut figure, ")")
+        lay_text(mut doc, "#figure(")
+        lay_below(mut doc, nested(2, move figure))
+    }
+    lay_line(mut doc, typst_attr_label(attr))
+    doc.push(.Cr)
+    doc.push(.Blank { count: 1 })
+    doc
+}

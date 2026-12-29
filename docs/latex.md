@@ -1,0 +1,87 @@
+# LaTeX output
+
+`-t latex` writes the LaTeX that Pandoc 3.15's `latex` writer produces for
+the document body, without running Pandoc.
+
+```sh
+printf '# Tea\n\nA *hot* drink with a [menu](https://example.com).\n' | ./transfusion -f gfm -t latex
+```
+
+In Blood, call `transfusion.render_latex(doc)`.
+
+The output is a fragment. It has no preamble and no `document`
+environment, so you supply both. Lines stay unwrapped, as with Pandoc's
+`--wrap=none`. Metadata is not written.
+
+Use trusted input. Raw `latex` and `tex` content passes through unchanged,
+and LaTeX can read files and run commands when shell escape is on. Link
+and image targets are not checked.
+
+## What your document must supply
+
+<!-- Macro definitions in Pandoc's data/templates/common.latex -->
+The fragment uses the packages and macros that Pandoc's default template
+loads. Load a package only if your documents use the feature. Copy the
+macro definitions from [Pandoc's template](https://github.com/jgm/pandoc/blob/3.15/data/templates/common.latex).
+
+| Feature | Needs |
+| --- | --- |
+| Links, heading labels, span and division identifiers | `hyperref` |
+| Tight lists | `\tightlist`, defined in Pandoc's template |
+| Task lists | `amssymb`, for `\square` and `\boxtimes` |
+| Strikeout, underline and the `mark` class | `soul`, or `lua-ul` with its `soul` option in LuaLaTeX |
+| Images | `graphicx` and `\pandocbounded`, defined in Pandoc's template. `svg` for SVG files |
+| Tables | `longtable`, `booktabs` and `array`. `calc` for columns with widths. `multirow` for cells that span rows |
+| Notes in tables, captions and other places `\footnote` fails | `\pandocfootnotemark` and `\pandocfootnotetext`, defined in Pandoc's template |
+| Code blocks in notes | `fancyvrb` |
+| Figures inside figures | `subcaption` |
+| `lang` attributes | `babel` with each language loaded |
+| `dir` attributes | `bidi`, or another package that defines `RTL` and `LTR` |
+| Bibliographies from citeproc | The `CSLReferences` environment and `\citeproc` macros in Pandoc's template |
+| Math | `amsmath` for the environments your formulas use |
+
+## What the writer does
+
+| Document content | LaTeX |
+| --- | --- |
+| Headings | `\section` to `\subparagraph` for levels 1 to 5, with `\label`. A deeper level becomes a paragraph. `unnumbered` adds the star and `unlisted` leaves the heading out of the contents |
+| Text | Special characters are escaped. Quotation marks, dashes and ellipses become TeX ligatures |
+| Notes | `\footnote`, or a mark and a deferred text inside tables, captions and other notes |
+| Citations | The citation's rendered text. A link into a citeproc bibliography becomes `\citeproc` |
+| Lists | `itemize`, `enumerate` with the list's number style and start, and `description` |
+| Code | `\texttt` and `verbatim`, without syntax highlighting |
+| Math | `\( \)` and `\[ \]`. A formula that is one AMS environment stands alone |
+| Tables | `longtable`, or `table` and `tabular` with the `float` class. Spans, column widths, alignment, captions and repeated headers are kept |
+| Figures | `figure` with `\caption`. Figures inside become `subfigure` |
+| Raw content | `latex` and `tex` pass through. Other formats are dropped |
+
+## Differences from Pandoc
+
+Output is otherwise the same, byte for byte, as this command.
+
+```sh
+pandoc -f json -t latex --wrap=none --syntax-highlighting=none
+```
+
+- Code is never highlighted. Pandoc highlights by default, so pass
+  `--syntax-highlighting=none` to compare.
+- A code block that contains `\end{verbatim}` ends its environment early
+  and the result does not compile. Pandoc switches to highlighted output
+  for such a block.
+- Only the default writer options exist. There is no Beamer output and no
+  `--top-level-division`, `--listings`, `--natbib`, `--biblatex` or
+  `--number-sections`.
+
+## Test against Pandoc
+
+<!-- Stored and live comparisons in tests/test_writers.py, regeneration in tests/writer_fixtures.py -->
+The [writer tests](../tests/test_writers.py) run every JSON fixture through
+Transfusion without Pandoc and compare with the stored `.tex` files in
+[tests/fixtures/latex](../tests/fixtures/latex). A second class checks the
+stored files against live Pandoc and converts every CommonMark and GFM
+specification example with both programs. Regenerate the stored output
+after changing a fixture.
+
+```sh
+python3 -B tests/writer_fixtures.py
+```
