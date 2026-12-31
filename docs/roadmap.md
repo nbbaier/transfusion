@@ -4,9 +4,17 @@ Each release takes over one more part of the conversion pipeline from Pandoc.
 v0.1 to v0.5 are released. Later milestones are proposals. Track individual
 tasks in [GitHub Issues](https://github.com/nbbaier/transfusion/issues).
 
-Writers come before readers. Markdown is the main input, and LaTeX, HTML
-and Typst are the outputs wanted first. Blood's `md` package stays the only
-Markdown parser. Syntax it lacks is contributed to Blood, not parsed here.
+The goal is a 1.0 that other people can adopt in place of Pandoc for four
+formats: Markdown, HTML, LaTeX and Typst. Each is read and written as a
+complete document, from a command line that accepts Pandoc's options, with
+a published measure of how closely the output matches Pandoc.
+
+Full parity with Pandoc is not the goal. Pandoc has about 45 readers and 65
+writers. See [after 1.0](#after-10) for what is left out.
+
+Blood's `md` package parses CommonMark and GFM. Pandoc's own Markdown
+syntax is parsed here where `md` lacks it, and moves to `md` when a Blood
+release includes it.
 
 ## v0.1 — Document model and JSON filters
 
@@ -54,23 +62,77 @@ the entire model.
     until [issue #35](https://github.com/nbbaier/transfusion/issues/35)
     is decided.
 
-## v0.6 — HTML input
+## v0.6 — Standalone documents and a drop-in command line
 
-13. Read HTML into the document tree. Blood's `html` package builds and
+13. Read input files and write with `-o`. Infer formats from extensions.
+14. Port Pandoc's template language, so existing templates work unchanged.
+15. Write complete HTML, LaTeX and Typst documents with `-s`, from Pandoc's
+    default templates. A LaTeX document compiles without a hand-written
+    preamble.
+16. Add a table of contents, section numbers and heading shifts.
+17. Wrap lines as Pandoc does by default. This changes existing output.
+18. Answer `--help`, `--version` and errors as `pandoc` does, with its
+    exit codes.
+
+Shipping Pandoc's templates needs a license for this repository first. See
+[issue #48](https://github.com/nbbaier/transfusion/issues/48).
+
+## v0.7 — Pandoc Markdown
+
+19. Read Pandoc's Markdown with `-f markdown`: footnotes, math, attributes,
+    YAML metadata, definition lists, fenced divisions, bracketed spans,
+    citation syntax, and the smaller extensions that are on by default.
+20. Accept extension switches such as `markdown+hard_line_breaks` and
+    `gfm-footnotes`.
+
+This is the largest gap for real documents. `.md` files select `markdown`
+from this release on, as in Pandoc.
+
+## v0.8 — Math
+
+21. Translate TeX math to Typst math, which settles
+    [issue #35](https://github.com/nbbaier/transfusion/issues/35).
+22. Translate TeX math to MathML for HTML, with `--mathml`.
+
+## v0.9 — HTML input and Markdown output
+
+23. Read HTML into the document tree. Blood's `html` package builds and
     escapes HTML but does not parse it, so this needs a tokenizer and tree
     builder. Offer them to Blood if they are useful on their own.
+24. Write Markdown, CommonMark and GFM. HTML and LaTeX can then become
+    Markdown, and a Markdown file can be normalized.
 
-## Alongside — Pandoc Markdown through `md`
+## v0.10 — Citations and bibliographies
 
-The `md` package in Blood 0.0.22 has no footnotes, math, attributes or
-YAML metadata. The document model and all writers already handle them.
-Contribute footnotes and math to Blood first because LaTeX output depends
-on them most. Read each one here after a Blood release includes it. Until
-then, such documents reach Transfusion as JSON from Pandoc's reader.
+25. Read bibliographies in BibTeX, BibLaTeX and CSL JSON.
+26. Process citations with a CSL style, as `--citeproc` does: in-text
+    citations, notes and a formatted bibliography.
 
-## Later
+This is a CSL processor, one of the largest single pieces of work on the
+road to 1.0. Until it lands, documents with a bibliography still need
+Pandoc.
 
-- Standalone pages with a title and metadata, once a reader supplies metadata.
-- LaTeX and Typst readers. Both need macro or script evaluation, so they
-  wait until the formats above are solid.
+## v0.11 — LaTeX input
+
+27. Read a documented subset of LaTeX: sections, lists, formatting, math,
+    tables, figures, citations and the common packages. Simple `\newcommand`
+    definitions expand. Arbitrary TeX programming does not.
+
+## v1.0 — A tool others can adopt
+
+28. Publish a conformance report: how each reader and writer compares with
+    Pandoc on a public corpus, with every known difference listed.
+29. Freeze the Blood API and the command line, and document both.
+30. Publish release binaries for Linux, macOS and Windows.
+31. Fuzz every reader. No input may crash or hang the program.
+
+## After 1.0
+
+- Syntax highlighting for code.
+- Typst input. Typst is a programming language, so reading it needs an
+  interpreter.
+- Word, OpenDocument and EPUB, which are zip archives of XML.
+- PDF output through an external engine.
+- Lua filters. Filters are written in Blood, or run through Pandoc's JSON
+  filter interface.
 - Other formats, chosen from real documents that users want to convert.
