@@ -74,8 +74,8 @@ A directive alone on its line leaves no blank line.
   read, such as `toc`, `lang` or `tables`. `pandoc-version` and `curdir`
   are not set.
 - Lines are not wrapped, as with Pandoc's `--wrap=none`.
-- A template that fails to compile reports the file, line and column. The
-  wording differs from Pandoc's.
+- A template that fails to compile reports the file, line and column and
+  exits with 5, as in Pandoc. The wording differs.
 
 ## In Blood
 
