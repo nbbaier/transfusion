@@ -1,8 +1,7 @@
 # Roadmap
 
 Each release takes over one more part of the conversion pipeline from Pandoc.
-v0.1 to v0.4 are released and v0.5 is implemented. Later milestones are
-proposals. Track individual
+v0.1 to v0.5 are released. Later milestones are proposals. Track individual
 tasks in [GitHub Issues](https://github.com/nbbaier/transfusion/issues).
 
 Writers come before readers. Markdown is the main input, and LaTeX, HTML
