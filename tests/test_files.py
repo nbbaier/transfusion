@@ -151,7 +151,7 @@ class PandocReference(Files):
                 with self.subTest(inputs=inputs, target=target):
                     # Pandoc reads .md as its own Markdown, which is not read yet.
                     source = [] if inputs[0].endswith(".json") else ["-f", "gfm"]
-                    ours = self.convert(*source, "-t", target, *inputs)
+                    ours = self.convert("--wrap=none", *source, "-t", target, *inputs)
                     theirs = self.run_tool(PANDOC, "--wrap=none", *source, "-t", target, *inputs)
                     if target == "json":
                         self.assertEqual(json.loads(ours.stdout), json.loads(theirs.stdout))
@@ -161,7 +161,7 @@ class PandocReference(Files):
     def test_extensions_choose_the_same_format(self):
         for name in ("out.html", "out.htm", "out.tex", "out.latex", "out.ltx", "out.typ", "out.json", "out.xyz"):
             with self.subTest(output=name):
-                self.convert("headings.json", "-o", name)
+                self.convert("--wrap=none", "headings.json", "-o", name)
                 ours = (self.directory / name).read_bytes()
                 self.run_tool(PANDOC, "--wrap=none", "--syntax-highlighting=none", "headings.json", "-o", name)
                 self.assertEqual(ours.strip(), (self.directory / name).read_bytes().strip())

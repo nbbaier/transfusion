@@ -82,6 +82,7 @@ byte for byte with Pandoc 3.15 using this command.
 
 ```sh
 pandoc -f json -t html5 --wrap=none --math-method=mathjax < tests/fixtures/literal-content.json
+./transfusion -t html --wrap=none < tests/fixtures/literal-content.json
 ```
 
 The [Markdown tests](../tests/test_markdown.py) cover the standalone
@@ -94,8 +95,9 @@ same way. See [LaTeX output](latex.md#test-against-pandoc) and
 
 ### Output rules and differences
 
-- Only body blocks appear in the fragment. Lines stay unwrapped. Soft
-  breaks become spaces and hard breaks become `<br />` followed by a newline.
+- Only body blocks appear in the fragment. Lines wrap at 72 columns unless
+  `--wrap` or `--columns` says otherwise, as in Pandoc. With `--wrap=none`
+  soft breaks become spaces and hard breaks become `<br />` followed by a newline.
   An empty document produces no bytes. An explicitly empty paragraph produces
   `<p></p>`. Pandoc omits empty paragraphs and ends an empty fragment with
   a newline.

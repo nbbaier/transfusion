@@ -25,7 +25,7 @@ DIFFERENCES = {
 
 def convert(source, to, reader="json"):
     # An empty environment leaves no PATH on which to find Pandoc.
-    return subprocess.check_output([CLI, "-f", reader, "-t", to], input=source, env={})
+    return subprocess.check_output([CLI, "-f", reader, "-t", to, "--wrap=none"], input=source, env={})
 
 
 def cases():

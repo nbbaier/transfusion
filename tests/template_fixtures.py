@@ -52,7 +52,7 @@ def stored(name, to):
 
 def arguments(name, to):
     template, *options = CASES[name]
-    return ["-f", "json", "-t", to, "--template", template, *options]
+    return ["-f", "json", "-t", to, "--wrap=none", "--template", template, *options]
 
 
 def pandoc(name, to):

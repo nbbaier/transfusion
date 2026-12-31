@@ -21,7 +21,8 @@ prints the same list.
 | `--template` | See [Templates](templates.md) |
 | `-M`, `--metadata` | `KEY=VALUE`, `KEY:VALUE` or `KEY` alone |
 | `-V`, `--variable` | The same forms |
-| `--wrap=none` | Accepted, because lines are not wrapped. `auto` and `preserve` are planned |
+| `--wrap` | `auto` breaks lines at spaces and is the default. `none` writes each paragraph on one line. `preserve` keeps the line breaks of the source |
+| `--columns` | The line length for `--wrap=auto`. 72 unless set |
 | `--list-input-formats`, `--list-output-formats` | The formats that work today |
 | `--quiet` | Hides warnings |
 | `--verbose` | Accepted. There is nothing more to report yet |
@@ -63,7 +64,7 @@ planned in the [roadmap](roadmap.md).
 | --- | --- |
 | `-s`, `--standalone`, `-H`, `-B`, `-A`, `--include-*`, `-c`, `--css`, `-T`, `--title-prefix` | v0.6 |
 | `--toc`, `--toc-depth`, `-N`, `--number-sections`, `--number-offset`, `--shift-heading-level-by`, `--section-divs`, `--top-level-division` | v0.6 |
-| `--wrap=auto`, `--wrap=preserve`, `--columns`, `--eol` | v0.6 |
+| `--eol` | v0.6 |
 | `--metadata-file`, `--tab-stop`, `-p`, `--preserve-tabs`, `--file-scope`, format extensions | v0.7 |
 | `--mathml`, `--mathjax`, `--katex`, `--math-method` | v0.8 |
 | `--reference-links`, `--reference-location`, `--markdown-headings` | v0.9 |

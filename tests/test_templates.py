@@ -37,17 +37,18 @@ def fill(options, document, cwd=TEMPLATES):
 
 
 def with_body_template(test, to, document):
-    """Fill the same template with both programs."""
+    """Fill the same template with both programs, however lines are wrapped."""
     with tempfile.TemporaryDirectory() as directory:
         template = Path(directory) / "body.tpl"
         template.write_text(BODY)
-        options = ["-f", "json", "-t", to, "--template", str(template)]
-        ours = fill(options, document)
-        test.assertEqual(ours.returncode, 0, ours.stderr.decode())
-        reference = subprocess.check_output(
-            ["pandoc", *options, *FORMATS[to]], input=reference_input(document, to), stderr=subprocess.DEVNULL
-        )
-        test.assertEqual(ours.stdout.decode(), reference.decode())
+        for wrap in ("--wrap=none", "--wrap=auto", "--wrap=preserve"):
+            options = ["-f", "json", "-t", to, "--template", str(template)]
+            ours = fill([*options, wrap], document)
+            test.assertEqual(ours.returncode, 0, ours.stderr.decode())
+            reference = subprocess.check_output(
+                ["pandoc", *options, *FORMATS[to], wrap], input=reference_input(document, to), stderr=subprocess.DEVNULL
+            )
+            test.assertEqual(ours.stdout.decode(), reference.decode(), wrap)
 
 
 class StandaloneTemplate(unittest.TestCase):

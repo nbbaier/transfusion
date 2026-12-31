@@ -28,7 +28,7 @@ priv fn free_marks(page: HtmlPage) -> HtmlMarks {
         if !used[i] { free.push(std.text.Char(0xfdd0 + i.to_u32())) }
     }
     if free.len() < 4 { return no_marks() }
-    HtmlMarks { on: true, text: free[0], text_end: free[1], raw: free[2], raw_end: free[3] }
+    HtmlMarks { on: true, text: free[0], text_end: free[1], raw: free[2], raw_end: free[3], preserve: false }
 }
 
 // Text in which a single space may break a line and a single line break
@@ -52,6 +52,26 @@ priv fn lay_chunks(mut doc: Vec<Piece>, chars: [std.text.Char]) {
             doc.push(.Text { text: template_text(chars[start..i]) })
         }
     }
+}
+
+// A tag the writer wrote. A line can break before each attribute unless
+// the tag is inside code, and never inside a value.
+priv fn lay_tag(mut doc: Vec<Piece>, chars: [std.text.Char], wrap: bool) {
+    let i: u64 = 0
+    while i < chars.len() && chars[i] != ' ' { i += 1 }
+    lay_text(mut doc, template_text(chars[0..i]))
+    while i + 1 < chars.len() && chars[i] == ' ' && chars[i + 1] != '/' {
+        let start = i + 1
+        i = start
+        let quoted = false
+        while i < chars.len() && (quoted || (chars[i] != ' ' && chars[i] != '>')) {
+            if chars[i] == '"' { quoted = !quoted }
+            i += 1
+        }
+        if wrap { doc.push(.Space) } else { doc.push(.Text { text: " " }) }
+        lay_text(mut doc, template_text(chars[start..i]))
+    }
+    lay_text(mut doc, template_text(chars[i..chars.len()]))
 }
 
 priv fn html_layout(marked: str, marks: HtmlMarks) -> Vec<Piece> {
@@ -80,7 +100,11 @@ priv fn html_layout(marked: str, marks: HtmlMarks) -> Vec<Piece> {
             lay_text(mut doc, template_text(chars[start..i]))
             continue
         }
-        while i < chars.len() && chars[i] != '>' { i += 1 }
+        let quoted = false
+        while i < chars.len() && (quoted || chars[i] != '>') {
+            if chars[i] == '"' { quoted = !quoted }
+            i += 1
+        }
         if i < chars.len() { i += 1 }
         let tag = template_text(chars[start..i])
         let closing = tag.starts_with("</")
@@ -89,17 +113,17 @@ priv fn html_layout(marked: str, marks: HtmlMarks) -> Vec<Piece> {
         while to < i && chars[to] >= 'a' && chars[to] <= 'z' { to += 1 }
         let name = template_text(chars[from..to])
         if name != "code" && name != "pre" && name != "style" && name != "script" && name != "textarea" {
-            lay_text(mut doc, tag)
+            lay_tag(mut doc, chars[start..i], wrap)
             continue
         }
         if !closing {
-            lay_text(mut doc, tag)
+            lay_tag(mut doc, chars[start..i], wrap)
             frames.push(HtmlFrame { doc: std.mem.replace(mut doc, []), name: move name, wrap })
             wrap = false
             continue
         }
         if frames.is_empty() || frames[frames.len() - 1].name != name {
-            lay_text(mut doc, tag)
+            lay_tag(mut doc, chars[start..i], wrap)
             continue
         }
         let last = frames.len() - 1
@@ -107,7 +131,7 @@ priv fn html_layout(marked: str, marks: HtmlMarks) -> Vec<Piece> {
         wrap = frames[last].wrap
         frames.truncate(last)
         if name == "code" { doc.append_move(move inner) } else { doc.append_move(flushed(move inner)) }
-        lay_text(mut doc, tag)
+        lay_tag(mut doc, chars[start..i], wrap)
     }
     // An unclosed element cannot come from the writer. Keep its content.
     while !frames.is_empty() {

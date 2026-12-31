@@ -52,7 +52,7 @@ DIFFERENCES = {"commonmark": COMMONMARK_DIFFERENCES, "gfm": GFM_DIFFERENCES}
 
 def convert(source, to="json", dialect="commonmark"):
     # An empty environment leaves no PATH on which to find Pandoc.
-    return subprocess.check_output([CLI, "-f", dialect, "-t", to], input=source, env={})
+    return subprocess.check_output([CLI, "-f", dialect, "-t", to, "--wrap=none"], input=source, env={})
 
 
 def pandoc(source, dialect, *args):

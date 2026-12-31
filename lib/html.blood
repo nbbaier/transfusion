@@ -2,14 +2,41 @@ namespace transfusion
 
 /// Render a fragment from trusted Pandoc input. Raw HTML passes through.
 pub fn render_html(doc: Document) -> str {
-    let fragment = render_fragment(doc, "")
+    render_html_with(doc, WriterOptions { wrap: .None, columns: 0 })
+}
+
+/// Like `render_html`, with Pandoc's line wrapping.
+pub fn render_html_with(doc: Document, options: WriterOptions) -> str {
+    if options.wrap is .Auto {
+        let page = marked_html_page(doc, [], false)
+        let text = render_layout_within(html_layout(page.first.body, page.second), options.columns)
+        if !text.is_empty() && !text.ends_with("\n") { text.push("\n") }
+        return text
+    }
+    let marks = no_marks()
+    marks.preserve = options.wrap is .Preserve
+    let fragment = render_fragment(doc, "", marks)
     // Retry only when an explicit id shares the generated footnote namespace.
     if fragment.contains(" id=\"footnotes\"") && duplicate_note_ids(fragment) {
         let prefix = "tf-"
         while fragment.contains(" id=\"$prefix") { prefix.push("tf-") }
-        return render_fragment(doc, prefix)
+        return render_fragment(doc, prefix, marks)
     }
     fragment
+}
+
+// A page with its text and raw HTML marked for layout, and the marks.
+priv fn marked_html_page(doc: Document, leaves: Vec<MetaLeaf>, preserve: bool) -> Pair<HtmlPage, HtmlMarks> {
+    let prefix = ""
+    let plain = html_page(doc, leaves, prefix, no_marks())
+    // Retry only when an explicit id shares the generated footnote namespace.
+    if plain.body.contains(" id=\"footnotes\"") && duplicate_note_ids(plain.body) {
+        prefix = "tf-"
+        while plain.body.contains(" id=\"$prefix") { prefix.push("tf-") }
+    }
+    let marks = free_marks(plain)
+    marks.preserve = preserve
+    Pair { first: html_page(doc, leaves, prefix, marks), second: marks }
 }
 
 priv fn duplicate_note_ids(fragment: str) -> bool {
@@ -40,11 +67,13 @@ priv struct HtmlMarks {
     text_end: std.text.Char,
     raw: std.text.Char,
     raw_end: std.text.Char,
+    // Whether a soft break stays a line break.
+    preserve: bool,
 }
 
 priv fn no_marks() -> HtmlMarks {
     let none: std.text.Char = ' '
-    HtmlMarks { on: false, text: none, text_end: none, raw: none, raw_end: none }
+    HtmlMarks { on: false, text: none, text_end: none, raw: none, raw_end: none, preserve: false }
 }
 
 // Text that Pandoc may rewrap: a space can break and a line break can merge.
@@ -68,9 +97,9 @@ priv struct Footnotes {
     deferred: str,
 }
 
-priv fn render_fragment(doc: Document, prefix: str) -> str {
+priv fn render_fragment(doc: Document, prefix: str, marks: HtmlMarks) -> str {
     let html = ""
-    let notes = Footnotes { marks: no_marks(), prefix: prefix.clone(), bodies: [], in_link: false, deferred: "" }
+    let notes = Footnotes { marks, prefix: prefix.clone(), bodies: [], in_link: false, deferred: "" }
     render_sequence(doc.blocks, true, "", mut html, mut notes)
     // A final raw block can supply its own newline.
     if !html.is_empty() && !html.ends_with("\n") { html.push("\n") }
@@ -191,7 +220,7 @@ priv fn render_inline_items(items: [Inline], mut html: str, mut notes: Footnotes
         match inline {
             .Str { text } => push_html_text(escape_text(text), mut html, notes.marks),
             .Space => push_html_text(" ", mut html, notes.marks),
-            .SoftBreak => push_html_text(" ", mut html, notes.marks),
+            .SoftBreak => push_html_text(if notes.marks.preserve { "\n" } else { " " }, mut html, notes.marks),
             .LineBreak => {
                 html.push("<br />")
                 push_html_text("\n", mut html, notes.marks)

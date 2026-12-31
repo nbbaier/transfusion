@@ -75,7 +75,8 @@ priv fn latex_inline(inline: Inline, mut state: Latex) -> Vec<Piece> {
             state.empty_line = false
             literal(escape_latex(text, .Words))
         }
-        .Space | .SoftBreak => [.Space],
+        .Space => [.Space],
+        .SoftBreak => if state.preserve { [.Cr] } else { [.Space] },
         .LineBreak => {
             let doc = literal(if state.empty_line { "\\strut \\\\" } else { "\\\\" })
             state.empty_line = true

@@ -8,10 +8,12 @@ planned exception.
 printf '# Tea\n\nA *hot* drink with a [menu](https://example.com).\n' | ./transfusion -f gfm -t typst
 ```
 
-In Blood, call `transfusion.render_typst(doc)`.
+In Blood, call `transfusion.render_typst(doc)` for unwrapped lines or
+`transfusion.render_typst_with(doc, transfusion.writer_options())` to wrap
+as the command line does.
 
-The output is a fragment with no page setup. Lines stay unwrapped, as with
-Pandoc's `--wrap=none`. Metadata is written only through a [template](templates.md).
+The output is a fragment with no page setup. Lines wrap at 72 columns, as in
+Pandoc. `--wrap` and `--columns` change that. Metadata is written only through a [template](templates.md).
 
 Use trusted input. Raw `typst` content passes through unchanged and can
 read files in the project. Link and image targets are not checked.
@@ -67,7 +69,7 @@ tracks the decision on translating it.
 Output is otherwise the same, byte for byte, as this command.
 
 ```sh
-pandoc -f json -t typst --wrap=none
+pandoc -f json -t typst
 ```
 
 - Math stays TeX source, as described above.

@@ -92,8 +92,8 @@ test "fill a template from a document" {
         let doc = decode("{\"pandoc-api-version\":[1,24],\"meta\":{\"title\":{\"t\":\"MetaInlines\",\"c\":[{\"t\":\"Str\",\"c\":\"A&B\"}]},\"draft\":{\"t\":\"MetaBool\",\"c\":true}},\"blocks\":[{\"t\":\"Para\",\"c\":[{\"t\":\"Str\",\"c\":\"Hi\"}]},{\"t\":\"CodeBlock\",\"c\":[[\"\",[],[]],\"a\\n b\"]}]}")?
         let template = compile_template("page.txt", "$$title$$$$if(draft)$$ (draft)$$endif$$ by $$author$$\n  $$body$$\n")?
         let variables: TemplateValue = .Map { fields: [template_field("author", "Me")] }
-        assert render_html_page(doc, template, variables) == "A&amp;B (draft) by Me\n  <p>Hi</p>\n  <pre><code>a\n b</code></pre>\n"
-        assert render_latex_document(doc, template, variables) == "A\\&B (draft) by Me\n  Hi\n\n\\begin{verbatim}\na\n b\n\\end{verbatim}\n"
-        assert render_typst_document(doc, template, variables) == "A&B (draft) by Me\n  Hi\n\n  ```\n  a\n   b\n  ```\n"
+        assert render_html_page(doc, template, variables, writer_options()) == "A&amp;B (draft) by Me\n  <p>Hi</p>\n  <pre><code>a\n b</code></pre>\n"
+        assert render_latex_document(doc, template, variables, writer_options()) == "A\\&B (draft) by Me\n  Hi\n\n\\begin{verbatim}\na\n b\n\\end{verbatim}\n"
+        assert render_typst_document(doc, template, variables, writer_options()) == "A&B (draft) by Me\n  Hi\n\n  ```\n  a\n   b\n  ```\n"
     }
 }

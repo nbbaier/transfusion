@@ -2,11 +2,11 @@ namespace filter
 
 priv const VERSION: str = "0.6.0"
 
-priv const HELP: str = "transfusion [OPTIONS] [FILES]\n  -f FORMAT, -r FORMAT  --from=FORMAT, --read=FORMAT\n  -t FORMAT, -w FORMAT  --to=FORMAT, --write=FORMAT\n  -o FILE               --output=FILE\n  -M KEY[=VALUE]        --metadata=KEY[=VALUE]\n                        --template=FILE\n  -V KEY[=VALUE]        --variable=KEY[=VALUE]\n                        --wrap=none\n                        --promote-headings\n                        --list-input-formats\n                        --list-output-formats\n                        --verbose\n                        --quiet\n                        --fail-if-warnings[=true|false]\n  -v                    --version\n  -h                    --help\n"
+priv const HELP: str = "transfusion [OPTIONS] [FILES]\n  -f FORMAT, -r FORMAT  --from=FORMAT, --read=FORMAT\n  -t FORMAT, -w FORMAT  --to=FORMAT, --write=FORMAT\n  -o FILE               --output=FILE\n  -M KEY[=VALUE]        --metadata=KEY[=VALUE]\n                        --template=FILE\n  -V KEY[=VALUE]        --variable=KEY[=VALUE]\n                        --wrap=auto|none|preserve\n                        --columns=NUMBER\n                        --promote-headings\n                        --list-input-formats\n                        --list-output-formats\n                        --verbose\n                        --quiet\n                        --fail-if-warnings[=true|false]\n  -v                    --version\n  -h                    --help\n"
 
 // Pandoc 3.15's options and formats, to tell what is not supported yet
 // from what is unknown.
-priv const PANDOC_OPTIONS: str = " --abbreviations --ascii --base-header-level --bash-completion --biblatex --bibliography --chunk-template --citation-abbreviations --citeproc --columns --completion --csl --css --data-dir --default-image-extension --defaults --dpi --dump-args --email-obfuscation --embed-resources --eol --epub-chapter-level --epub-cover-image --epub-embed-font --epub-metadata --epub-subdirectory --epub-title-page --extract-media --fail-if-warnings --figure-caption-position --file-scope --filter --from --gladtex --help --highlight-style --html-q-tags --id-prefix --ignore-args --include-after-body --include-before-body --include-in-header --incremental --indented-code-classes --ipynb-output --katex --link-images --list-extensions --list-highlight-languages --list-highlight-styles --list-input-formats --list-of-figures --list-of-tables --list-output-formats --list-tables --listings --lof --log --lot --lua-filter --markdown-headings --math-method --mathjax --mathml --metadata --metadata-file --natbib --no-check-certificate --no-highlight --number-offset --number-sections --output --pdf-engine --pdf-engine-opt --preserve-tabs --print-default-data-file --print-default-template --print-highlight-style --quiet --read --reference-doc --reference-links --reference-location --request-header --resource-path --sandbox --section-divs --self-contained --shift-heading-level-by --slide-level --split-level --standalone --strip-comments --syntax-definition --syntax-highlighting --tab-stop --table-caption-position --table-of-contents --template --title-prefix --to --toc --toc-depth --top-level-division --trace --track-changes --typst-input --variable --variable-json --verbose --version --webtex --wrap --write -d -s -N -H -B -A -p -F -L -i -T -c -C -D "
+priv const PANDOC_OPTIONS: str = " --abbreviations --ascii --base-header-level --bash-completion --biblatex --bibliography --chunk-template --citation-abbreviations --citeproc --completion --csl --css --data-dir --default-image-extension --defaults --dpi --dump-args --email-obfuscation --embed-resources --eol --epub-chapter-level --epub-cover-image --epub-embed-font --epub-metadata --epub-subdirectory --epub-title-page --extract-media --fail-if-warnings --figure-caption-position --file-scope --filter --from --gladtex --help --highlight-style --html-q-tags --id-prefix --ignore-args --include-after-body --include-before-body --include-in-header --incremental --indented-code-classes --ipynb-output --katex --link-images --list-extensions --list-highlight-languages --list-highlight-styles --list-input-formats --list-of-figures --list-of-tables --list-output-formats --list-tables --listings --lof --log --lot --lua-filter --markdown-headings --math-method --mathjax --mathml --metadata --metadata-file --natbib --no-check-certificate --no-highlight --number-offset --number-sections --output --pdf-engine --pdf-engine-opt --preserve-tabs --print-default-data-file --print-default-template --print-highlight-style --quiet --read --reference-doc --reference-links --reference-location --request-header --resource-path --sandbox --section-divs --self-contained --shift-heading-level-by --slide-level --split-level --standalone --strip-comments --syntax-definition --syntax-highlighting --tab-stop --table-caption-position --table-of-contents --template --title-prefix --to --toc --toc-depth --top-level-division --trace --track-changes --typst-input --variable --variable-json --verbose --version --webtex --write -d -s -N -H -B -A -p -F -L -i -T -c -C -D "
 priv const PANDOC_INPUTS: str = " asciidoc biblatex bibtex bits commonmark commonmark_x creole csljson csv djot docbook docx dokuwiki endnotexml epub fb2 fodt gfm haddock html ipynb jats jira json latex man markdown markdown_github markdown_mmd markdown_phpextra markdown_strict mdoc mediawiki muse native odt opml org pod pptx ris rst rtf t2t textile tikiwiki tsv twiki typst vimwiki xlsx xml "
 priv const PANDOC_OUTPUTS: str = " ansi asciidoc asciidoc_legacy asciidoctor bbcode bbcode_fluxbb bbcode_hubzilla bbcode_phpbb bbcode_steam bbcode_xenforo beamer biblatex bibtex chunkedhtml commonmark commonmark_x context csljson djot docbook docbook4 docbook5 docx dokuwiki dzslides epub epub2 epub3 fb2 fodt gfm haddock html html4 html5 icml ipynb jats jats_archiving jats_articleauthoring jats_publishing jira json latex man markdown markdown_github markdown_mmd markdown_phpextra markdown_strict markua mediawiki ms muse native odt opendocument opml org pdf plain pptx revealjs rst rtf s5 slideous slidy t2t tei texinfo textile typst vimdoc xml xwiki zimwiki "
 
@@ -29,6 +29,7 @@ priv struct Options {
     quiet: bool,
     fail_if_warnings: bool,
     promote_headings: bool,
+    writer: transfusion.WriterOptions,
     template: str,
     metadata: Vec<transfusion.Pair<str, str>>,
     variables: Vec<transfusion.Pair<str, str>>,
@@ -130,7 +131,7 @@ priv fn read_options(args: Vec<str>) -> Options fails { Failure } {
     let options = Options {
         from: "", to: "", inputs: [], output: "", warnings: [],
         action: "", quiet: false, fail_if_warnings: false,
-        promote_headings: false, template: "", metadata: [], variables: [],
+        promote_headings: false, writer: transfusion.writer_options(), template: "", metadata: [], variables: [],
     }
     let converting = false
     let i: u64 = 0
@@ -180,8 +181,21 @@ priv fn read_options(args: Vec<str>) -> Options fails { Failure } {
             options.fail_if_warnings = value == "true"
         } else if name == "--wrap" {
             let value = option_value(args, mut i, name, inline)?
-            if value == "auto" || value == "preserve" { fail Failure { code: 6, message: "--wrap=$value is not supported yet. Lines are written as with --wrap=none." } }
-            if value != "none" { fail Failure { code: 6, message: "--wrap must be auto, none, or preserve" } }
+            options.writer.wrap = match value {
+                "auto" => .Auto,
+                "none" => .None,
+                "preserve" => .Preserve,
+                _ => fail Failure { code: 6, message: "--wrap must be auto, none, or preserve" },
+            }
+        } else if name == "--columns" {
+            let value = option_value(args, mut i, name, inline)?
+            let columns: u64 = 0
+            for c in value.chars() {
+                if c < '0' || c > '9' || columns > 100000 { columns = 0; break }
+                columns = columns * 10 + (c - '0').to_u64()
+            }
+            if columns == 0 { fail Failure { code: 6, message: "Argument of --columns must be a number greater than 0" } }
+            options.writer.columns = columns
         } else if name == "--template" {
             options.template = option_value(args, mut i, name, inline)?
             converting = true
@@ -431,20 +445,20 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std
     if template is .Some(template) {
         let variables = template_variables(options)
         let text = if options.to == "html" {
-            transfusion.render_html_page(doc, template, variables)
+            transfusion.render_html_page(doc, template, variables, options.writer)
         } else if options.to == "latex" {
-            transfusion.render_latex_document(doc, template, variables)
+            transfusion.render_latex_document(doc, template, variables, options.writer)
         } else {
-            transfusion.render_typst_document(doc, template, variables)
+            transfusion.render_typst_document(doc, template, variables, options.writer)
         }
         return write_output(text, options.output)?
     }
     let text = if options.to == "html" {
-        transfusion.render_html(doc)
+        transfusion.render_html_with(doc, options.writer)
     } else if options.to == "latex" {
-        transfusion.render_latex(doc)
+        transfusion.render_latex_with(doc, options.writer)
     } else if options.to == "typst" {
-        transfusion.render_typst(doc)
+        transfusion.render_typst_with(doc, options.writer)
     } else {
         transfusion.encode(doc)
     }
