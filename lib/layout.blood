@@ -103,12 +103,44 @@ priv fn enclosed(open: str, move doc: Vec<Piece>, close: str) -> Vec<Piece> {
     result
 }
 
+/// The column after the pieces are written without wrapping, like
+/// doclayout's `updateColumn`. `prefix` is the width of the line prefix.
+priv fn column_after(pieces: [Piece], prefix: u64, start: u64) -> u64 {
+    let column = start
+    for piece in pieces {
+        match piece {
+            .Text { text } => { column += text_width(text) }
+            .Space => { column += 1 }
+            .Cr | .NewLine | .Blank { .. } => { column = prefix }
+            .AfterBreak { text } => if column == prefix { column += text_width(text) },
+            .Prefixed { inner } => {
+                let inside = prefix + text_width(inner.first)
+                column = column_after(inner.second, inside, if column <= prefix { inside } else { column })
+            }
+            .Flush { doc } => { column = column_after(doc, 0, column) }
+        }
+    }
+    column
+}
+
+/// Drop one final line break, like doctemplates' `removeFinalNl`.
+priv fn without_final_break(move doc: Vec<Piece>) -> Vec<Piece> {
+    if doc.is_empty() { return doc }
+    let last = doc.len() - 1
+    match doc[last] {
+        .Cr | .NewLine => { doc.truncate(last) }
+        _ => (),
+    }
+    doc
+}
+
 /// Remove trailing blank space, like doclayout's `chomp`.
 priv fn chomped(move doc: Vec<Piece>) -> Vec<Piece> {
     while !doc.is_empty() {
         let last = doc.len() - 1
         match doc[last] {
             .Space | .Cr | .NewLine | .Blank { .. } => { doc.truncate(last) }
+            .Flush { doc: inner } if inner.is_empty() => { doc.truncate(last) }
             .Prefixed { inner } => {
                 let prefix = inner.first.clone()
                 let rest = chomped(inner.second.clone())

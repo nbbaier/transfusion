@@ -1,0 +1,704 @@
+namespace transfusion
+
+// A port of the parser in doctemplates 0.12, the template library of
+// Pandoc 3.15. The syntax is described in the Pandoc manual under
+// "Template syntax".
+
+/// A compiled Pandoc template.
+pub struct Template {
+    nodes: Vec<TemplateNode>,
+}
+
+/// Why a template did not compile. `path` names the template or partial.
+pub struct TemplateError {
+    pub path: str,
+    pub line: u64,
+    pub column: u64,
+    pub message: str,
+}
+
+@derive(Copy)
+priv enum TemplatePipe {
+    Uppercase,
+    Lowercase,
+    Pairs,
+    Length,
+    Alpha,
+    Roman,
+    Reverse,
+    First,
+    Rest,
+    Last,
+    AllButLast,
+    Chomp,
+    NoWrap,
+}
+
+priv struct TemplateVariable {
+    parts: Vec<str>,
+    pipes: Vec<TemplatePipe>,
+}
+
+priv enum TemplateNode {
+    Literal { pieces: Vec<Piece> },
+    Interpolate { variable: TemplateVariable },
+    Conditional { variable: TemplateVariable, body: Vec<TemplateNode>, otherwise: Vec<TemplateNode> },
+    Iterate { variable: TemplateVariable, body: Vec<TemplateNode>, separator: Vec<TemplateNode> },
+    // The body is indented to the column where it starts.
+    Nested { body: Vec<TemplateNode> },
+    Partial { pipes: Vec<TemplatePipe>, body: Vec<TemplateNode> },
+}
+
+priv struct TemplateMark {
+    path: str,
+    line: u64,
+    column: u64,
+}
+
+priv struct TemplateParser {
+    // The file being read, which changes inside a partial.
+    name: str,
+    chars: Vec<std.text.Char>,
+    at: u64,
+    line: u64,
+    column: u64,
+    // The template's own path, which partials are found beside.
+    path: str,
+    depth: u64,
+    breaking_spaces: bool,
+    // Where the current line's content starts.
+    first_nonspace: TemplateMark,
+    // The column of the enclosing `$^$`, or 0.
+    nested_column: u64,
+    inside_directive: bool,
+    // The failure that got furthest, which is reported when parsing stops.
+    furthest: TemplateError,
+}
+
+@derive(Copy)
+priv struct TemplatePlace {
+    at: u64,
+    line: u64,
+    column: u64,
+}
+
+priv const TEMPLATE_WORDS: [str; 8] = ["if", "else", "endif", "elseif", "for", "endfor", "sep", "it"]
+
+/// Compile a template. `path` names it in errors and locates its partials,
+/// which are read from files beside it.
+pub fn compile_template(path: str, source: str) -> Template needs { std.sys.Fs } fails { TemplateError } {
+    let parser = TemplateParser {
+        name: path.clone(),
+        chars: template_chars(source),
+        at: 0,
+        line: 1,
+        column: 1,
+        path: path.clone(),
+        depth: 1,
+        breaking_spaces: false,
+        first_nonspace: TemplateMark { path: path.clone(), line: 1, column: 1 },
+        nested_column: 0,
+        inside_directive: false,
+        furthest: TemplateError { path: path.clone(), line: 1, column: 1, message: "" },
+    }
+    let nodes = parse_template(mut parser)?
+    if parser.at < parser.chars.len() { fail template_failure(mut parser) }
+    Template { nodes: move nodes }
+}
+
+priv fn template_chars(source: str) -> Vec<std.text.Char> {
+    let chars: Vec<std.text.Char> = []
+    for c in source.chars() { chars.push(c) }
+    chars
+}
+
+// Parsing stopped before the end. Report the furthest failure seen, or the
+// character that nothing accepts.
+priv fn template_failure(mut p: TemplateParser) -> TemplateError {
+    template_expected(mut p, "Unexpected text. A lone $$ is written $$$$.")
+    TemplateError {
+        path: p.furthest.path.clone(),
+        line: p.furthest.line,
+        column: p.furthest.column,
+        message: p.furthest.message.clone(),
+    }
+}
+
+// Record a failure for the error message, if none got further.
+priv fn template_expected(mut p: TemplateParser, message: str) {
+    let further = p.line > p.furthest.line || (p.line == p.furthest.line && p.column > p.furthest.column)
+    if p.furthest.message.is_empty() || p.name != p.furthest.path || further {
+        p.furthest = TemplateError { path: p.name.clone(), line: p.line, column: p.column, message: message.clone() }
+    }
+}
+
+priv fn template_place(p: TemplateParser) -> TemplatePlace {
+    TemplatePlace { at: p.at, line: p.line, column: p.column }
+}
+
+priv fn template_return(mut p: TemplateParser, place: TemplatePlace) {
+    p.at = place.at
+    p.line = place.line
+    p.column = place.column
+}
+
+priv fn template_peek(p: TemplateParser, ahead: u64) -> std.text.Char {
+    if p.at + ahead < p.chars.len() { p.chars[p.at + ahead] } else { 0 }
+}
+
+priv fn template_at_end(p: TemplateParser) -> bool {
+    p.at >= p.chars.len()
+}
+
+// Columns count as in Parsec, where a tab moves to the next multiple of 8.
+priv fn template_advance(mut p: TemplateParser) {
+    let c = p.chars[p.at]
+    p.at += 1
+    if c == '\n' {
+        p.line += 1
+        p.column = 1
+    } else if c == '\t' {
+        p.column += 8 - (p.column - 1) % 8
+    } else {
+        p.column += 1
+    }
+}
+
+priv fn template_word(mut p: TemplateParser, word: str) -> bool {
+    let ahead: u64 = 0
+    for c in word.chars() {
+        if p.at + ahead >= p.chars.len() || p.chars[p.at + ahead] != c { return false }
+        ahead += 1
+    }
+    for _ in 0..ahead { template_advance(mut p) }
+    true
+}
+
+priv fn template_blanks(mut p: TemplateParser) {
+    while template_peek(p, 0) == ' ' || template_peek(p, 0) == '\t' { template_advance(mut p) }
+}
+
+priv fn template_text(chars: [std.text.Char]) -> str {
+    let text = ""
+    for c in chars { std.text.push_scalar(mut text, c) }
+    text
+}
+
+// A line ending: `\n`, `\r\n` or `\r`. Returns it, or nothing.
+priv fn template_line_ending(mut p: TemplateParser) -> str {
+    if template_word(mut p, "\n") { return "\n" }
+    if template_word(mut p, "\r\n") { return "\r\n" }
+    if template_word(mut p, "\r") { return "\r" }
+    ""
+}
+
+priv fn template_at_line_end(p: TemplateParser) -> bool {
+    template_at_end(p) || template_peek(p, 0) == '\n' || template_peek(p, 0) == '\r'
+}
+
+// A line ending that the enclosing `$^$` allows: the next line must be
+// indented to its column, unless a directive is open.
+priv fn template_endline(mut p: TemplateParser) -> str {
+    let start = template_place(p)
+    let ending = template_line_ending(mut p)
+    if ending.is_empty() { return ending }
+    if p.nested_column > 0 {
+        while p.column < p.nested_column && (template_peek(p, 0) == ' ' || template_peek(p, 0) == '\t') {
+            template_advance(mut p)
+        }
+        if !p.inside_directive && p.column < p.nested_column {
+            template_return(mut p, start)
+            return ""
+        }
+    }
+    ending
+}
+
+// A line ending that is dropped after a directive on its own line.
+priv fn template_skip_endline(mut p: TemplateParser) -> bool {
+    if template_endline(mut p).is_empty() { return false }
+    let place = template_place(p)
+    template_blanks(mut p)
+    p.first_nonspace = TemplateMark { path: p.name.clone(), line: p.line, column: p.column }
+    template_return(mut p, place)
+    true
+}
+
+priv fn template_comments(mut p: TemplateParser) {
+    loop {
+        let column = p.column
+        if !template_word(mut p, "$$--") { return }
+        while !template_at_end(p) && template_peek(p, 0) != '\n' { template_advance(mut p) }
+        // A comment that starts a line takes the line ending with it.
+        if column == 1 { let _ = template_line_ending(mut p) }
+    }
+}
+
+priv fn parse_template(mut p: TemplateParser) -> Vec<TemplateNode> needs { std.sys.Fs } fails { TemplateError } {
+    let nodes: Vec<TemplateNode> = []
+    template_comments(mut p)
+    loop {
+        if !(parse_literal(mut p, mut nodes) || parse_newline(mut p, mut nodes)
+            || parse_directive(mut p, mut nodes)? || parse_escape(mut p, mut nodes)) {
+            break
+        }
+        template_comments(mut p)
+    }
+    nodes
+}
+
+priv fn parse_literal(mut p: TemplateParser, mut nodes: Vec<TemplateNode>) -> bool {
+    let start = p.at
+    let blank = true
+    while !template_at_end(p) {
+        let c = template_peek(p, 0)
+        if c == '$' || c == '\n' || c == '\r' { break }
+        if c != ' ' && c != '\t' { blank = false }
+        template_advance(mut p)
+    }
+    if p.at == start { return false }
+    if blank && p.line == 1 {
+        p.first_nonspace = TemplateMark { path: p.name.clone(), line: p.line, column: p.column }
+    }
+    let text = template_text(p.chars[start..p.at])
+    if p.breaking_spaces {
+        nodes.push(.Literal { pieces: breakable_pieces(text) })
+    } else {
+        nodes.push(.Literal { pieces: literal(text) })
+    }
+    true
+}
+
+// Text between `$~$` toggles, where each run of spaces may break.
+priv fn breakable_pieces(text: str) -> Vec<Piece> {
+    let pieces: Vec<Piece> = []
+    let word = ""
+    let spaced = false
+    for c in text.chars() {
+        if c == ' ' || c == '\t' || c == '\n' || c == '\r' {
+            if !word.is_empty() {
+                pieces.push(.Text { text: word.clone() })
+                word = ""
+            }
+            if !spaced { pieces.push(.Space) }
+            spaced = true
+        } else {
+            std.text.push_scalar(mut word, c)
+            spaced = false
+        }
+    }
+    if !word.is_empty() { pieces.push(.Text { text: move word }) }
+    pieces
+}
+
+priv fn parse_newline(mut p: TemplateParser, mut nodes: Vec<TemplateNode>) -> bool {
+    let ending = template_endline(mut p)
+    if ending.is_empty() { return false }
+    let start = p.at
+    template_blanks(mut p)
+    p.first_nonspace = TemplateMark { path: p.name.clone(), line: p.line, column: p.column }
+    if p.breaking_spaces {
+        nodes.push(.Literal { pieces: [.Space] })
+    } else {
+        ending.push(template_text(p.chars[start..p.at]))
+        nodes.push(.Literal { pieces: literal(ending) })
+    }
+    true
+}
+
+// `$$$$` stands for one dollar sign, which takes one column.
+priv fn parse_escape(mut p: TemplateParser, mut nodes: Vec<TemplateNode>) -> bool {
+    if !template_word(mut p, "$$$$") { return false }
+    p.column -= 1
+    nodes.push(.Literal { pieces: literal("$$") })
+    true
+}
+
+// The opening `$$` or `$${` of a directive. Returns the closer, or nothing.
+priv fn template_open(mut p: TemplateParser) -> str {
+    if template_peek(p, 0) != '$' { return "" }
+    let next = template_peek(p, 1)
+    if next == '{' {
+        if template_peek(p, 2) == '}' { return "" }
+        template_advance(mut p)
+        template_advance(mut p)
+        return "}"
+    }
+    if next == '$' { return "" }
+    template_advance(mut p)
+    "$$"
+}
+
+priv fn template_close(mut p: TemplateParser, closer: str) -> bool {
+    template_blanks(mut p)
+    if template_word(mut p, closer) { return true }
+    template_expected(mut p, "Expected $closer to close the directive. A lone $$ is written $$$$.")
+    false
+}
+
+// A keyword directive without a variable, such as `$$endif$$`.
+priv fn template_keyword(mut p: TemplateParser, word: str) -> bool {
+    let start = template_place(p)
+    let closer = template_open(mut p)
+    if !closer.is_empty() {
+        template_blanks(mut p)
+        if template_word(mut p, word) && template_close(mut p, closer) { return true }
+    }
+    template_return(mut p, start)
+    false
+}
+
+// A keyword directive with a variable, such as `$$if(title)$$`.
+priv fn template_keyword_variable(mut p: TemplateParser, word: str) -> Option<TemplateVariable> {
+    let start = template_place(p)
+    let closer = template_open(mut p)
+    if !closer.is_empty() {
+        template_blanks(mut p)
+        if template_word(mut p, word) && template_word(mut p, "(") {
+            if parse_variable(mut p) is .Some(variable) {
+                if template_word(mut p, ")") {
+                    if template_close(mut p, closer) { return .Some(move variable) }
+                } else {
+                    template_expected(mut p, "Expected ) after the variable.")
+                }
+            }
+        }
+    }
+    template_return(mut p, start)
+    .None
+}
+
+priv fn parse_identifier(mut p: TemplateParser) -> str {
+    let start = template_place(p)
+    if !is_letter(template_peek(p, 0)) { return "" }
+    while !template_at_end(p) {
+        let c = template_peek(p, 0)
+        if !(is_letter(c) || (c >= '0' && c <= '9') || c == '_' || c == '-') { break }
+        template_advance(mut p)
+    }
+    let name = template_text(p.chars[start.at..p.at])
+    for word in TEMPLATE_WORDS {
+        if name == word {
+            template_return(mut p, start)
+            return ""
+        }
+    }
+    name
+}
+
+priv fn parse_variable(mut p: TemplateParser) -> Option<TemplateVariable> {
+    let start = template_place(p)
+    let parts: Vec<str> = []
+    let first = parse_identifier(mut p)
+    if !first.is_empty() {
+        parts.push(move first)
+    } else if template_word(mut p, "it") {
+        parts.push("it")
+    } else {
+        template_expected(mut p, "Expected a variable name.")
+        return .None
+    }
+    while template_peek(p, 0) == '.' {
+        template_advance(mut p)
+        let part = parse_identifier(mut p)
+        if part.is_empty() {
+            template_expected(mut p, "Expected a field name after the dot.")
+            template_return(mut p, start)
+            return .None
+        }
+        parts.push(move part)
+    }
+    let pipes: Vec<TemplatePipe> = []
+    if !parse_pipes(mut p, mut pipes) {
+        template_return(mut p, start)
+        return .None
+    }
+    .Some(TemplateVariable { parts: move parts, pipes: move pipes })
+}
+
+priv fn parse_pipes(mut p: TemplateParser, mut pipes: Vec<TemplatePipe>) -> bool {
+    while template_peek(p, 0) == '/' {
+        template_advance(mut p)
+        let start = p.at
+        while is_letter(template_peek(p, 0)) { template_advance(mut p) }
+        let name = template_text(p.chars[start..p.at])
+        let pipe: TemplatePipe = match name {
+            "uppercase" => .Uppercase,
+            "lowercase" => .Lowercase,
+            "pairs" => .Pairs,
+            "length" => .Length,
+            "alpha" => .Alpha,
+            "roman" => .Roman,
+            "reverse" => .Reverse,
+            "first" => .First,
+            "rest" => .Rest,
+            "last" => .Last,
+            "allbutlast" => .AllButLast,
+            "chomp" => .Chomp,
+            "nowrap" => .NoWrap,
+            "left" | "right" | "center" => {
+                template_expected(mut p, "The $name pipe is not supported yet.")
+                return false
+            }
+            _ => {
+                template_expected(mut p, "Unknown pipe $name.")
+                return false
+            }
+        }
+        pipes.push(pipe)
+    }
+    true
+}
+
+priv fn parse_directive(mut p: TemplateParser, mut nodes: Vec<TemplateNode>) -> bool needs { std.sys.Fs } fails { TemplateError } {
+    parse_conditional(mut p, mut nodes)? || parse_loop(mut p, mut nodes)? || parse_reflow(mut p)
+        || parse_nested(mut p, mut nodes)? || parse_interpolation(mut p, mut nodes)?
+        || parse_bare_partial(mut p, mut nodes)?
+}
+
+priv fn parse_conditional(mut p: TemplateParser, mut nodes: Vec<TemplateNode>) -> bool needs { std.sys.Fs } fails { TemplateError } {
+    let variable = match template_keyword_variable(mut p, "if") {
+        .Some(found) => found,
+        .None => return false,
+    }
+    let inside = p.inside_directive
+    p.inside_directive = true
+    // A line ending after `if` means the one after `endif` is dropped too.
+    let multiline = template_skip_endline(mut p)
+    let body = parse_template(mut p)?
+    let otherwise = parse_else(mut p, multiline)?
+    if !template_keyword(mut p, "endif") {
+        template_expected(mut p, "Expected $$endif$$.")
+        fail template_failure(mut p)
+    }
+    if multiline { template_skip_endline(mut p) }
+    p.inside_directive = inside
+    nodes.push(.Conditional { variable: move variable, body: move body, otherwise: move otherwise })
+    true
+}
+
+priv fn parse_else(mut p: TemplateParser, multiline: bool) -> Vec<TemplateNode> needs { std.sys.Fs } fails { TemplateError } {
+    if template_keyword(mut p, "else") {
+        if multiline { template_skip_endline(mut p) }
+        return parse_template(mut p)?
+    }
+    let variable = match template_keyword_variable(mut p, "elseif") {
+        .Some(found) => found,
+        .None => return [],
+    }
+    let own_line = template_skip_endline(mut p)
+    let body = parse_template(mut p)?
+    let otherwise = parse_else(mut p, own_line)?
+    [.Conditional { variable: move variable, body: move body, otherwise: move otherwise }]
+}
+
+priv fn parse_loop(mut p: TemplateParser, mut nodes: Vec<TemplateNode>) -> bool needs { std.sys.Fs } fails { TemplateError } {
+    let variable = match template_keyword_variable(mut p, "for") {
+        .Some(found) => found,
+        .None => return false,
+    }
+    let inside = p.inside_directive
+    p.inside_directive = true
+    let multiline = template_skip_endline(mut p)
+    let body = parse_template(mut p)?
+    let separator: Vec<TemplateNode> = []
+    if template_keyword(mut p, "sep") {
+        if multiline { template_skip_endline(mut p) }
+        separator = parse_template(mut p)?
+    }
+    if !template_keyword(mut p, "endfor") {
+        template_expected(mut p, "Expected $$endfor$$.")
+        fail template_failure(mut p)
+    }
+    if multiline { template_skip_endline(mut p) }
+    p.inside_directive = inside
+    nodes.push(.Iterate { variable: move variable, body: move body, separator: move separator })
+    true
+}
+
+// `$$~$$` turns breakable spaces on or off.
+priv fn parse_reflow(mut p: TemplateParser) -> bool {
+    if !template_keyword(mut p, "~") { return false }
+    p.breaking_spaces = !p.breaking_spaces
+    true
+}
+
+priv fn parse_nested(mut p: TemplateParser, mut nodes: Vec<TemplateNode>) -> bool needs { std.sys.Fs } fails { TemplateError } {
+    let column = p.column
+    if !template_keyword(mut p, "^") { return false }
+    let outer = p.nested_column
+    p.nested_column = column
+    let body = parse_template(mut p)?
+    // Blank lines do not end the nested text.
+    loop {
+        let start = template_place(p)
+        let blanks = ""
+        loop {
+            let place = template_place(p)
+            let ending = template_line_ending(mut p)
+            if ending.is_empty() { break }
+            if !template_at_line_end(p) {
+                template_return(mut p, place)
+                break
+            }
+            blanks.push(ending)
+        }
+        if blanks.is_empty() {
+            template_return(mut p, start)
+            break
+        }
+        body.push(.Literal { pieces: literal(blanks) })
+        body.append_move(parse_template(mut p)?)
+    }
+    p.nested_column = outer
+    nodes.push(.Nested { body: move body })
+    true
+}
+
+priv fn parse_separator(mut p: TemplateParser) -> Option<Vec<TemplateNode>> fails { TemplateError } {
+    if template_peek(p, 0) != '[' { return .None }
+    template_advance(mut p)
+    let start = p.at
+    while !template_at_end(p) && template_peek(p, 0) != ']' { template_advance(mut p) }
+    if template_at_end(p) {
+        template_expected(mut p, "Expected ] to end the separator.")
+        fail template_failure(mut p)
+    }
+    let text = template_text(p.chars[start..p.at])
+    template_advance(mut p)
+    .Some([.Literal { pieces: literal(text) }])
+}
+
+priv fn parse_interpolation(mut p: TemplateParser, mut nodes: Vec<TemplateNode>) -> bool needs { std.sys.Fs } fails { TemplateError } {
+    let start = template_place(p)
+    let closer = template_open(mut p)
+    if closer.is_empty() { return false }
+    template_blanks(mut p)
+    let variable = match parse_variable(mut p) {
+        .Some(found) if template_peek(p, 0) != '(' => found,
+        _ => {
+            template_return(mut p, start)
+            return false
+        }
+    }
+    let node: TemplateNode = .Interpolate { variable: variable.clone() }
+    if template_peek(p, 0) == ':' {
+        template_advance(mut p)
+        let name = parse_partial_name(mut p)
+        if name.is_empty() {
+            template_expected(mut p, "Expected a partial such as name() after the colon.")
+            fail template_failure(mut p)
+        }
+        node = parse_partial(mut p, .Some(move variable), name)?
+    } else if parse_separator(mut p)? is .Some(separator) {
+        let it = TemplateVariable { parts: ["it"], pipes: [] }
+        node = .Iterate { variable: move variable, body: [.Interpolate { variable: move it }], separator: move separator }
+    }
+    if !template_close(mut p, closer) { fail template_failure(mut p) }
+    nodes.push(on_own_line(mut p, false, start, move node))
+    true
+}
+
+priv fn parse_bare_partial(mut p: TemplateParser, mut nodes: Vec<TemplateNode>) -> bool needs { std.sys.Fs } fails { TemplateError } {
+    let start = template_place(p)
+    let closer = template_open(mut p)
+    if closer.is_empty() { return false }
+    template_blanks(mut p)
+    let name = parse_partial_name(mut p)
+    if name.is_empty() {
+        template_expected(mut p, "Expected a variable, a partial or a keyword.")
+        template_return(mut p, start)
+        return false
+    }
+    let node = parse_partial(mut p, .None, name)?
+    if !template_close(mut p, closer) { fail template_failure(mut p) }
+    nodes.push(on_own_line(mut p, true, start, move node))
+    true
+}
+
+priv fn parse_partial_name(mut p: TemplateParser) -> str {
+    let start = template_place(p)
+    while !template_at_end(p) {
+        let c = template_peek(p, 0)
+        if !(is_letter(c) || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.' || c == '/' || c == '\\') { break }
+        template_advance(mut p)
+    }
+    let name = template_text(p.chars[start.at..p.at])
+    if name.is_empty() || !template_word(mut p, "()") {
+        template_return(mut p, start)
+        return ""
+    }
+    name
+}
+
+// The file of a partial: beside the template, with the template's
+// extension unless the name has its own.
+priv fn partial_path(template: str, name: str) -> str {
+    let slash = template.rfind("/") ?? template.len()
+    let directory = if slash == template.len() { "" } else { template[0..slash + 1].clone() }
+    let file = if slash == template.len() { template.clone() } else { template[slash + 1..template.len()].clone() }
+    let own = name[(name.rfind("/") ?? 0)..name.len()].contains(".")
+    let path = if name.starts_with("/") { name.clone() } else { "$directory$name" }
+    if !own {
+        let dot = file.rfind(".") ?? file.len()
+        path.push(file[dot..file.len()])
+    }
+    path
+}
+
+priv fn parse_partial(mut p: TemplateParser, variable: Option<TemplateVariable>, name: str) -> TemplateNode needs { std.sys.Fs } fails { TemplateError } {
+    let separator: Vec<TemplateNode> = parse_separator(mut p)? ?? []
+    let path = partial_path(p.path, name)
+    let body: Vec<TemplateNode> = []
+    if p.depth > 50 {
+        body.push(.Literal { pieces: literal("(loop)") })
+    } else {
+        let source = std.sys.Fs.read_text(path) catch {
+            _ => {
+                template_expected(mut p, "Could not read the partial $path.")
+                fail template_failure(mut p)
+            }
+        }
+        if source.ends_with("\n") { source = source[0..source.len() - 1].clone() }
+        let outer_chars = std.mem.replace(mut p.chars, template_chars(source))
+        let outer_name = std.mem.replace(mut p.name, path.clone())
+        let outer_place = template_place(p)
+        let outer_mark = TemplateMark { path: p.first_nonspace.path.clone(), line: p.first_nonspace.line, column: p.first_nonspace.column }
+        let outer_breaking = p.breaking_spaces
+        let outer_inside = p.inside_directive
+        let outer_nested = p.nested_column
+        p.at = 0
+        p.line = 1
+        p.column = 1
+        p.depth += 1
+        p.nested_column = 0
+        body = parse_template(mut p)?
+        if p.at < p.chars.len() { fail template_failure(mut p) }
+        p.chars = move outer_chars
+        p.name = move outer_name
+        template_return(mut p, outer_place)
+        p.depth -= 1
+        p.first_nonspace = move outer_mark
+        p.breaking_spaces = outer_breaking
+        p.inside_directive = outer_inside
+        p.nested_column = outer_nested
+    }
+    let pipes: Vec<TemplatePipe> = []
+    if !parse_pipes(mut p, mut pipes) { fail template_failure(mut p) }
+    let partial: TemplateNode = .Partial { pipes: move pipes, body: move body }
+    match variable {
+        .Some(found) => .Iterate { variable: found.clone(), body: [move partial], separator: move separator },
+        .None => partial,
+    }
+}
+
+// A directive alone on an indented line keeps that indentation on every
+// line of its value. A partial alone on a line also takes the line ending.
+priv fn on_own_line(mut p: TemplateParser, eat_endline: bool, start: TemplatePlace, move node: TemplateNode) -> TemplateNode {
+    let first = p.first_nonspace.path == p.name && p.first_nonspace.line == start.line && p.first_nonspace.column == start.column
+    let last = template_at_line_end(p)
+    if eat_endline && first { template_skip_endline(mut p) }
+    if !first || !last || start.column == 1 || start.column == p.nested_column { return node }
+    if node is .Nested { .. } { return node }
+    .Nested { body: [move node] }
+}

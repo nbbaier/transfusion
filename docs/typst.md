@@ -11,7 +11,7 @@ printf '# Tea\n\nA *hot* drink with a [menu](https://example.com).\n' | ./transf
 In Blood, call `transfusion.render_typst(doc)`.
 
 The output is a fragment with no page setup. Lines stay unwrapped, as with
-Pandoc's `--wrap=none`. Metadata is not written.
+Pandoc's `--wrap=none`. Metadata is written only through a [template](templates.md).
 
 Use trusted input. Raw `typst` content passes through unchanged and can
 read files in the project. Link and image targets are not checked.

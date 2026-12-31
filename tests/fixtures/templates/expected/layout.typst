@@ -1,0 +1,15 @@
+Kept. 
+Draft.
+This text may break anywhere Tea #emph[&] Coffee.
+This   text keeps   its spaces.
+  tea
+  coffee
+  water
+    [tea]
+    [coffee]
+    [water]
+     
+trailing spaces after the directive
+
+else on its own line
+last line

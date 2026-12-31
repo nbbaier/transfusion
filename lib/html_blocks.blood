@@ -83,7 +83,7 @@ priv fn render_block(block: Block, top_level: bool, mut html: str, mut notes: Fo
             html.push("</code></pre>")
         }
         .RawBlock { content } => {
-            if is_html(content.first) { html.push(content.second) }
+            if is_html(content.first) { push_html_raw(content.second, mut html, notes.marks) }
         }
         .Table { table } => render_table(table, mut html, mut notes),
         .Figure { figure } => render_figure(figure, mut html, mut notes),
@@ -128,15 +128,12 @@ priv fn render_code(content: Pair<Attr, str>, mut html: str) {
     html.push("</code>")
 }
 
-priv fn render_math(content: Pair<MathType, str>, mut html: str) {
+priv fn render_math(content: Pair<MathType, str>, mut html: str, marks: HtmlMarks) {
     let display = content.first is .DisplayMath
-    if display {
-        html.push("<span class=\"math display\">\\[")
-    } else {
-        html.push("<span class=\"math inline\">\\(")
-    }
-    html.push(escape_text(content.second))
-    html.push(if display { "\\]</span>" } else { "\\)</span>" })
+    html.push(if display { "<span class=\"math display\">" } else { "<span class=\"math inline\">" })
+    let source = escape_text(content.second)
+    push_html_text(if display { "\\[$source\\]" } else { "\\($source\\)" }, mut html, marks)
+    html.push("</span>")
 }
 
 priv fn is_html(format: str) -> bool {

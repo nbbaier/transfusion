@@ -1,0 +1,9 @@
+title=M *title*
+date=d
+draft=yes (true)
+keywords=tea, coffee, water
+tags=
+flag= plain=p colon=c=d note=n
+source=- output=-
+body=set
+{"title":"M *title*","author":[{"name":"Ada Lovelace","affiliation":"Analytical Society","email":"ada@example.org"},{"name":"Émilie du Châtelet","affiliation":""},{"name":"Li Shizhen"}],"date":"d","keywords":["tea","coffee","water"],"abstract":"First paragraph.\n\nSecond \\textbf{paragraph}.","draft":true,"final":false,"empty":"","nothing":"","none":[],"count":"4","numbers":["1","9","26","27","2026","0","x"],"single":"alone","publisher":{"name":"Kettle Press","city":"Leeds","open":true},"lines":"one\\\\\ntwo","body-note":"n"}

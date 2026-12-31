@@ -1,0 +1,99 @@
+namespace transfusion
+
+priv fn template_field(name: str, text: str) -> TemplateField {
+    TemplateField { name: name.clone(), value: .Text { text: text.clone() } }
+}
+
+priv fn sample_context() -> TemplateValue {
+    .Map { fields: [
+        template_field("title", "Tea"),
+        TemplateField { name: "tags", value: .List { items: [.Text { text: "a" }, .Text { text: "b" }] } },
+        TemplateField { name: "draft", value: .Bool { value: false } },
+        TemplateField { name: "press", value: .Map { fields: [template_field("city", "Leeds")] } },
+        template_field("verse", "one\ntwo"),
+    ] }
+}
+
+priv fn filled(source: str) -> str needs { std.sys.Fs } fails { TemplateError } {
+    render_template(compile_template("page.txt", source)?, sample_context())
+}
+
+test "fill variables, conditions and loops" {
+    provide { std.sys.MemFs } {
+        assert filled("$$title$$ in $${press.city}, $$missing$$.")? == "Tea in Leeds, ."
+        assert filled("$$if(draft)$$draft$$elseif(title)$$titled$$else$$bare$$endif$$")? == "titled"
+        assert filled("$$for(tags)$$<$$it$$>$$sep$$, $$endfor$$ $$tags[+]$$")? == "<a>, <b> a+b"
+        assert filled("$$draft$$ $$press$$ $$$$5")? == "false true $$5"
+    }
+}
+
+test "drop the line of a directive that stands alone" {
+    provide { std.sys.MemFs } {
+        assert filled("$$if(title)$$\nyes\n$$endif$$\nend\n")? == "yes\nend\n"
+        assert filled("$$-- note\na $$-- note\nb\n")? == "a \nb\n"
+        assert filled("$$for(tags)$$\n- $$it$$\n$$endfor$$")? == "- a\n- b\n"
+    }
+}
+
+test "indent a value that stands alone on a line or follows a nesting mark" {
+    provide { std.sys.MemFs } {
+        assert filled("  $$verse$$\n$$title$$: $$^$$$$verse$$\n")? == "  one\n  two\nTea: one\n     two\n"
+        assert filled("x $$verse$$\n")? == "x one\ntwo\n"
+    }
+}
+
+test "apply pipes in order" {
+    provide { std.sys.MemFs } {
+        assert filled("$$title/uppercase$$ $$tags/length$$ $$tags/last$$ $$title/reverse/lowercase$$")? == "TEA 2 b aet"
+        assert filled("$$for(press/pairs)$$$$it.key$$=$$it.value$$$$endfor$$")? == "city=Leeds"
+    }
+}
+
+// A partial alone on a line takes the line ending with it.
+test "read partials beside the template" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.write("/item.txt", std.bytes.of_str("[$$it$$]\n"))?
+        std.sys.Fs.write("/head.md", std.bytes.of_str("# $$title$$"))?
+        let template = compile_template("/page.txt", "$$head.md()$$\n$$tags:item()[, ]$$\n")?
+        assert render_template(template, sample_context()) == "# Tea[a], [b]\n"
+    }
+}
+
+test "report where a template is wrong" {
+    provide { std.sys.MemFs } {
+        let error = try { let _ = compile_template("page.txt", "ok\n$$if(title)$$ never closed")?; TemplateError { path: "", line: 0, column: 0, message: "" } } catch {
+            TemplateError { path, line, column, message } => TemplateError { path: path.clone(), line, column, message: message.clone() },
+        }
+        assert error.path == "page.txt" && error.line == 2
+        assert error.message == "Expected $$endif$$."
+        let pipe = try { let _ = compile_template("page.txt", "$$title/shout$$")?; "" } catch {
+            TemplateError { message, .. } => message.clone(),
+        }
+        assert pipe == "Unknown pipe shout."
+        let partial = try { let _ = compile_template("page.txt", "$$gone()$$")?; "" } catch {
+            TemplateError { message, .. } => message.clone(),
+        }
+        assert partial == "Could not read the partial gone.txt."
+    }
+}
+
+test "measure text as a terminal shows it" {
+    assert text_width("abc") == 3
+    assert text_width("日本") == 4
+    assert text_width("e\u{301}") == 1
+    assert text_width("👍🏽") == 2
+    assert text_width("👨\u{200d}👩\u{200d}👧") == 2
+    assert column_after([.Text { text: "ab" }, .Space, .Text { text: "c" }], 0, 3) == 7
+    assert column_after([.Text { text: "ab" }, .NewLine, .Text { text: "c" }], 0, 3) == 1
+}
+
+test "fill a template from a document" {
+    provide { std.sys.MemFs } {
+        let doc = decode("{\"pandoc-api-version\":[1,24],\"meta\":{\"title\":{\"t\":\"MetaInlines\",\"c\":[{\"t\":\"Str\",\"c\":\"A&B\"}]},\"draft\":{\"t\":\"MetaBool\",\"c\":true}},\"blocks\":[{\"t\":\"Para\",\"c\":[{\"t\":\"Str\",\"c\":\"Hi\"}]},{\"t\":\"CodeBlock\",\"c\":[[\"\",[],[]],\"a\\n b\"]}]}")?
+        let template = compile_template("page.txt", "$$title$$$$if(draft)$$ (draft)$$endif$$ by $$author$$\n  $$body$$\n")?
+        let variables: TemplateValue = .Map { fields: [template_field("author", "Me")] }
+        assert render_html_page(doc, template, variables) == "A&amp;B (draft) by Me\n  <p>Hi</p>\n  <pre><code>a\n b</code></pre>\n"
+        assert render_latex_document(doc, template, variables) == "A\\&B (draft) by Me\n  Hi\n\n\\begin{verbatim}\na\n b\n\\end{verbatim}\n"
+        assert render_typst_document(doc, template, variables) == "A&B (draft) by Me\n  Hi\n\n  ```\n  a\n   b\n  ```\n"
+    }
+}

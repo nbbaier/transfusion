@@ -1,0 +1,53 @@
+Abstract: First paragraph.
+
+          Second \textbf{paragraph}.
+End.
+
+  First paragraph.
+
+  Second \textbf{paragraph}.
+
+- one\\
+  two
+  one\\
+  two
+
+  * Ada Lovelace
+    <ada@example.org>
+  * Émilie du Châtelet
+  * Li Shizhen
+
+Inline one\\
+two here.
+    \section{Brewing}\label{brewing}
+
+    Use water at 95 °C \& wait.
+
+\begin{verbatim}
+steep(4)
+  pour()
+\end{verbatim}
+
+    \begin{itemize}
+    \tightlist
+    \item
+      Leaves
+    \item
+      Cup
+    \end{itemize}
+Tea \emph{\&} Coffee: \section{Brewing}\label{brewing}
+
+                      Use water at 95 °C \& wait.
+
+\begin{verbatim}
+steep(4)
+  pour()
+\end{verbatim}
+
+                      \begin{itemize}
+                      \tightlist
+                      \item
+                        Leaves
+                      \item
+                        Cup
+                      \end{itemize}
