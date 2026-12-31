@@ -1,6 +1,6 @@
 namespace filter
 
-priv const USAGE: str = "Usage: transfusion [-f json|commonmark|gfm] [-t json|html|latex|typst] [--template FILE] [-M KEY[=VALUE]] [-V KEY[=VALUE]] [--promote-headings]"
+priv const USAGE: str = "Usage: transfusion [FILE...] [-o FILE] [-f json|commonmark|gfm] [-t json|html|latex|typst] [--template FILE] [-M KEY[=VALUE]] [-V KEY[=VALUE]] [--promote-headings]"
 
 priv struct BadOption {
     message: str,
@@ -9,6 +9,11 @@ priv struct BadOption {
 priv struct Options {
     from: str,
     to: str,
+    // Input files, where `-` is standard input. Empty for standard input alone.
+    inputs: Vec<str>,
+    // The output file. Empty or `-` for standard output.
+    output: str,
+    warnings: Vec<str>,
     promote_headings: bool,
     template: str,
     metadata: Vec<transfusion.Pair<str, str>>,
@@ -34,12 +39,66 @@ priv fn option_value(args: Vec<str>, mut i: u64, short: str, long: str) -> Optio
     .Some(args[i - 1].clone())
 }
 
-/// Pandoc runs a filter with the target format as its only argument. That bare
-/// word is accepted and ignored unless `-f` or `-t` asks for a conversion.
+// The format Pandoc deduces from a file name, or nothing.
+priv fn extension_format(path: str) -> str {
+    let extension = std.text.lower(file_extension(path))
+    match extension {
+        ".json" => "json",
+        ".html" | ".htm" | ".xhtml" => "html",
+        ".tex" | ".latex" | ".ltx" => "latex",
+        ".typ" => "typst",
+        ".md" | ".markdown" | ".mdown" | ".mdwn" | ".mkd" | ".mkdn" | ".rmd" | ".text" | ".txt" => "markdown",
+        _ => "",
+    }
+}
+
+priv fn file_extension(path: str) -> str {
+    let file = path[(path.rfind("/") ?? 0)..path.len()].clone()
+    file[(file.rfind(".") ?? file.len())..file.len()].clone()
+}
+
+// Without `-f`, the first input with a known extension decides. Pandoc
+// reads Markdown files as `markdown`, which Transfusion does not read yet,
+// so they are read as `gfm`.
+priv fn input_format(mut options: Options) -> str fails { BadOption } {
+    let extensions: Vec<str> = []
+    let named = false
+    for input in options.inputs {
+        if input == "-" { continue }
+        named = true
+        let format = extension_format(input)
+        if format == "json" { return format }
+        if format == "markdown" { return "gfm" }
+        if !format.is_empty() { fail BadOption { message: "Cannot read $format yet: $input" } }
+        extensions.push(file_extension(input))
+    }
+    if !named { return "json" }
+    options.warnings.push("[WARNING] Could not deduce format from file extension ${std.text.join(extensions, " or ")}\n  Defaulting to gfm")
+    "gfm"
+}
+
+// Without `-t`, the output file's extension decides. Files are converted
+// to HTML by default, as in Pandoc.
+priv fn output_format(mut options: Options) -> str fails { BadOption } {
+    if options.output.is_empty() || options.output == "-" {
+        return if options.inputs.is_empty() { "json" } else { "html" }
+    }
+    let format = extension_format(options.output)
+    if format == "markdown" { fail BadOption { message: "Cannot write $format yet: ${options.output}" } }
+    if !format.is_empty() { return format }
+    options.warnings.push("[WARNING] Could not deduce format from file extension ${file_extension(options.output)}\n  Defaulting to html")
+    "html"
+}
+
+/// Pandoc runs a filter with the target format as its only argument. That
+/// bare word is accepted and ignored unless an option asks for a conversion.
+/// Other arguments are input files.
 priv fn read_options(args: Vec<str>) -> Options fails { BadOption } {
-    let options = Options { from: "json", to: "json", promote_headings: false, template: "", metadata: [], variables: [] }
+    let options = Options {
+        from: "", to: "", inputs: [], output: "", warnings: [],
+        promote_headings: false, template: "", metadata: [], variables: [],
+    }
     let converting = false
-    let targets: Vec<str> = []
     let i: u64 = 0
     while i < args.len() {
         let arg = args[i].clone()
@@ -48,46 +107,37 @@ priv fn read_options(args: Vec<str>) -> Options fails { BadOption } {
             options.promote_headings = true
             continue
         }
+        if arg == "-" || !arg.starts_with("-") {
+            options.inputs.push(move arg)
+            continue
+        }
         if option_value(args, mut i, "", "--template")? is .Some(path) {
             options.template = move path
             converting = true
-            continue
-        }
-        if option_value(args, mut i, "-M", "--metadata")? is .Some(setting) {
+        } else if option_value(args, mut i, "-o", "--output")? is .Some(path) {
+            options.output = move path
+            converting = true
+        } else if option_value(args, mut i, "-M", "--metadata")? is .Some(setting) {
             options.metadata.push(key_value(setting))
-            continue
-        }
-        if option_value(args, mut i, "-V", "--variable")? is .Some(setting) {
+        } else if option_value(args, mut i, "-V", "--variable")? is .Some(setting) {
             options.variables.push(key_value(setting))
-            continue
-        }
-        let reading = arg == "-f" || arg == "--from" || arg.starts_with("--from=")
-        let writing = arg == "-t" || arg == "--to" || arg.starts_with("--to=")
-        if !reading && !writing {
-            if arg.starts_with("-") { fail BadOption { message: "Unknown option: $arg" } }
-            targets.push(move arg)
-            continue
-        }
-        let format = ""
-        if arg.contains("=") {
-            let at = arg.find("=") ?? 0
-            format = arg[at + 1..arg.len()].clone()
-        } else {
-            if i == args.len() { fail BadOption { message: "Missing format after $arg" } }
-            format = args[i].clone()
-            i += 1
-        }
-        if reading {
+        } else if option_value(args, mut i, "-f", "--from")? is .Some(format) {
             if format != "json" && format != "commonmark" && format != "gfm" { fail BadOption { message: "Unknown input format: $format" } }
             options.from = move format
-        } else {
+            converting = true
+        } else if option_value(args, mut i, "-t", "--to")? is .Some(format) {
             if format != "json" && format != "html" && format != "latex" && format != "typst" { fail BadOption { message: "Unknown output format: $format" } }
             options.to = move format
+            converting = true
+        } else {
+            fail BadOption { message: "Unknown option: $arg" }
         }
-        converting = true
     }
+    let bare = options.inputs.len() == 1 && !options.inputs[0].contains(".") && !options.inputs[0].contains("/")
+    if !converting && bare { options.inputs = [] }
+    if options.from.is_empty() { options.from = input_format(mut options)? }
+    if options.to.is_empty() { options.to = output_format(mut options)? }
     if !options.template.is_empty() && options.to == "json" { fail BadOption { message: "--template needs -t html, latex or typst" } }
-    if targets.len() > 1 || (converting && !targets.is_empty()) { fail BadOption { message: "Unexpected argument: ${targets[targets.len() - 1]}" } }
     options
 }
 
@@ -122,7 +172,8 @@ priv fn set_metadata(mut doc: transfusion.Document, settings: Vec<transfusion.Pa
 }
 
 // Variables as Pandoc's `-V` sets them: a repeated key makes a list.
-priv fn template_variables(settings: Vec<transfusion.Pair<str, str>>) -> transfusion.TemplateValue {
+priv fn template_variables(options: Options) -> transfusion.TemplateValue {
+    let settings = options.variables
     let fields: Vec<transfusion.TemplateField> = []
     for setting in settings {
         let value: transfusion.TemplateValue = .Text { text: setting.second.clone() }
@@ -139,8 +190,12 @@ priv fn template_variables(settings: Vec<transfusion.Pair<str, str>>) -> transfu
         }
         if !known { fields.push(transfusion.TemplateField { name: setting.first.clone(), value: move value }) }
     }
-    fields.push(transfusion.TemplateField { name: "sourcefile", value: .List { items: [.Text { text: "-" }] } })
-    fields.push(transfusion.TemplateField { name: "outputfile", value: .Text { text: "-" } })
+    let sources: Vec<transfusion.TemplateValue> = []
+    for input in options.inputs { sources.push(.Text { text: input.clone() }) }
+    if sources.is_empty() { sources.push(.Text { text: "-" }) }
+    fields.push(transfusion.TemplateField { name: "sourcefile", value: .List { items: move sources } })
+    let output = if options.output.is_empty() { "-" } else { options.output.clone() }
+    fields.push(transfusion.TemplateField { name: "outputfile", value: .Text { text: move output } })
     .Map { fields: move fields }
 }
 
@@ -158,6 +213,92 @@ priv fn read_template(path: str, format: str) -> transfusion.Template needs { st
     }
 }
 
+priv struct BadInput {
+    message: str,
+}
+
+priv fn read_stdin() -> str needs { std.sys.Stdio } fails { BadInput } {
+    let input = std.bytes.Bytes.new()
+    loop {
+        let count = std.sys.Stdio.read_in(mut input) catch {
+            _ => fail BadInput { message: "Could not read standard input." },
+        }
+        if count == 0 { break }
+    }
+    input.to_str() catch {
+        std.Malformed { at } => fail BadInput { message: "Input is not valid UTF-8 at byte $at." },
+    }
+}
+
+// The text of each input in turn. Standard input is read once.
+priv fn read_inputs(inputs: Vec<str>) -> Vec<str> needs { std.sys.Stdio, std.sys.Fs } fails { BadInput } {
+    if inputs.is_empty() { return [read_stdin()?] }
+    let sources: Vec<str> = []
+    let piped = false
+    for input in inputs {
+        if input == "-" {
+            sources.push(if piped { "" } else { read_stdin()? })
+            piped = true
+            continue
+        }
+        let bytes = std.sys.Fs.read(input) catch {
+            _ => fail BadInput { message: "$input: does not exist or cannot be read" },
+        }
+        sources.push(std.bytes.Bytes.from_vec(move bytes).to_str() catch {
+            std.Malformed { at } => fail BadInput { message: "$input is not valid UTF-8 at byte $at." },
+        })
+    }
+    sources
+}
+
+// Several JSON documents join as in Pandoc: blocks follow one another and
+// a later document's metadata fields replace an earlier one's. Several
+// Markdown files are read as one text with a blank line after each.
+priv fn read_document(options: Options, sources: Vec<str>) -> transfusion.Document fails { std.json.Bad } {
+    if options.from == "json" {
+        let doc = transfusion.decode(sources[0])?
+        for i in 1..sources.len() {
+            let next = transfusion.decode(sources[i])?
+            if next.version != doc.version { doc.version = next.version.clone() }
+            let keys = next.meta.keys_view()
+            let values = next.meta.values_view()
+            for j in 0..keys.len() { doc.meta.insert(keys[j].clone(), values[j].clone()) }
+            for block in next.blocks { doc.blocks.push(block.clone()) }
+        }
+        return doc
+    }
+    let source = sources[0].clone()
+    if sources.len() > 1 {
+        source = ""
+        for text in sources {
+            source.push(text)
+            if !text.is_empty() && !text.ends_with("\n") { source.push("\n") }
+            source.push("\n")
+        }
+    }
+    if options.from == "commonmark" { transfusion.read_commonmark(source) } else { transfusion.read_gfm(source) }
+}
+
+// Write to the output file, creating its directory as Pandoc does, or to
+// standard output.
+priv fn write_output(text: str, output: str) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
+    if output.is_empty() || output == "-" {
+        std.sys.Stdio.write_out(text)?
+        return 0
+    }
+    let slash = output.rfind("/") ?? 0
+    try {
+        if slash > 0 { std.sys.Fs.make_dir_all(output[0..slash])? }
+        std.sys.Fs.write(output, std.bytes.of_str(text))?
+    } catch {
+        _ => {
+            std.sys.Stdio.eprintln("$output: cannot be written")
+            return 1
+        }
+    }
+    0
+}
+
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std.sys.IoError, std.json.Bad } {
     let options = read_options(std.os.args()) catch {
         BadOption { message } => {
@@ -166,21 +307,14 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std
             return 1
         }
     }
-    let input = std.bytes.Bytes.new()
-    while std.sys.Stdio.read_in(mut input)? > 0 {}
-    let source = input.to_str() catch {
-        std.Malformed { at } => {
-            std.sys.Stdio.eprintln("Input is not valid UTF-8 at byte $at.")
+    for warning in options.warnings { std.sys.Stdio.eprintln(warning) }
+    let sources = read_inputs(options.inputs) catch {
+        BadInput { message } => {
+            std.sys.Stdio.eprintln(message)
             return 1
         }
     }
-    let doc = if options.from == "commonmark" {
-        transfusion.read_commonmark(source)
-    } else if options.from == "gfm" {
-        transfusion.read_gfm(source)
-    } else {
-        transfusion.decode(source)?
-    }
+    let doc = read_document(options, sources)?
     if doc.version != [1, 24] {
         std.sys.Stdio.eprintln("Unsupported pandoc-api-version: ${std.json.encode(doc.version)}. Expected [1,24].")
         return 1
@@ -198,7 +332,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std
                 return 1
             }
         }
-        let variables = template_variables(options.variables)
+        let variables = template_variables(options)
         let text = if options.to == "html" {
             transfusion.render_html_page(doc, template, variables)
         } else if options.to == "latex" {
@@ -206,17 +340,16 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std
         } else {
             transfusion.render_typst_document(doc, template, variables)
         }
-        std.sys.Stdio.write_out(text)?
-        return 0
+        return write_output(text, options.output)?
     }
-    if options.to == "html" {
-        std.sys.Stdio.write_out(transfusion.render_html(doc))?
+    let text = if options.to == "html" {
+        transfusion.render_html(doc)
     } else if options.to == "latex" {
-        std.sys.Stdio.write_out(transfusion.render_latex(doc))?
+        transfusion.render_latex(doc)
     } else if options.to == "typst" {
-        std.sys.Stdio.write_out(transfusion.render_typst(doc))?
+        transfusion.render_typst(doc)
     } else {
-        std.sys.Stdio.write_out(transfusion.encode(doc))?
+        transfusion.encode(doc)
     }
-    0
+    write_output(text, options.output)?
 }
