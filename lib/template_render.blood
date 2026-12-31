@@ -1,0 +1,367 @@
+namespace transfusion
+
+// A port of the renderer in doctemplates 0.12.
+
+/// A value that a template variable can hold.
+pub enum TemplateValue {
+    Text { text: str },
+    List { items: Vec<TemplateValue> },
+    /// Fields keep their order, which the `pairs` pipe shows.
+    Map { fields: Vec<TemplateField> },
+    Bool { value: bool },
+    Null,
+}
+
+pub struct TemplateField {
+    pub name: str,
+    pub value: TemplateValue,
+}
+
+// A template value whose text is already laid out, so that it can be
+// indented and rewrapped where a template places it.
+priv enum Filling {
+    Simple { doc: Vec<Piece> },
+    List { items: Vec<Filling> },
+    Map { names: Vec<str>, values: Vec<Filling> },
+    Bool { value: bool },
+    Null,
+}
+
+/// Fill a template from a map of values and return the text.
+pub fn render_template(template: Template, context: TemplateValue) -> str {
+    render_layout(filled_template(template, template_filling(context)))
+}
+
+priv fn template_filling(value: TemplateValue) -> Filling {
+    match value {
+        .Text { text } => .Simple { doc: literal(text) },
+        .List { items } => {
+            let fillings: Vec<Filling> = []
+            for item in items { fillings.push(template_filling(item)) }
+            .List { items: move fillings }
+        }
+        .Map { fields } => {
+            let names: Vec<str> = []
+            let values: Vec<Filling> = []
+            for field in fields { set_filling(mut names, mut values, field.name, template_filling(field.value)) }
+            .Map { names: move names, values: move values }
+        }
+        .Bool { value: flag } => .Bool { value: flag },
+        .Null => .Null,
+    }
+}
+
+priv fn set_filling(mut names: Vec<str>, mut values: Vec<Filling>, name: str, move value: Filling) {
+    for i in 0..names.len() {
+        if names[i] == name {
+            values[i] = move value
+            return
+        }
+    }
+    names.push(name.clone())
+    values.push(move value)
+}
+
+priv fn has_filling(names: Vec<str>, name: str) -> bool {
+    for known in names {
+        if known == name { return true }
+    }
+    false
+}
+
+// The values that loops bind over the context, innermost last.
+priv struct TemplateScope {
+    names: Vec<str>,
+    values: Vec<Filling>,
+}
+
+priv fn filled_template(template: Template, context: Filling) -> Vec<Piece> {
+    let scope = TemplateScope { names: [], values: [] }
+    let column: u64 = 0
+    fill_nodes(template.nodes, context, mut scope, mut column)
+}
+
+priv fn fill_nodes(nodes: [TemplateNode], context: Filling, mut scope: TemplateScope, mut column: u64) -> Vec<Piece> {
+    let doc: Vec<Piece> = []
+    for node in nodes {
+        match node {
+            .Literal { pieces } => {
+                column = column_after(pieces, 0, column)
+                doc.append_move(pieces.clone())
+            }
+            .Interpolate { variable } => {
+                let shown: Vec<Piece> = []
+                show_filling(variable_filling(variable, context, scope), mut shown)
+                column = column_after(shown, 0, column)
+                doc.append_move(move shown)
+            }
+            .Conditional { variable, body, otherwise } => {
+                let shown: Vec<Piece> = []
+                if show_filling(variable_filling(variable, context, scope), mut shown) {
+                    doc.append_move(fill_nodes(body, context, mut scope, mut column))
+                } else {
+                    doc.append_move(fill_nodes(otherwise, context, mut scope, mut column))
+                }
+            }
+            .Iterate { variable, body, separator } => {
+                let rounds: Vec<Vec<Piece>> = []
+                let items: Vec<Filling> = match variable_filling(variable, context, scope) {
+                    .Null => [],
+                    .List { items: found } => found,
+                    other => [move other],
+                }
+                for item in items {
+                    let depth = scope.names.len()
+                    scope.names.push("it")
+                    scope.values.push(item.clone())
+                    bind_variable(variable, item, context, mut scope)
+                    rounds.push(fill_nodes(body, context, mut scope, mut column))
+                    scope.names.truncate(depth)
+                    scope.values.truncate(depth)
+                }
+                let between = fill_nodes(separator, context, mut scope, mut column)
+                for i in 0..rounds.len() {
+                    if i > 0 { doc.append_move(between.clone()) }
+                    doc.append_move(rounds[i].clone())
+                }
+            }
+            .Nested { body } => {
+                let indent = column
+                doc.append_move(nested(indent, fill_nodes(body, context, mut scope, mut column)))
+            }
+            .Partial { pipes, body } => {
+                let filled: Filling = .Simple { doc: fill_nodes(body, context, mut scope, mut column) }
+                if piped_filling(pipes, move filled) is .Simple { doc: shown } { doc.append_move(move shown) }
+            }
+        }
+    }
+    doc
+}
+
+priv fn root_filling(name: str, context: Filling, scope: TemplateScope) -> Filling {
+    let i = scope.names.len()
+    while i > 0 {
+        i -= 1
+        if scope.names[i] == name { return scope.values[i].clone() }
+    }
+    field_filling(context, name)
+}
+
+priv fn field_filling(filling: Filling, name: str) -> Filling {
+    if filling is .Map { names, values } {
+        for i in 0..names.len() {
+            if names[i] == name { return values[i].clone() }
+        }
+    }
+    .Null
+}
+
+priv fn variable_filling(variable: TemplateVariable, context: Filling, scope: TemplateScope) -> Filling {
+    let found = root_filling(variable.parts[0], context, scope)
+    for i in 1..variable.parts.len() { found = field_filling(found, variable.parts[i]) }
+    piped_filling(variable.pipes, move found)
+}
+
+// Inside a loop the variable names the current item. A loop over a field
+// rebinds the map that holds it.
+priv fn bind_variable(variable: TemplateVariable, item: Filling, context: Filling, mut scope: TemplateScope) {
+    let root = root_filling(variable.parts[0], context, scope)
+    if variable.parts.len() == 1 {
+        if root is .Null && !(context is .Map { names, .. } && has_filling(names, variable.parts[0])) { return }
+        scope.names.push(variable.parts[0].clone())
+        scope.values.push(item.clone())
+        return
+    }
+    scope.names.push(variable.parts[0].clone())
+    scope.values.push(with_field(root, variable.parts[1..variable.parts.len()], item))
+}
+
+priv fn with_field(filling: Filling, parts: [str], item: Filling) -> Filling {
+    if filling is .Map { names, values } {
+        let changed: Vec<Filling> = []
+        for i in 0..names.len() {
+            if names[i] != parts[0] {
+                changed.push(values[i].clone())
+            } else if parts.len() == 1 {
+                changed.push(item.clone())
+            } else {
+                changed.push(with_field(values[i], parts[1..parts.len()], item))
+            }
+        }
+        return .Map { names: names.clone(), values: move changed }
+    }
+    filling.clone()
+}
+
+// Append what a variable shows and tell whether a condition on it holds.
+priv fn show_filling(filling: Filling, mut doc: Vec<Piece>) -> bool {
+    match filling {
+        .Simple { doc: shown } => {
+            if shown.is_empty() { return false }
+            doc.append_move(without_final_break(shown.clone()))
+            true
+        }
+        .List { items } => {
+            let any = false
+            for item in items {
+                if show_filling(item, mut doc) { any = true }
+            }
+            any
+        }
+        .Map { .. } => {
+            lay_text(mut doc, "true")
+            true
+        }
+        .Bool { value } => {
+            lay_text(mut doc, if value { "true" } else { "false" })
+            value
+        }
+        .Null => false,
+    }
+}
+
+priv fn piped_filling(pipes: [TemplatePipe], move filling: Filling) -> Filling {
+    let result = move filling
+    for pipe in pipes { result = pipe_filling(pipe, move result) }
+    result
+}
+
+priv fn number_filling(number: u64) -> Filling {
+    .Simple { doc: literal("$number") }
+}
+
+priv fn pipe_filling(pipe: TemplatePipe, move filling: Filling) -> Filling {
+    match pipe {
+        .Length => number_filling(match filling {
+            .Simple { doc } => template_chars(render_layout(doc)).len(),
+            .List { items } => items.len(),
+            .Map { names, .. } => names.len(),
+            _ => 0,
+        }),
+        .Pairs => match filling {
+            .Map { names, values } => {
+                let pairs: Vec<Filling> = []
+                for i in 0..names.len() {
+                    pairs.push(.Map { names: ["key", "value"], values: [.Simple { doc: literal(names[i]) }, values[i].clone()] })
+                }
+                .List { items: move pairs }
+            }
+            .List { items } => {
+                let pairs: Vec<Filling> = []
+                for i in 0..items.len() {
+                    pairs.push(.Map { names: ["key", "value"], values: [number_filling(i + 1), items[i].clone()] })
+                }
+                .List { items: move pairs }
+            }
+            other => other,
+        },
+        .First => match filling {
+            .List { items } if !items.is_empty() => items[0].clone(),
+            other => other,
+        },
+        .Last => match filling {
+            .List { items } if !items.is_empty() => items[items.len() - 1].clone(),
+            other => other,
+        },
+        .Rest => match filling {
+            .List { items } if !items.is_empty() => .List { items: items[1..items.len()].to_vec() },
+            other => other,
+        },
+        .AllButLast => match filling {
+            .List { items } if !items.is_empty() => .List { items: items[0..items.len() - 1].to_vec() },
+            other => other,
+        },
+        .Reverse => match filling {
+            .List { items } => {
+                let reversed = items.clone()
+                reversed.reverse()
+                .List { items: move reversed }
+            }
+            .Simple { doc } => {
+                let chars: Vec<std.text.Char> = []
+                for c in render_layout(doc).chars() { chars.push(c) }
+                chars.reverse()
+                .Simple { doc: literal(template_text(chars)) }
+            }
+            other => other,
+        },
+        _ => mapped_filling(pipe, move filling),
+    }
+}
+
+// The pipes that change each text inside lists and maps.
+priv fn mapped_filling(pipe: TemplatePipe, move filling: Filling) -> Filling {
+    match filling {
+        .Simple { doc } => .Simple { doc: match pipe {
+            .Uppercase => recased(doc, true),
+            .Lowercase => recased(doc, false),
+            .Chomp => chomped(doc.clone()),
+            .NoWrap => unbreakable(doc.clone()),
+            .Alpha => {
+                let number = template_number(render_layout(doc))
+                if number > 0 {
+                    let letter = ""
+                    std.text.push_scalar(mut letter, std.text.Char(0x61 + ((number - 1) % 26).to_u32()))
+                    literal(letter)
+                } else {
+                    doc.clone()
+                }
+            }
+            .Roman => {
+                let number = template_number(render_layout(doc))
+                if number >= 0 && number < 4000 { literal(roman_numeral(number.to_u64())) } else { doc.clone() }
+            }
+            _ => doc.clone(),
+        } },
+        .List { items } => {
+            let mapped: Vec<Filling> = []
+            for item in items { mapped.push(mapped_filling(pipe, item.clone())) }
+            .List { items: move mapped }
+        }
+        .Map { names, values } => {
+            let mapped: Vec<Filling> = []
+            for value in values { mapped.push(mapped_filling(pipe, value.clone())) }
+            .Map { names: names.clone(), values: move mapped }
+        }
+        other => other,
+    }
+}
+
+priv fn recased(pieces: [Piece], upper: bool) -> Vec<Piece> {
+    let result: Vec<Piece> = []
+    for piece in pieces {
+        match piece {
+            .Text { text } => result.push(.Text { text: if upper { std.text.upper(text) } else { std.text.lower(text) } }),
+            .Prefixed { inner } => result.push(.Prefixed { inner: Pair { first: inner.first.clone(), second: recased(inner.second, upper) } }),
+            .Flush { doc } => result.push(.Flush { doc: recased(doc, upper) }),
+            _ => result.push(piece.clone()),
+        }
+    }
+    result
+}
+
+// A text made only of digits as a number, or -1.
+priv fn template_number(text: str) -> i64 {
+    if text.is_empty() || text.len() > 9 { return -1 }
+    let number: i64 = 0
+    for c in text.chars() {
+        if c < '0' || c > '9' { return -1 }
+        number = number * 10 + (c - '0').to_i64()
+    }
+    number
+}
+
+priv const ROMAN_VALUES: [u64; 13] = [1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1]
+priv const ROMAN_LETTERS: [str; 13] = ["m", "cm", "d", "cd", "c", "xc", "l", "xl", "x", "ix", "v", "iv", "i"]
+
+priv fn roman_numeral(number: u64) -> str {
+    let left = number
+    let numeral = ""
+    for i in 0..ROMAN_VALUES.len() {
+        while left >= ROMAN_VALUES[i] {
+            numeral.push(ROMAN_LETTERS[i])
+            left -= ROMAN_VALUES[i]
+        }
+    }
+    numeral
+}

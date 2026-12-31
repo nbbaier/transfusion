@@ -31,7 +31,37 @@ priv fn duplicate_note_ids(fragment: str) -> bool {
     false
 }
 
+// Characters that bracket document text and raw HTML when a page is laid
+// out for a template. A fragment has none.
+@derive(Copy)
+priv struct HtmlMarks {
+    on: bool,
+    text: std.text.Char,
+    text_end: std.text.Char,
+    raw: std.text.Char,
+    raw_end: std.text.Char,
+}
+
+priv fn no_marks() -> HtmlMarks {
+    let none: std.text.Char = ' '
+    HtmlMarks { on: false, text: none, text_end: none, raw: none, raw_end: none }
+}
+
+// Text that Pandoc may rewrap: a space can break and a line break can merge.
+priv fn push_html_text(text: str, mut html: str, marks: HtmlMarks) {
+    if marks.on { std.text.push_scalar(mut html, marks.text) }
+    html.push(text)
+    if marks.on { std.text.push_scalar(mut html, marks.text_end) }
+}
+
+priv fn push_html_raw(text: str, mut html: str, marks: HtmlMarks) {
+    if marks.on { std.text.push_scalar(mut html, marks.raw) }
+    html.push(text)
+    if marks.on { std.text.push_scalar(mut html, marks.raw_end) }
+}
+
 priv struct Footnotes {
+    marks: HtmlMarks,
     prefix: str,
     bodies: Vec<str>,
     in_link: bool,
@@ -40,16 +70,51 @@ priv struct Footnotes {
 
 priv fn render_fragment(doc: Document, prefix: str) -> str {
     let html = ""
-    let notes = Footnotes { prefix: prefix.clone(), bodies: [], in_link: false, deferred: "" }
+    let notes = Footnotes { marks: no_marks(), prefix: prefix.clone(), bodies: [], in_link: false, deferred: "" }
     render_sequence(doc.blocks, true, "", mut html, mut notes)
     // A final raw block can supply its own newline.
     if !html.is_empty() && !html.ends_with("\n") { html.push("\n") }
-    if !notes.bodies.is_empty() {
-        html.push("<section id=\"${prefix}footnotes\" class=\"footnotes footnotes-end-of-document\" role=\"doc-endnotes\">\n<hr />\n<ol>\n")
-        for note in notes.bodies { html.push(note) }
-        html.push("</ol>\n</section>\n")
-    }
+    render_endnotes(mut html, notes)
     html
+}
+
+priv fn render_endnotes(mut html: str, notes: Footnotes) {
+    if notes.bodies.is_empty() { return }
+    html.push("<section id=\"${notes.prefix}footnotes\" class=\"footnotes footnotes-end-of-document\" role=\"doc-endnotes\">\n<hr />\n<ol>\n")
+    for note in notes.bodies { html.push(note) }
+    html.push("</ol>\n</section>\n")
+}
+
+priv struct HtmlPage {
+    // The written metadata values, in the order of `meta_leaves`.
+    meta: Vec<str>,
+    body: str,
+}
+
+// Metadata is written before the body, so its notes are numbered first.
+// Neither ends with the line break that a fragment has.
+priv fn html_page(doc: Document, leaves: Vec<MetaLeaf>, prefix: str, marks: HtmlMarks) -> HtmlPage {
+    let notes = Footnotes { marks, prefix: prefix.clone(), bodies: [], in_link: false, deferred: "" }
+    let meta: Vec<str> = []
+    for leaf in leaves {
+        let html = ""
+        match leaf {
+            .Inlines { items } => render_inline_items(items, mut html, mut notes),
+            .Blocks { blocks } => {
+                render_sequence(blocks, false, "", mut html, mut notes)
+                if html.ends_with("\n") { html = html[0..html.len() - 1].clone() }
+            }
+        }
+        meta.push(move html)
+    }
+    let body = ""
+    render_sequence(doc.blocks, true, "", mut body, mut notes)
+    if !notes.bodies.is_empty() {
+        if !body.is_empty() && !body.ends_with("\n") { body.push("\n") }
+        render_endnotes(mut body, notes)
+        body = body[0..body.len() - 1].clone()
+    }
+    HtmlPage { meta: move meta, body: move body }
 }
 
 priv fn render_blocks(blocks: [Block], mut html: str, mut notes: Footnotes) {
@@ -124,10 +189,13 @@ priv fn render_inlines(sequence: Inlines, mut html: str, mut notes: Footnotes) {
 priv fn render_inline_items(items: [Inline], mut html: str, mut notes: Footnotes) {
     for inline in items {
         match inline {
-            .Str { text } => html.push(escape_text(text)),
-            .Space => html.push(" "),
-            .SoftBreak => html.push(" "),
-            .LineBreak => html.push("<br />\n"),
+            .Str { text } => push_html_text(escape_text(text), mut html, notes.marks),
+            .Space => push_html_text(" ", mut html, notes.marks),
+            .SoftBreak => push_html_text(" ", mut html, notes.marks),
+            .LineBreak => {
+                html.push("<br />")
+                push_html_text("\n", mut html, notes.marks)
+            }
             .Emph { inlines } => wrapped("<em>", inlines, "</em>", mut html, mut notes),
             .Strong { inlines } => wrapped("<strong>", inlines, "</strong>", mut html, mut notes),
             .Underline { inlines } => wrapped("<u>", inlines, "</u>", mut html, mut notes),
@@ -157,8 +225,8 @@ priv fn render_inline_items(items: [Inline], mut html: str, mut notes: Footnotes
             }
             .Image { content } => render_image(content, mut html),
             .Code { content } => render_code(content, mut html),
-            .Math { content } => render_math(content, mut html),
-            .RawInline { content } => if is_html(content.first) { html.push(content.second) },
+            .Math { content } => render_math(content, mut html, notes.marks),
+            .RawInline { content } => if is_html(content.first) { push_html_raw(content.second, mut html, notes.marks) },
             .Cite { content } => {
                 let ids: Vec<str> = []
                 for citation in content.first { ids.push(citation.id.clone()) }

@@ -95,6 +95,22 @@ packages and macros your document must load. [Typst output](docs/typst.md)
 explains why math stays TeX source for now. Use trusted input because raw
 LaTeX and Typst pass through unchanged.
 
+## Fill a template
+
+<!-- Template engine in lib/template*.blood and lib/standalone.blood -->
+`--template FILE` fills a Pandoc template with the body and metadata. The
+template language is Pandoc's, so existing templates work unchanged.
+`-M` sets metadata and `-V` sets variables, as in Pandoc.
+
+```sh
+printf '<title>$title$</title>\n<main>\n  $body$\n</main>\n' > page.html
+printf '# Tea\n\nServed *hot*.\n' | ./transfusion -f gfm -t html --template page.html -M title=Menu
+```
+
+See [Templates](docs/templates.md) for the syntax, the variables and the
+differences from Pandoc. Pandoc's default templates and `-s` are not
+included yet.
+
 ## Verify
 
 <!-- Integration suite in tests/test_*.py -->
@@ -118,4 +134,5 @@ python3 -B -m unittest discover -s tests
 - [GFM support](docs/gfm.md) covers tables, task lists and the other GitHub extensions.
 - [LaTeX output](docs/latex.md) lists the packages a fragment needs and the differences from Pandoc.
 - [Typst output](docs/typst.md) covers Typst markup and how math is written.
+- [Templates](docs/templates.md) covers `--template`, the template syntax and the variables.
 - [Compatibility plan](docs/compatibility.md) describes how to test the filter and the HTML, LaTeX and Typst writers against Pandoc.

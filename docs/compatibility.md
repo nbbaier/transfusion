@@ -21,8 +21,8 @@ python3 -B -m unittest discover -s tests -v
 The final command checks the [constructor inventory](../tests/fixtures/README.md),
 every identity round trip, the external heading filter, invalid input,
 HTML, LaTeX and Typst fragments for every fixture and every
-[specification example](../tests/fixtures/spec/README.md), and the Markdown
-fixtures read and written without Pandoc. The comparisons preserve numeric tokens so a
+[specification example](../tests/fixtures/spec/README.md), [templates](templates.md)
+filled in each format, and the Markdown fixtures read and written without Pandoc. The comparisons preserve numeric tokens so a
 boolean cannot silently become a number. Use the reference Pandoc version
 for reproducibility because newer releases may emit another API version.
 

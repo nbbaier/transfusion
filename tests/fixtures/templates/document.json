@@ -1,0 +1,52 @@
+{
+  "pandoc-api-version": [1,24],
+  "meta": {
+    "title": {"t":"MetaInlines","c":[{"t":"Str","c":"Tea"},{"t":"Space"},{"t":"Emph","c":[{"t":"Str","c":"&"}]},{"t":"Space"},{"t":"Str","c":"Coffee"}]},
+    "author": {"t":"MetaList","c":[
+      {"t":"MetaMap","c":{
+        "name": {"t":"MetaInlines","c":[{"t":"Str","c":"Ada"},{"t":"Space"},{"t":"Str","c":"Lovelace"}]},
+        "affiliation": {"t":"MetaString","c":"Analytical Society"},
+        "email": {"t":"MetaString","c":"ada@example.org"}
+      }},
+      {"t":"MetaMap","c":{
+        "name": {"t":"MetaInlines","c":[{"t":"Str","c":"Émilie"},{"t":"Space"},{"t":"Str","c":"du"},{"t":"Space"},{"t":"Str","c":"Châtelet"}]},
+        "affiliation": {"t":"MetaString","c":""}
+      }},
+      {"t":"MetaMap","c":{
+        "name": {"t":"MetaInlines","c":[{"t":"Str","c":"Li"},{"t":"Space"},{"t":"Str","c":"Shizhen"}]}
+      }}
+    ]},
+    "date": {"t":"MetaString","c":"12 March 2026"},
+    "keywords": {"t":"MetaList","c":[{"t":"MetaString","c":"tea"},{"t":"MetaString","c":"coffee"},{"t":"MetaString","c":"water"}]},
+    "abstract": {"t":"MetaBlocks","c":[
+      {"t":"Para","c":[{"t":"Str","c":"First"},{"t":"Space"},{"t":"Str","c":"paragraph."}]},
+      {"t":"Para","c":[{"t":"Str","c":"Second"},{"t":"Space"},{"t":"Strong","c":[{"t":"Str","c":"paragraph"}]},{"t":"Str","c":"."}]}
+    ]},
+    "draft": {"t":"MetaBool","c":true},
+    "final": {"t":"MetaBool","c":false},
+    "empty": {"t":"MetaString","c":""},
+    "nothing": {"t":"MetaInlines","c":[]},
+    "none": {"t":"MetaList","c":[]},
+    "count": {"t":"MetaString","c":"4"},
+    "numbers": {"t":"MetaList","c":[{"t":"MetaString","c":"1"},{"t":"MetaString","c":"9"},{"t":"MetaString","c":"26"},{"t":"MetaString","c":"27"},{"t":"MetaString","c":"2026"},{"t":"MetaString","c":"0"},{"t":"MetaString","c":"x"}]},
+    "single": {"t":"MetaString","c":"alone"},
+    "publisher": {"t":"MetaMap","c":{
+      "name": {"t":"MetaString","c":"Kettle Press"},
+      "city": {"t":"MetaString","c":"Leeds"},
+      "open": {"t":"MetaBool","c":true}
+    }},
+    "lines": {"t":"MetaBlocks","c":[
+      {"t":"Plain","c":[{"t":"Str","c":"one"},{"t":"LineBreak"},{"t":"Str","c":"two"}]}
+    ]},
+    "body-note": {"t":"MetaString","c":"set in metadata"}
+  },
+  "blocks": [
+    {"t":"Header","c":[1,["brewing",[],[]],[{"t":"Str","c":"Brewing"}]]},
+    {"t":"Para","c":[{"t":"Str","c":"Use"},{"t":"Space"},{"t":"Str","c":"water"},{"t":"Space"},{"t":"Str","c":"at"},{"t":"Space"},{"t":"Str","c":"95 °C"},{"t":"Space"},{"t":"Str","c":"&"},{"t":"Space"},{"t":"Str","c":"wait."}]},
+    {"t":"CodeBlock","c":[["",[],[]],"steep(4)\n  pour()"]},
+    {"t":"BulletList","c":[
+      [{"t":"Plain","c":[{"t":"Str","c":"Leaves"}]}],
+      [{"t":"Plain","c":[{"t":"Str","c":"Cup"}]}]
+    ]}
+  ]
+}

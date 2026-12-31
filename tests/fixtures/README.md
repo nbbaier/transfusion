@@ -49,6 +49,15 @@ Pandoc translates math and Transfusion does not yet. The [writer tests](../test_
 use them without Pandoc. Run `python3 -B tests/writer_fixtures.py` to
 regenerate them.
 
+## Templates
+
+<!-- Stored and live comparisons in tests/test_templates.py -->
+The [templates](templates) directory holds one document, a template for
+each part of Pandoc's template language, and Pandoc 3.15's output for
+each in HTML, LaTeX and Typst. The [template tests](../test_templates.py)
+use them without Pandoc. Run `python3 -B tests/template_fixtures.py` to
+regenerate the stored output. See [Templates](../../docs/templates.md).
+
 ## Markdown sources
 
 <!-- Stored and live comparisons in tests/test_markdown.py -->

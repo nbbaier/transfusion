@@ -1,0 +1,214 @@
+namespace transfusion
+
+// How Pandoc fills a template from a document: metadata is written in the
+// output format, variables are set over it, and the body is added.
+
+/// Fill a template with an HTML document. Metadata fields become variables
+/// written as HTML, `variables` override them, and `body` holds the
+/// fragment that `render_html` writes.
+pub fn render_html_page(doc: Document, template: Template, variables: TemplateValue) -> str {
+    let leaves = meta_leaves(doc.meta)
+    let prefix = ""
+    let plain = html_page(doc, leaves, prefix, no_marks())
+    // Retry only when an explicit id shares the generated footnote namespace.
+    if plain.body.contains(" id=\"footnotes\"") && duplicate_note_ids(plain.body) {
+        prefix = "tf-"
+        while plain.body.contains(" id=\"$prefix") { prefix.push("tf-") }
+    }
+    let marks = free_marks(plain)
+    let page = html_page(doc, leaves, prefix, marks)
+    let docs: Vec<Vec<Piece>> = []
+    for i in 0..leaves.len() {
+        let content = match leaves[i] {
+            .Inlines { items } => !items.is_empty(),
+            .Blocks { blocks } => !blocks.is_empty(),
+        }
+        docs.push(html_value(page.meta[i], marks, content))
+    }
+    filled_document(template, doc.meta, docs, variables, html_value(page.body, marks, !doc.blocks.is_empty()))
+}
+
+/// Fill a template with a LaTeX document, as `render_html_page` does for HTML.
+pub fn render_latex_document(doc: Document, template: Template, variables: TemplateValue) -> str {
+    let state = new_latex()
+    let docs: Vec<Vec<Piece>> = []
+    for leaf in meta_leaves(doc.meta) {
+        match leaf {
+            .Inlines { items } => docs.push(chomped(latex_inline_items(items, mut state))),
+            .Blocks { blocks } => docs.push(latex_blocks(blocks, mut state)),
+        }
+    }
+    let blocks = rewritten_blocks(doc.blocks, .BigNotesRaised)
+    let body = latex_blocks(sectioned(blocks), mut state)
+    filled_document(template, doc.meta, docs, variables, move body)
+}
+
+/// Fill a template with a Typst document, as `render_html_page` does for HTML.
+pub fn render_typst_document(doc: Document, template: Template, variables: TemplateValue) -> str {
+    let state = Typst { term: false }
+    let docs: Vec<Vec<Piece>> = []
+    for leaf in meta_leaves(doc.meta) {
+        match leaf {
+            .Inlines { items } => docs.push(chomped(typst_inlines(items, mut state))),
+            .Blocks { blocks } => docs.push(typst_blocks(blocks, mut state)),
+        }
+    }
+    let body = typst_blocks(doc.blocks, mut state)
+    filled_document(template, doc.meta, docs, variables, move body)
+}
+
+// A metadata value that a writer turns into text.
+priv enum MetaLeaf {
+    Inlines { items: Vec<Inline> },
+    Blocks { blocks: Vec<Block> },
+}
+
+// Text as the inlines that Pandoc's `Builder.text` makes of it.
+priv fn text_inlines(text: str) -> Vec<Inline> {
+    let items: Vec<Inline> = []
+    let word = ""
+    let spaced = false
+    let broken = false
+    for c in text.chars() {
+        if c == ' ' || c == '\t' || c == '\n' || c == '\r' {
+            if !word.is_empty() {
+                items.push(.Str { text: word.clone() })
+                word = ""
+            }
+            spaced = true
+            if c == '\n' || c == '\r' { broken = true }
+        } else {
+            if spaced { items.push(if broken { .SoftBreak } else { .Space }) }
+            spaced = false
+            broken = false
+            std.text.push_scalar(mut word, c)
+        }
+    }
+    if !word.is_empty() { items.push(.Str { text: move word }) }
+    if spaced { items.push(if broken { .SoftBreak } else { .Space }) }
+    items
+}
+
+// The values a writer must write, in the order `meta_filling` reads them.
+// Pandoc 3.15 keeps metadata fields in the order they were set.
+priv fn meta_leaves(meta: Map<str, MetaValue>) -> Vec<MetaLeaf> {
+    let leaves: Vec<MetaLeaf> = []
+    for value in meta.values_view() { add_meta_leaves(value, mut leaves) }
+    leaves
+}
+
+priv fn add_meta_leaves(value: MetaValue, mut leaves: Vec<MetaLeaf>) {
+    match value {
+        .MetaBool { .. } => (),
+        .MetaString { text } => leaves.push(.Inlines { items: text_inlines(text) }),
+        .MetaInlines { inlines } => leaves.push(.Inlines { items: inlines.items.clone() }),
+        .MetaBlocks { blocks } => leaves.push(.Blocks { blocks: blocks.clone() }),
+        .MetaList { list } => {
+            for item in list.items { add_meta_leaves(item, mut leaves) }
+        }
+        .MetaMap { fields } => {
+            for field in fields.values_view() { add_meta_leaves(field, mut leaves) }
+        }
+    }
+}
+
+priv fn meta_map_filling(meta: Map<str, MetaValue>, docs: Vec<Vec<Piece>>, mut next: u64) -> Filling {
+    let names: Vec<str> = []
+    let values: Vec<Filling> = []
+    let keys = meta.keys_view()
+    let fields = meta.values_view()
+    for i in 0..keys.len() {
+        values.push(meta_filling(fields[i], docs, mut next))
+        names.push(keys[i].clone())
+    }
+    .Map { names: move names, values: move values }
+}
+
+priv fn meta_filling(value: MetaValue, docs: Vec<Vec<Piece>>, mut next: u64) -> Filling {
+    match value {
+        .MetaBool { value: flag } => .Bool { value: flag },
+        .MetaString { .. } | .MetaInlines { .. } | .MetaBlocks { .. } => {
+            next += 1
+            .Simple { doc: docs[next - 1].clone() }
+        }
+        .MetaList { list } => {
+            let items: Vec<Filling> = []
+            for item in list.items { items.push(meta_filling(item, docs, mut next)) }
+            .List { items: move items }
+        }
+        .MetaMap { fields } => meta_map_filling(fields, docs, mut next),
+    }
+}
+
+// Variables win over metadata of the same name. `meta-json` holds the
+// metadata alone, and `body` is set unless a variable or field has the name.
+priv fn filled_document(template: Template, meta: Map<str, MetaValue>, docs: Vec<Vec<Piece>>,
+    variables: TemplateValue, move body: Vec<Piece>) -> str {
+    let next: u64 = 0
+    let fields = meta_map_filling(meta, docs, mut next)
+    let json = ""
+    filling_json(fields, mut json)
+    let names: Vec<str> = ["meta-json"]
+    let values: Vec<Filling> = [.Simple { doc: literal(json) }]
+    if template_filling(variables) is .Map { names: set, values: given } {
+        for i in 0..set.len() {
+            if !has_filling(names, set[i]) { set_filling(mut names, mut values, set[i], given[i].clone()) }
+        }
+    }
+    if fields is .Map { names: keys, values: written } {
+        for i in 0..keys.len() {
+            if !has_filling(names, keys[i]) { set_filling(mut names, mut values, keys[i], written[i].clone()) }
+        }
+    }
+    if !has_filling(names, "body") { set_filling(mut names, mut values, "body", .Simple { doc: move body }) }
+    render_layout(filled_template(template, .Map { names: move names, values: move values }))
+}
+
+// JSON as Pandoc's `meta-json` variable holds it.
+priv fn filling_json(filling: Filling, mut json: str) {
+    match filling {
+        .Simple { doc } => json_text(render_layout(doc), mut json),
+        .List { items } => {
+            json.push("[")
+            for i in 0..items.len() {
+                if i > 0 { json.push(",") }
+                filling_json(items[i], mut json)
+            }
+            json.push("]")
+        }
+        .Map { names, values } => {
+            json.push("{")
+            for i in 0..names.len() {
+                if i > 0 { json.push(",") }
+                json_text(names[i], mut json)
+                json.push(":")
+                filling_json(values[i], mut json)
+            }
+            json.push("}")
+        }
+        .Bool { value } => json.push(if value { "true" } else { "false" }),
+        .Null => json.push("null"),
+    }
+}
+
+priv fn json_text(text: str, mut json: str) {
+    json.push("\"")
+    for c in text.chars() {
+        match c {
+            '"' => json.push("\\\""),
+            '\\' => json.push("\\\\"),
+            '\n' => json.push("\\n"),
+            '\r' => json.push("\\r"),
+            '\t' => json.push("\\t"),
+            _ => {
+                if c < 0x20 {
+                    json.push("\\u")
+                    std.text.push_hex_u64(mut json, c.to_u64(), 4)
+                } else {
+                    std.text.push_scalar(mut json, c)
+                }
+            }
+        }
+    }
+    json.push("\"")
+}

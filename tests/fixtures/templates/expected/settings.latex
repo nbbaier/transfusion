@@ -1,0 +1,9 @@
+title=Tea \emph{\&} Coffee
+date=12 March 2026
+draft=yes (true)
+keywords=tea, coffee, water
+tags=
+flag= plain= colon= note=set in metadata
+source=- output=-
+body=set
+{"title":"Tea \\emph{\\&} Coffee","author":[{"name":"Ada Lovelace","affiliation":"Analytical Society","email":"ada@example.org"},{"name":"Émilie du Châtelet","affiliation":""},{"name":"Li Shizhen"}],"date":"12 March 2026","keywords":["tea","coffee","water"],"abstract":"First paragraph.\n\nSecond \\textbf{paragraph}.","draft":true,"final":false,"empty":"","nothing":"","none":[],"count":"4","numbers":["1","9","26","27","2026","0","x"],"single":"alone","publisher":{"name":"Kettle Press","city":"Leeds","open":true},"lines":"one\\\\\ntwo","body-note":"set in metadata"}

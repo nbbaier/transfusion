@@ -1,6 +1,6 @@
 namespace filter
 
-priv const USAGE: str = "Usage: transfusion [-f json|commonmark|gfm] [-t json|html|latex|typst] [--promote-headings]"
+priv const USAGE: str = "Usage: transfusion [-f json|commonmark|gfm] [-t json|html|latex|typst] [--template FILE] [-M KEY[=VALUE]] [-V KEY[=VALUE]] [--promote-headings]"
 
 priv struct BadOption {
     message: str,
@@ -10,12 +10,34 @@ priv struct Options {
     from: str,
     to: str,
     promote_headings: bool,
+    template: str,
+    metadata: Vec<transfusion.Pair<str, str>>,
+    variables: Vec<transfusion.Pair<str, str>>,
+}
+
+// `KEY=VALUE` or `KEY:VALUE`. A key alone is set to `true`, as in Pandoc.
+priv fn key_value(setting: str) -> transfusion.Pair<str, str> {
+    let at = std.num.min(setting.find("=") ?? setting.len(), setting.find(":") ?? setting.len())
+    if at == setting.len() { return transfusion.Pair { first: setting.clone(), second: "true" } }
+    transfusion.Pair { first: setting[0..at].clone(), second: setting[at + 1..setting.len()].clone() }
+}
+
+// The value of an option written as `--name=value`, `--name value`,
+// `-n value` or `-nvalue`. Nothing when `arg` is another option.
+priv fn option_value(args: Vec<str>, mut i: u64, short: str, long: str) -> Option<str> fails { BadOption } {
+    let arg = args[i - 1].clone()
+    if arg.starts_with("$long=") { return .Some(arg[long.len() + 1..arg.len()].clone()) }
+    if arg != long && !(arg.starts_with(short) && !short.is_empty()) { return .None }
+    if arg != long && arg.len() > short.len() { return .Some(arg[short.len()..arg.len()].clone()) }
+    if i == args.len() { fail BadOption { message: "Missing value after $arg" } }
+    i += 1
+    .Some(args[i - 1].clone())
 }
 
 /// Pandoc runs a filter with the target format as its only argument. That bare
 /// word is accepted and ignored unless `-f` or `-t` asks for a conversion.
 priv fn read_options(args: Vec<str>) -> Options fails { BadOption } {
-    let options = Options { from: "json", to: "json", promote_headings: false }
+    let options = Options { from: "json", to: "json", promote_headings: false, template: "", metadata: [], variables: [] }
     let converting = false
     let targets: Vec<str> = []
     let i: u64 = 0
@@ -24,6 +46,19 @@ priv fn read_options(args: Vec<str>) -> Options fails { BadOption } {
         i += 1
         if arg == "--promote-headings" {
             options.promote_headings = true
+            continue
+        }
+        if option_value(args, mut i, "", "--template")? is .Some(path) {
+            options.template = move path
+            converting = true
+            continue
+        }
+        if option_value(args, mut i, "-M", "--metadata")? is .Some(setting) {
+            options.metadata.push(key_value(setting))
+            continue
+        }
+        if option_value(args, mut i, "-V", "--variable")? is .Some(setting) {
+            options.variables.push(key_value(setting))
             continue
         }
         let reading = arg == "-f" || arg == "--from" || arg.starts_with("--from=")
@@ -51,11 +86,79 @@ priv fn read_options(args: Vec<str>) -> Options fails { BadOption } {
         }
         converting = true
     }
+    if !options.template.is_empty() && options.to == "json" { fail BadOption { message: "--template needs -t html, latex or typst" } }
     if targets.len() > 1 || (converting && !targets.is_empty()) { fail BadOption { message: "Unexpected argument: ${targets[targets.len() - 1]}" } }
     options
 }
 
-pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError, std.json.Bad } {
+// Set a field as Pandoc's `-M` does: `true` and `false` are booleans, and a
+// repeated key makes a list. Fields set here replace the document's.
+priv fn set_metadata(mut doc: transfusion.Document, settings: Vec<transfusion.Pair<str, str>>) {
+    let set: Map<str, transfusion.MetaValue> = Map.new()
+    for setting in settings {
+        let text = setting.second
+        let value: transfusion.MetaValue = if text == "true" || text == "True" || text == "TRUE" {
+            .MetaBool { value: true }
+        } else if text == "false" || text == "False" || text == "FALSE" {
+            .MetaBool { value: false }
+        } else {
+            .MetaString { text: text.clone() }
+        }
+        let items: Vec<transfusion.MetaValue> = match set.lookup(setting.first) {
+            .Some(.MetaList { list }) => list.items.clone(),
+            .Some(other) => [other.clone()],
+            .None => [],
+        }
+        if items.is_empty() {
+            set.insert(setting.first.clone(), move value)
+        } else {
+            items.push(move value)
+            set.insert(setting.first.clone(), .MetaList { list: transfusion.MetaListItems { items: move items } })
+        }
+    }
+    let keys = set.keys_view()
+    let values = set.values_view()
+    for i in 0..keys.len() { doc.meta.insert(keys[i].clone(), values[i].clone()) }
+}
+
+// Variables as Pandoc's `-V` sets them: a repeated key makes a list.
+priv fn template_variables(settings: Vec<transfusion.Pair<str, str>>) -> transfusion.TemplateValue {
+    let fields: Vec<transfusion.TemplateField> = []
+    for setting in settings {
+        let value: transfusion.TemplateValue = .Text { text: setting.second.clone() }
+        let known = false
+        for field in mut fields {
+            if field.name != setting.first { continue }
+            known = true
+            let items: Vec<transfusion.TemplateValue> = match field.value {
+                .List { items: earlier } => earlier.clone(),
+                other => [other.clone()],
+            }
+            items.push(value.clone())
+            field.value = .List { items: move items }
+        }
+        if !known { fields.push(transfusion.TemplateField { name: setting.first.clone(), value: move value }) }
+    }
+    fields.push(transfusion.TemplateField { name: "sourcefile", value: .List { items: [.Text { text: "-" }] } })
+    fields.push(transfusion.TemplateField { name: "outputfile", value: .Text { text: "-" } })
+    .Map { fields: move fields }
+}
+
+// A template named without an extension takes the output format's.
+priv fn read_template(path: str, format: str) -> transfusion.Template needs { std.sys.Fs } fails { BadOption } {
+    let file = path[(path.rfind("/") ?? 0)..path.len()]
+    let full = if file.contains(".") { path.clone() } else { "$path.$format" }
+    let source = std.sys.Fs.read_text(full) catch {
+        _ => fail BadOption { message: "Could not read the template $full" },
+    }
+    transfusion.compile_template(full, source) catch {
+        transfusion.TemplateError { path: file, line, column, message } => {
+            fail BadOption { message: "$file (line $line, column $column): $message" }
+        }
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std.sys.IoError, std.json.Bad } {
     let options = read_options(std.os.args()) catch {
         BadOption { message } => {
             std.sys.Stdio.eprintln(message)
@@ -86,6 +189,25 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError
         transfusion.walk_headings(mut doc) { mut level, _attr, _inlines =>
             if level > 1 { level -= 1 }
         }
+    }
+    set_metadata(mut doc, options.metadata)
+    if !options.template.is_empty() {
+        let template = read_template(options.template, options.to) catch {
+            BadOption { message } => {
+                std.sys.Stdio.eprintln(message)
+                return 1
+            }
+        }
+        let variables = template_variables(options.variables)
+        let text = if options.to == "html" {
+            transfusion.render_html_page(doc, template, variables)
+        } else if options.to == "latex" {
+            transfusion.render_latex_document(doc, template, variables)
+        } else {
+            transfusion.render_typst_document(doc, template, variables)
+        }
+        std.sys.Stdio.write_out(text)?
+        return 0
     }
     if options.to == "html" {
         std.sys.Stdio.write_out(transfusion.render_html(doc))?

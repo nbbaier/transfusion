@@ -11,7 +11,7 @@ In Blood, call `transfusion.render_latex(doc)`.
 
 The output is a fragment. It has no preamble and no `document`
 environment, so you supply both. Lines stay unwrapped, as with Pandoc's
-`--wrap=none`. Metadata is not written.
+`--wrap=none`. Metadata is written only through a [template](templates.md).
 
 Use trusted input. Raw `latex` and `tex` content passes through unchanged,
 and LaTeX can read files and run commands when shell escape is on. Link

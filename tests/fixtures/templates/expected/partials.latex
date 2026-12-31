@@ -1,0 +1,15 @@
+== Tea \emph{\&} Coffee ==
+12 March 2026
+- Ada Lovelace <ada@example.org>- Émilie du Châtelet- Li Shizhen
+- Ada Lovelace <ada@example.org>; - Émilie du Châtelet; - Li Shizhen
+<tea>, <coffee>, <water>
+, 
+  == Tea \emph{\&} Coffee ==
+  12 March 2026
+Before == Tea \emph{\&} Coffee ==
+12 March 2026
+ after.
+== TEA \EMPH{\&} COFFEE ==
+12 MARCH 2026
+<TEA><COFFEE><WATER>
+Tea \emph{\&} Coffee
