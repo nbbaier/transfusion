@@ -4,10 +4,9 @@ import shutil
 import subprocess
 import unittest
 
-from test_templates import HTML_SOURCES, flat_specification_document
 from test_writers import SPECIFICATIONS, specification_document
 from wrap_fixtures import DOCUMENT, FORMATS, MODES, ROOT, arguments, pandoc, stored
-from writer_fixtures import SOURCES, reference_input
+from writer_fixtures import SOURCES, reference_input, writer_input
 
 
 CLI = str(ROOT / "transfusion")
@@ -51,14 +50,13 @@ class PandocReference(unittest.TestCase):
         for mode in MODES:
             with self.subTest(mode=mode):
                 self.assertEqual(
-                    convert(mode, to, document).decode(),
+                    convert(mode, to, writer_input(document, to)).decode(),
                     pandoc(mode, to, reference_input(document, to)).decode(),
                 )
 
     def test_writer_fixtures(self):
         for to in FORMATS:
-            # The HTML writer does not match Pandoc on the other fixtures yet.
-            for source in HTML_SOURCES if to == "html" else SOURCES:
+            for source in SOURCES:
                 with self.subTest(to=to, fixture=source.name):
                     self.compare(to, source.read_bytes())
 
@@ -66,8 +64,7 @@ class PandocReference(unittest.TestCase):
         for name in SPECIFICATIONS:
             for to in FORMATS:
                 with self.subTest(specification=name, to=to):
-                    document = flat_specification_document if to == "html" else specification_document
-                    self.compare(to, document(name))
+                    self.compare(to, specification_document(name))
 
 
 if __name__ == "__main__":

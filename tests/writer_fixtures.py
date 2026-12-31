@@ -14,6 +14,7 @@ SOURCES = sorted(FIXTURES.glob("*.json")) + sorted((FIXTURES / "writers").glob("
 
 # The file extension and Pandoc's options for each output format.
 FORMATS = {
+    "html": ("html", ("--wrap=none", "--math-method=mathjax", "--syntax-highlighting=none")),
     "latex": ("tex", ("--wrap=none", "--syntax-highlighting=none")),
     "typst": ("typ", ("--wrap=none",)),
 }
@@ -48,8 +49,32 @@ def with_raw_math(node):
     return {key: with_raw_math(value) for key, value in node.items()}
 
 
+def without_nested_notes(node, inside=False):
+    """Drop each note inside a note.
+
+    Pandoc numbers such a note like the note that holds it and loses its
+    text. Transfusion writes both. See docs/compatibility.md.
+    """
+    if isinstance(node, list):
+        kept = [item for item in node if not (inside and isinstance(item, dict) and item.get("t") == "Note")]
+        return [without_nested_notes(item, inside) for item in kept]
+    if not isinstance(node, dict):
+        return node
+    inside = inside or node.get("t") == "Note"
+    return {key: without_nested_notes(value, inside) for key, value in node.items()}
+
+
+def writer_input(document, to):
+    """The JSON that both programs write alike: for HTML, without notes in notes."""
+    if to != "html":
+        return document
+    return json.dumps(without_nested_notes(json.loads(document))).encode()
+
+
 def reference_input(document, to):
     """The JSON for which Pandoc's output is the reference."""
+    if to == "html":
+        return writer_input(document, to)
     if to != "typst":
         return document
     return json.dumps(with_raw_math(json.loads(document))).encode()

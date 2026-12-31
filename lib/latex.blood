@@ -89,7 +89,7 @@ priv fn sectioned(blocks: [Block]) -> Vec<Block> {
                 let classes: Vec<str> = ["section"]
                 for name in attr.classes { classes.push(name.clone()) }
                 attr.classes = move classes
-                let inner: Vec<Block> = [heading_with_identifier(heading, "")]
+                let inner: Vec<Block> = [section_heading(heading)]
                 inner.append_move(sectioned(blocks[i + 1..end]))
                 result.push(.Div { division: Pair { first: move attr, second: Blocks { items: move inner } } })
                 i = end
@@ -105,6 +105,25 @@ priv fn sectioned(blocks: [Block]) -> Vec<Block> {
         }
     }
     result
+}
+
+// The heading of a section leaves its identifier to the section, and so
+// too `epub:type` and a `role` that does not suit a heading.
+priv fn section_heading(heading: Triple<i64, Attr, Inlines>) -> Block {
+    let attributes: Vec<Pair<str, str>> = []
+    for pair in heading.second.attributes {
+        let kept = match pair.first {
+            "epub:type" => false,
+            "role" => " tab presentation none treeitem menuitem button heading ".contains(" ${pair.second} "),
+            _ => true,
+        }
+        if kept { attributes.push(pair.clone()) }
+    }
+    .Header { heading: Triple {
+        first: heading.first,
+        second: Attr { identifier: "", classes: heading.second.classes.clone(), attributes: move attributes },
+        third: heading.third.clone(),
+    } }
 }
 
 // A division that starts with a heading and holds only deeper headings

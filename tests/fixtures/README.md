@@ -40,9 +40,11 @@ the complete output, including the original attributes and inline content.
 ## Writer output
 
 <!-- Stored and live comparisons in tests/test_writers.py -->
-The [latex](latex) and [typst](typst) directories hold Pandoc 3.15's output
+The [html](html), [latex](latex) and [typst](typst) directories hold Pandoc 3.15's output
 for every JSON file here and in [writers](writers), which adds cases for
-the LaTeX and Typst writers alone. The Typst files are Pandoc's output
+the writers alone. The HTML files are Pandoc's output after
+`without_nested_notes` has dropped each note inside a note, which Pandoc
+loses and Transfusion writes. The Typst files are Pandoc's output
 after `with_raw_math` in [writer_fixtures.py](../writer_fixtures.py) has
 replaced each formula with the raw element Transfusion writes, because
 Pandoc translates math and Transfusion does not yet. The [writer tests](../test_writers.py)

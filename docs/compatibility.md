@@ -89,50 +89,83 @@ The [Markdown tests](../tests/test_markdown.py) cover the standalone
 readers. See [CommonMark support](commonmark.md#test-against-pandoc) and
 [GFM support](gfm.md#test-against-pandoc).
 
-The [writer tests](../tests/test_writers.py) cover LaTeX and Typst the
-same way. See [LaTeX output](latex.md#test-against-pandoc) and
+The [writer tests](../tests/test_writers.py) compare the output for every
+JSON fixture, including the [writer fixtures](../tests/fixtures/writers),
+with Pandoc's output stored in [tests/fixtures/html](../tests/fixtures/html).
+They cover LaTeX and Typst the same way. See [LaTeX output](latex.md#test-against-pandoc) and
 [Typst output](typst.md#test-against-pandoc).
 
 ### Output rules and differences
 
+`-t html` writes what `pandoc -t html --math-method=mathjax
+--syntax-highlighting=none` writes for every test fixture, in each
+`--wrap` mode, except for the differences listed last.
+
 - Only body blocks appear in the fragment. Lines wrap at 72 columns unless
-  `--wrap` or `--columns` says otherwise, as in Pandoc. With `--wrap=none`
-  soft breaks become spaces and hard breaks become `<br />` followed by a newline.
-  An empty document produces no bytes. An explicitly empty paragraph produces
-  `<p></p>`. Pandoc omits empty paragraphs and ends an empty fragment with
-  a newline.
-- Headings use levels 1 through 6 and fall back to paragraphs outside
-  that range. The writer preserves explicit identifiers and classes.
-  It keeps common HTML attributes such as `lang`, `dir`, `title`, `style`,
-  `role`, `aria-*` and `data-*`, prefixes other names with `data-` and
-  skips malformed names. It does not perform Pandoc's full section
-  restructuring or generate identifiers.
-- Links retain their inline labels. Images flatten formatted labels to
-  alternative text, omitting notes and raw markup. Pixel dimensions use
-  HTML attributes and percentages use CSS. Unit conversion and CSS
-  formatting may differ from Pandoc.
+  `--wrap` or `--columns` says otherwise. With `--wrap=none` soft breaks
+  become spaces and hard breaks become `<br />` followed by a newline.
+  An empty document is one line break. A paragraph that writes nothing is
+  left out.
+- Each heading and the blocks under it form a section, as in Pandoc's
+  `makeSections`. A section is written flat: the heading takes the
+  section's identifier. A division that starts with a heading and has
+  other attributes than the heading becomes a `<section>` element.
+  Headings use levels 1 through 6. Any other level is a paragraph, with
+  the `heading` class above level 6. Identifiers are not generated.
+- Attributes keep Pandoc's order: identifier, classes, then the rest. A
+  name is kept if it is an HTML5 or RDFa attribute, has a namespace, or
+  starts with `data-` or `aria-`. Any other name gets a `data-` prefix.
+  A repeated name keeps its first value.
+- Links retain their inline labels. A link inside a link becomes a span.
+  Images flatten formatted labels to alternative text, omitting notes and
+  raw markup. An image size in pixels is an attribute. A size in another
+  unit joins the `style` attribute.
 - Plain blocks have no paragraph wrapper. Lists preserve item blocks,
   start numbers and numbering styles. HTML controls list punctuation.
   An item whose first paragraph starts with `☐` or `☒`, followed by a
   space or nothing, becomes a labelled checkbox. A bullet list of such
   items gets the `task-list` class.
-  Divisions with the `section` class become sections.
+- A division with the `section` class is a `<section>`. A bibliography,
+  with the identifier `refs` or the class `csl-bib-body`, gets
+  `role="list"` and its `csl-entry` divisions `role="listitem"`. A
+  `column` division's `width` becomes a style.
+- Spans with the classes `mark`, `kbd`, `dfn` and `abbr` become those
+  elements and `underline` becomes `<u>`. The `csl-` classes of a
+  formatted bibliography entry become divisions or styles.
 - Code keeps its whitespace and escapes markup without syntax highlighting.
   Math preserves escaped TeX inside inline `\(…\)` or display `\[…\]`
-  delimiters instead of Pandoc 3.15's default MathML. The fragment
-  includes no scripts. Supply MathJax in the host page to typeset it.
+  delimiters, as Pandoc's `--math-method=mathjax` does. Pandoc 3.15
+  writes MathML by default. The fragment includes no scripts. Supply
+  MathJax in the host page to typeset it.
 - Raw `html`, `html4` and `html5` pass through in both block and inline
   positions. Other raw formats are omitted. **Use trusted input.** The
   writer does not sanitize HTML, CSS or URLs.
 - Notes are numbered in rendering order with return links in an endnotes
-  section. Unlike Pandoc 3.15, the writer gives nested notes distinct
-  numbers and moves references inside link labels just after the link.
-  If generated IDs collide with explicit Pandoc identifiers, the writer
-  prefixes the footnote IDs and links with `tf-` until they are unique.
-  Raw HTML is opaque and can still introduce duplicate IDs.
+  section.
 - Citations use the supplied formatted text and space-separated
-  identifiers in `data-cites`. No bibliography processor runs.
+  identifiers in `data-cites`. A link to `#ref-…` inside a citation gets
+  `role="doc-biblioref"`. No bibliography processor runs.
 - Figures place the long caption after the body. Tables place it before
   the column group and rows. Short captions are omitted. Cells inherit
-  alignment from their column unless explicitly aligned. The writer expects
-  a valid table grid and does not repair missing or overlapping cells.
+  alignment from their column unless explicitly aligned. A table is laid
+  on its grid first, as in Pandoc: spans are cut to fit, short rows are
+  filled and extra cells are dropped. Relative column widths that add up
+  to less than the page set a width on the table.
+
+The writer differs from Pandoc 3.15 in these cases. The
+[writer tests](../tests/test_writers.py) check each one.
+
+- **A note inside a note** gets its own number and entry. Pandoc gives it
+  the number of the note that holds it and loses its text.
+- **A note inside a link label** has its reference moved to just after the
+  link, because a link cannot hold a link.
+- **A footnote identifier that is already taken**, such as an explicit
+  `fn1`, makes the writer prefix its footnote identifiers and links with
+  `tf-` until they are unique. Pandoc writes the identifier twice. Raw
+  HTML is opaque and can still introduce duplicate identifiers.
+- **An attribute name that would break out of the tag**, with a space,
+  quote, `<`, `>`, `/` or `=`, is left out. Pandoc writes it as it is.
+- **Video, audio and other media** are written as `<img>`. Pandoc chooses
+  `<video>`, `<audio>` or `<embed>` by the file extension.
+- **A division with `wrapper="1"`** stays a division. Pandoc removes it
+  and puts its attributes on its one child.
