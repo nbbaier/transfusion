@@ -74,6 +74,21 @@ class InputAndOutputFiles(Files):
         result = self.convert("word.md", "-", "-o", "-")
         self.assertEqual(result.stdout, b"<p>word</p>\n<p>piped</p>\n")
 
+    def test_standard_input_alone(self):
+        # `-` is an input, not the format name that Pandoc passes to a filter.
+        self.assertEqual(self.convert("-").stdout, b"<p>piped</p>\n")
+
+    def test_every_json_input_needs_a_supported_version(self):
+        old = json.loads((FIXTURES / "headings.json").read_text())
+        old["pandoc-api-version"] = [1, 23]
+        (self.directory / "old.json").write_text(json.dumps(old))
+        for inputs in (["old.json", "headings.json"], ["headings.json", "old.json"]):
+            with self.subTest(inputs=inputs):
+                result = self.run_tool(TRANSFUSION, *inputs, "-t", "json", env={})
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, b"")
+                self.assertIn(b"[1,23]", result.stderr)
+
     def test_output_directory_is_created(self):
         self.convert("word.md", "--output=new/place/out.typ")
         self.assertEqual((self.directory / "new/place/out.typ").read_text(), "word\n")
