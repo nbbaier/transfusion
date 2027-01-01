@@ -56,6 +56,8 @@ priv struct TemplateMark {
 }
 
 priv struct TemplateParser {
+    // Whether partials come from the default templates alone.
+    builtin: bool,
     // The file being read, which changes inside a partial.
     name: str,
     chars: Vec<std.text.Char>,
@@ -84,10 +86,65 @@ priv struct TemplatePlace {
 
 priv const TEMPLATE_WORDS: [str; 8] = ["if", "else", "endif", "elseif", "for", "endfor", "sep", "it"]
 
+/// The name of the default template for an output format: `html`, `latex`
+/// or `typst`.
+priv fn default_template_name(format: str) -> str {
+    if format == "html" { "default.html5" } else { "default.$format" }
+}
+
+/// The text of the default template for `html`, `latex` or `typst`.
+pub fn default_template(format: str) -> Option<str> {
+    builtin_template(default_template_name(format))
+}
+
+/// A default template or partial by file name, such as `default.html5`.
+pub fn named_default_template(path: str) -> Option<str> {
+    let file = if path.contains("/") { path[(path.rfind("/") ?? 0) + 1..path.len()].clone() } else { path.clone() }
+    builtin_template(file)
+}
+
+/// Compile the default template for `html`, `latex` or `typst`. Its
+/// partials are the built-in ones.
+pub fn compile_default_template(format: str) -> Template needs { std.sys.Fs } fails { TemplateError } {
+    let name = default_template_name(format)
+    let .Some(source) = builtin_template(name) else {
+        fail TemplateError { path: name.clone(), line: 1, column: 1, message: "There is no default template for $format." }
+    }
+    compile_template_from(name, source, true)?
+}
+
 /// Compile a template. `path` names it in errors and locates its partials,
-/// which are read from files beside it.
+/// which are read from files beside it. A partial that is not there is
+/// taken from the default templates, as in Pandoc.
 pub fn compile_template(path: str, source: str) -> Template needs { std.sys.Fs } fails { TemplateError } {
+    compile_template_from(path, source, false)?
+}
+
+/// Whether a template reads a variable anywhere, partials included.
+pub fn template_reads(template: Template, name: str) -> bool {
+    nodes_read(template.nodes, name)
+}
+
+priv fn nodes_read(nodes: [TemplateNode], name: str) -> bool {
+    for node in nodes {
+        let found = match node {
+            .Literal { .. } => false,
+            .Interpolate { variable } => std.text.join(variable.parts, ".") == name,
+            .Conditional { variable, body, otherwise } =>
+                std.text.join(variable.parts, ".") == name || nodes_read(body, name) || nodes_read(otherwise, name),
+            .Iterate { variable, body, separator } =>
+                std.text.join(variable.parts, ".") == name || nodes_read(body, name) || nodes_read(separator, name),
+            .Nested { body } => nodes_read(body, name),
+            .Partial { body, .. } => nodes_read(body, name),
+        }
+        if found { return true }
+    }
+    false
+}
+
+priv fn compile_template_from(path: str, source: str, builtin: bool) -> Template needs { std.sys.Fs } fails { TemplateError } {
     let parser = TemplateParser {
+        builtin,
         name: path.clone(),
         chars: template_chars(source),
         at: 0,
@@ -653,11 +710,28 @@ priv fn parse_partial(mut p: TemplateParser, variable: Option<TemplateVariable>,
     if p.depth > 50 {
         body.push(.Literal { pieces: literal("(loop)") })
     } else {
-        let source = std.sys.Fs.read_text(path) catch {
-            _ => {
+        let file = if path.contains("/") { path[(path.rfind("/") ?? 0) + 1..path.len()].clone() } else { path.clone() }
+        let found = !p.builtin
+        let source = ""
+        if found {
+            source = std.sys.Fs.read_text(path) catch {
+                // A partial that is not a file may be a built-in one.
+                std.sys.IoError { .. } => {
+                    found = false
+                    ""
+                }
+                std.Malformed { .. } => {
+                    template_expected(mut p, "The partial $path is not valid UTF-8.")
+                    fail template_failure(mut p)
+                }
+            }
+        }
+        if !found {
+            let .Some(text) = builtin_template(file) else {
                 template_expected(mut p, "Could not read the partial $path.")
                 fail template_failure(mut p)
             }
+            source = text.clone()
         }
         if source.ends_with("\n") { source = source[0..source.len() - 1].clone() }
         let outer_chars = std.mem.replace(mut p.chars, template_chars(source))

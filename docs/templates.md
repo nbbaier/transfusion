@@ -41,6 +41,45 @@ partial names, and raw content in the document passes through unchanged.
 
 `KEY:VALUE` works like `KEY=VALUE`. A key alone is set to `true`.
 
+The HTML writer also sets the variables Pandoc's writer sets. A field or
+variable of the same name replaces each.
+
+| Variable | Value |
+| --- | --- |
+| `pagetitle` | The title as plain text. Without a title, the first input's name without its extension, or `-` for standard input |
+| `author-meta`, `date-meta`, `description-meta` | The authors, the date as `YYYY-MM-DD` if Pandoc can read it, and the description, as plain text |
+| `math` | The element that loads MathJax, if the document has math |
+| `mathjax`, `mathjaxurl` | True, and the MathJax address |
+| `abstract-title` | "Abstract" in the document's language, from Pandoc's translations |
+| `document-css` | True unless `css` is set |
+| `csl-css`, `csl-entry-spacing` | Set when the document has a bibliography division |
+| `html5`, `idprefix`, `quotes`, `table-caption-below` | True, empty, false and false |
+| `transfusion-version` | Transfusion's version |
+
+`pandoc-version` is not set.
+
+## Standalone pages
+
+`-s` fills Pandoc's default HTML template and writes a complete page.
+
+```sh
+./transfusion menu.md -s -o menu.html
+./transfusion menu.md -s -c menu.css -M title=Menu -M lang=fr -o menu.html
+./transfusion -D html > page.html
+```
+
+The page is what `pandoc -s --math-method=mathjax` writes, except for the
+line that names the generator. The built-in templates are Pandoc 3.15's,
+kept in [data/templates](../data/templates). `-D html` prints the one for
+HTML. To change it, save it, edit it and pass it with `--template`.
+
+A template named with `--template` that is not a file is looked for among
+the built-in ones, so `--template default.html5` works. A partial that is
+not beside the template is looked for there too, as in Pandoc.
+
+`-s` with `-t latex` or `-t typst` fails for now. The writers do not set
+the variables those templates need yet.
+
 ## Syntax
 
 <!-- Parser in lib/template.blood, renderer in lib/template_render.blood -->

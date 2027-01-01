@@ -138,7 +138,9 @@ They cover LaTeX and Typst the same way. See [LaTeX output](latex.md#test-agains
   writes MathML by default. The fragment includes no scripts. Supply
   MathJax in the host page to typeset it.
 - Raw `html`, `html4` and `html5` pass through in both block and inline
-  positions. Other raw formats are omitted. **Use trusted input.** The
+  positions. Raw LaTeX that is a math environment, such as `equation` or
+  `align`, or a `\ref` or `\eqref`, is written as math for MathJax.
+  Other raw formats are omitted. **Use trusted input.** The
   writer does not sanitize HTML, CSS or URLs.
 - Notes are numbered in rendering order with return links in an endnotes
   section.
@@ -171,6 +173,8 @@ The writer differs from Pandoc 3.15 in these cases. The
 - **A semicolon inside quotes or parentheses in a cell's `style`**, as in
   a `data:` address, stays in the value when the cell's alignment is
   added. Pandoc cuts the value there.
+- **A standalone page names Transfusion as its generator**, where
+  Pandoc's names Pandoc. `pandoc-version` is not set.
 - **Video, audio and other media** are written as `<img>`. Pandoc chooses
   `<video>`, `<audio>` or `<embed>` by the file extension.
 - **A division with `wrapper="1"`** stays a division. Pandoc removes it

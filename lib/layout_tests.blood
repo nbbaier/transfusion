@@ -30,14 +30,14 @@ test "break lines at spaces to keep within the line length" {
 
 test "wrap each output format as Pandoc does" {
     let doc = read_gfm("One two three four five six seven. A [link](https://example.com/long \"T\") here.\nsoft break\n")
-    let narrow = WriterOptions { wrap: .Auto, columns: 30 }
+    let narrow = WriterOptions { mathjax: MATHJAX_URL, wrap: .Auto, columns: 30 }
     assert render_html_with(doc, narrow) == "<p>One two three four five six\nseven. A <a\nhref=\"https://example.com/long\"\ntitle=\"T\">link</a> here. soft\nbreak</p>\n"
     assert render_latex_with(doc, narrow) == "One two three four five six\nseven. A\n\\href{https://example.com/long}{link}\nhere. soft break\n"
     assert render_typst_with(doc, narrow) == "One two three four five six\nseven. A\n#link(\"https://example.com/long\")[link]\nhere. soft break\n"
-    let kept = WriterOptions { wrap: .Preserve, columns: 30 }
+    let kept = WriterOptions { mathjax: MATHJAX_URL, wrap: .Preserve, columns: 30 }
     assert render_html_with(doc, kept) == "<p>One two three four five six seven. A <a href=\"https://example.com/long\" title=\"T\">link</a> here.\nsoft break</p>\n"
     assert render_latex_with(doc, kept) == "One two three four five six seven. A \\href{https://example.com/long}{link} here.\nsoft break\n"
     assert render_typst_with(doc, kept) == "One two three four five six seven. A #link(\"https://example.com/long\")[link] here.\nsoft break\n"
-    assert render_html(doc) == render_html_with(doc, WriterOptions { wrap: .None, columns: 30 })
+    assert render_html(doc) == render_html_with(doc, WriterOptions { mathjax: MATHJAX_URL, wrap: .None, columns: 30 })
     assert writer_options().columns == 72
 }

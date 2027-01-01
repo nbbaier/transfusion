@@ -74,7 +74,12 @@ priv fn render_block(block: Block, mut html: str, mut notes: Footnotes) {
             html.push("</code></pre>")
         }
         .RawBlock { content } => {
-            if is_html(content.first) { push_html_raw(content.second, mut html, notes.marks) }
+            if is_html(content.first) {
+                push_html_raw(content.second, mut html, notes.marks)
+            } else if raw_math(content.first, content.second) is .Some(.DisplayMath) {
+                notes.used.math = true
+                render_math(Pair { first: .DisplayMath, second: content.second.clone() }, mut html, notes.marks)
+            }
         }
         .Table { table } => render_table(table, mut html, mut notes),
         .Figure { figure } => render_figure(figure, mut html, mut notes),
@@ -139,6 +144,13 @@ priv fn render_division(attr: Attr, blocks: [Block], mut html: str, mut notes: F
     if render_section_division(attr, blocks, mut html, mut notes) { return }
     let shown = attr.clone()
     let bibliography = attr.identifier == "refs" || attr.classes.contains("csl-bib-body")
+    if bibliography {
+        notes.used.bibliography = true
+        notes.used.entry_spacing = match attribute_value(attr, "entry-spacing") {
+            .Some(text) => (try std.num.parse_i64(text)).ok(),
+            .None => .None,
+        }
+    }
     let entry = attr.classes.contains("csl-entry")
     let column = attr.classes.contains("column")
     let attributes: Vec<Pair<str, str>> = []
@@ -210,6 +222,21 @@ priv fn render_math(content: Pair<MathType, str>, mut html: str, marks: HtmlMark
     let source = escape_text(content.second)
     push_html_text(if display { "\\[$source\\]" } else { "\\($source\\)" }, mut html, marks)
     html.push("</span>")
+}
+
+priv const MATHJAX_ENVIRONMENTS: str = " align align* alignat alignat* aligned alignedat array Bmatrix bmatrix cases CD eqnarray eqnarray* equation equation* gather gather* gathered matrix multline multline* pmatrix prooftree smallmatrix split subarray Vmatrix vmatrix "
+
+// Raw LaTeX that Pandoc hands to MathJax: a math environment as display
+// math, and `\ref` or `\eqref` as inline math.
+priv fn raw_math(format: str, source: str) -> Option<MathType> {
+    if format != "latex" && format != "tex" { return .None }
+    if source.starts_with("\\begin{") {
+        let end = source.find("}") ?? source.len()
+        let name = source[7..end]
+        if !name.contains(" ") && MATHJAX_ENVIRONMENTS.contains(" $name ") { return .Some(.DisplayMath) }
+    }
+    if source.starts_with("\\ref{") || source.starts_with("\\eqref{") { return .Some(.InlineMath) }
+    .None
 }
 
 priv fn is_html(format: str) -> bool {

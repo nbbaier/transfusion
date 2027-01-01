@@ -136,9 +136,15 @@ printf '<title>$title$</title>\n<main>\n  $body$\n</main>\n' > page.html
 printf '# Tea\n\nServed *hot*.\n' | ./transfusion -f gfm -t html --template page.html -M title=Menu
 ```
 
+`-s` writes a complete HTML page from Pandoc's default template, which is
+built in. `-c` links a style sheet in place of the default styles.
+
+```sh
+printf '# Tea\n\nServed *hot*.\n' | ./transfusion -f gfm -t html -s -M title=Menu -o menu.html
+```
+
 See [Templates](docs/templates.md) for the syntax, the variables and the
-differences from Pandoc. Pandoc's default templates and `-s` are not
-included yet.
+differences from Pandoc. `-s` does not work for LaTeX and Typst yet.
 
 ## Verify
 
@@ -167,3 +173,12 @@ python3 -B -m unittest discover -s tests
 - [Changelog](CHANGELOG.md) records what changes between releases.
 - [Command-line options](docs/options.md) lists the Pandoc options that work, the exit codes and what is planned.
 - [Compatibility plan](docs/compatibility.md) describes how to test the filter and the HTML, LaTeX and Typst writers against Pandoc.
+
+## License
+
+Transfusion is free software under the GNU General Public License, version
+2 or later. See [LICENSE](LICENSE). It is a port of parts of Pandoc, which
+uses the same license. [Third-party notices](THIRD-PARTY-NOTICES.md) lists
+the other work it includes.
+
+Copyright (C) 2026 Nico Baier.

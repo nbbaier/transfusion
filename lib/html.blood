@@ -2,7 +2,7 @@ namespace transfusion
 
 /// Render a fragment from trusted Pandoc input. Raw HTML passes through.
 pub fn render_html(doc: Document) -> str {
-    render_html_with(doc, WriterOptions { wrap: .None, columns: 0 })
+    render_html_with(doc, WriterOptions { mathjax: MATHJAX_URL, wrap: .None, columns: 0 })
 }
 
 /// Like `render_html`, with Pandoc's line wrapping.
@@ -92,6 +92,7 @@ priv fn push_html_raw(text: str, mut html: str, marks: HtmlMarks) {
 }
 
 priv struct Footnotes {
+    used: HtmlUse,
     marks: HtmlMarks,
     prefix: str,
     bodies: Vec<str>,
@@ -101,7 +102,7 @@ priv struct Footnotes {
 
 priv fn render_fragment(doc: Document, prefix: str, marks: HtmlMarks) -> str {
     let html = ""
-    let notes = Footnotes { marks, prefix: prefix.clone(), bodies: [], in_link: false, deferred: "" }
+    let notes = Footnotes { used: HtmlUse { math: false, bibliography: false, entry_spacing: .None }, marks, prefix: prefix.clone(), bodies: [], in_link: false, deferred: "" }
     render_sequence(sectioned(doc.blocks), "", mut html, mut notes)
     // The notes follow on a new line, whatever the body ends with. Without
     // notes a final raw block can supply the last line break, and an empty
@@ -122,12 +123,13 @@ priv struct HtmlPage {
     // The written metadata values, in the order of `meta_leaves`.
     meta: Vec<str>,
     body: str,
+    used: HtmlUse,
 }
 
 // Metadata is written before the body, so its notes are numbered first.
 // Neither ends with the line break that a fragment has.
 priv fn html_page(doc: Document, leaves: Vec<MetaLeaf>, prefix: str, marks: HtmlMarks) -> HtmlPage {
-    let notes = Footnotes { marks, prefix: prefix.clone(), bodies: [], in_link: false, deferred: "" }
+    let notes = Footnotes { used: HtmlUse { math: false, bibliography: false, entry_spacing: .None }, marks, prefix: prefix.clone(), bodies: [], in_link: false, deferred: "" }
     let meta: Vec<str> = []
     for leaf in leaves {
         let html = ""
@@ -147,7 +149,7 @@ priv fn html_page(doc: Document, leaves: Vec<MetaLeaf>, prefix: str, marks: Html
         render_endnotes(mut body, notes)
         body = body[0..body.len() - 1].clone()
     }
-    HtmlPage { meta: move meta, body: move body }
+    HtmlPage { meta: move meta, body: move body, used: notes.used }
 }
 
 priv fn render_blocks(blocks: [Block], mut html: str, mut notes: Footnotes) {
@@ -271,8 +273,19 @@ priv fn render_inline_items(items: [Inline], mut html: str, mut notes: Footnotes
             }
             .Image { content } => render_image(content, mut html),
             .Code { content } => render_code(content, mut html),
-            .Math { content } => render_math(content, mut html, notes.marks),
-            .RawInline { content } => if is_html(content.first) { push_html_raw(content.second, mut html, notes.marks) },
+            .Math { content } => {
+                notes.used.math = true
+                render_math(content, mut html, notes.marks)
+            }
+            .RawInline { content } => {
+                if is_html(content.first) {
+                    push_html_raw(content.second, mut html, notes.marks)
+                } else if raw_math(content.first, content.second) is .Some(kind) {
+                    // MathJax reads a LaTeX math environment or reference.
+                    notes.used.math = true
+                    render_math(Pair { first: kind, second: content.second.clone() }, mut html, notes.marks)
+                }
+            }
             .Cite { content } => {
                 let ids: Vec<str> = []
                 for citation in content.first { ids.push(citation.id.clone()) }
