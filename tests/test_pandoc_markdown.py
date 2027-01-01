@@ -24,7 +24,7 @@ def blocks(text):
 
 class PandocMarkdown(unittest.TestCase):
     def test_stored_documents(self):
-        self.assertGreaterEqual(len(sources()), 17)
+        self.assertGreaterEqual(len(sources()), 19)
         for source in sources():
             with self.subTest(source=source.name):
                 result = subprocess.run([CLI, "-f", "markdown", "-t", "json", str(source)], capture_output=True)
@@ -159,6 +159,26 @@ class PandocMarkdown(unittest.TestCase):
         self.assertEqual(blocks("    a\n\n     b\n\nc\n")[0], {"t": "CodeBlock", "c": [["", [], []], "a\n\n b"]})
         self.assertEqual(blocks("a\n    b\n")[0]["t"], "Para")
 
+    def test_fenced_code(self):
+        code = lambda identifier, classes, pairs, text: {"t": "CodeBlock", "c": [[identifier, classes, pairs], text]}
+        self.assertEqual(blocks("```\na\n\n b\n```\n"), [code("", [], [], "a\n\n b")])
+        self.assertEqual(blocks("~~~ Python\na\n~~~~\n"), [code("", ["python"], [], "a")])
+        self.assertEqual(blocks('``` {.haskell .numberLines startFrom="10"}\na\n```\n'),
+                         [code("", ["haskell", "numberLines"], [["startFrom", "10"]], "a")])
+        self.assertEqual(blocks("```c++ {#i .b}\na\n```\n"), [code("i", ["cpp", "b"], [], "a")])
+        # Only a fence at least as long closes one, and only of the same kind.
+        self.assertEqual(blocks("````\n```\n~~~~\n````\n"), [code("", [], [], "```\n~~~~")])
+        # A fence that is never closed is not code.
+        self.assertEqual(blocks("```\na\n")[0]["t"], "Para")
+        # Backticks end a paragraph. Tildes do not.
+        self.assertEqual([block["t"] for block in blocks("a\n```\nb\n```\n")], ["Para", "CodeBlock"])
+        self.assertEqual([block["t"] for block in blocks("a\n~~~\nb\n~~~\n")], ["Para"])
+
+    def test_raw_attribute(self):
+        self.assertEqual(blocks("```{=html}\n<b>\n```\n"), [{"t": "RawBlock", "c": ["html", "<b>"]}])
+        self.assertEqual(blocks("`<b>`{=html}\n")[0]["c"], [{"t": "RawInline", "c": ["html", "<b>"]}])
+        self.assertEqual(blocks("`a`{.b}\n")[0]["c"], [{"t": "Code", "c": [["", ["b"], []], "a"]}])
+
     def test_line_endings_and_tabs(self):
         self.assertEqual(blocks("a\r\nb\r\n"), blocks("a\nb\n"))
         self.assertEqual(blocks("a\tb"), blocks("a b\n"))
@@ -212,6 +232,11 @@ class PandocMarkdown(unittest.TestCase):
             "quoted lines": "> line\n" * 50000,
             "code lines": "    code\n" * 50000,
             "long numeral": "M" * 50000 + ". a\n",
+            "unclosed fences": "```a\n" * 50000,
+            "shorter and shorter fences": "".join("`" * (3 + (1500 - index) % 1500) + "\n" for index in range(1500)),
+            "fences after items": "- a\n```a\n" * 20000,
+            "fences in brackets": "[a\n```b\n] " * 20000,
+            "long code": "```\n" + "line\n" * 100000 + "```\n",
             "many links": 'A [link](https://example.com/a "title"), *emphasis* and "a quotation". ' * 5000,
         }
         for name, text in cases.items():
@@ -224,7 +249,7 @@ class PandocMarkdown(unittest.TestCase):
 
     def test_odd_input_does_not_crash(self):
         for text in ("\x00", "\\", "&", "`", "#", "# {", "{#", "*\n", "_", "a\n=", "\n\n\n", " ", "\t", "\ufffe", "\u2028", "# \\", "``` `", "&#x110000;", "&#;",
-                     "[", "]", "[]", "[]()", "![", "![]", "[a](", "[a]:", "[]:", "<", "<a@", "<http:", "\"", "'", "~~", "^", "[a]{", "[a][", "[\n\n]",
+                     "[", "]", "[]", "[]()", "![", "![]", "[a](", "[a]:", "[]:", "<", "<a@", "<http:", "\"", "'", "~~", "^", "[a]{", "[a][", "[\n\n]", "```", "```\n", "```\n```", "~~~a", "```{", "```{=", "`a`{=", "`a`{=x",
                      "-", "- ", "-\n-", "1.", "1. ", "(", "(1", "#.", ">", "> ", ">\n>", "    ", "    a", "- >", "> -", "- - -", "-   \n\n\n    a"):
             with self.subTest(text=text):
                 result = read(text)

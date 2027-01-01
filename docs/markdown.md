@@ -48,6 +48,8 @@ grammars differ. For example, `a_b_c` has no emphasis here, and
 | Check boxes | `- [ ]` and `- [x]` become ☐ and ☒ |
 | Block quotes | Lines that start with `>`. A line without the mark goes on with the quoted paragraph. A blank line before the quote is needed |
 | Indented code | Lines indented by four spaces or a tab, after a blank line |
+| Fenced code | Between lines of three or more backticks or tildes. The closing line must be at least as long. The opening line may name a language, give `{#id .class key=value}`, or both. A backtick fence ends a paragraph without a blank line. A fence that is never closed is not code |
+| Raw content | `{=format}` on a fenced block or after inline code passes the text through as raw content in that format |
 | Smart punctuation | Straight quotes become quotations, `--` an en dash, `---` an em dash and `...` an ellipsis. A quote that opens nothing is an apostrophe or a closing mark. A space after an abbreviation such as `Mr.` or `e.g.` becomes a non-breaking space |
 
 Pandoc's extensions for these are `auto_identifiers`, `header_attributes`,
@@ -55,13 +57,14 @@ Pandoc's extensions for these are `auto_identifiers`, `header_attributes`,
 `all_symbols_escapable`, `escaped_line_breaks`, `shortcut_reference_links`,
 `implicit_header_references`, `link_attributes`, `inline_code_attributes`,
 `bracketed_spans`, `implicit_figures`, `strikeout`, `superscript`,
-`subscript`, `smart`, `fancy_lists`, `startnum`, `task_lists` and
-`blank_before_blockquote`. They cannot be switched off yet.
+`subscript`, `smart`, `fancy_lists`, `startnum`, `task_lists`,
+`blank_before_blockquote`, `fenced_code_blocks`, `backtick_code_blocks`,
+`fenced_code_attributes` and `raw_attribute`. They cannot be switched off
+yet.
 
 ## What is not read yet
 
-Definition lists, example lists, line blocks, fenced code blocks,
-footnotes, citations, math, raw HTML and TeX, divisions, HTML spans,
+Definition lists, example lists, line blocks, footnotes, citations, math, raw HTML and TeX, divisions, HTML spans,
 metadata and tables. Each has an issue in the
 [v0.7 milestone](https://github.com/nbbaier/transfusion/milestone/7).
 

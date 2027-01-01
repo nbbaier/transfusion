@@ -57,3 +57,10 @@ test "read Pandoc Markdown lists and quotes" {
     assert doc.blocks[3] == .CodeBlock { content: Pair { first: no_attr(), second: "g" } }
     assert doc.blocks.len() == 4
 }
+
+test "read Pandoc Markdown fenced code" {
+    let doc = read_markdown("``` Python {.b}\nx\n````\n\n~~~{=html}\n<b>\n~~~\n\n`y`{=tex}\n")
+    assert doc.blocks[0] == .CodeBlock { content: Pair { first: Attr { identifier: "", classes: ["python", "b"], attributes: [] }, second: "x" } }
+    assert doc.blocks[1] == .RawBlock { content: Pair { first: "html", second: "<b>" } }
+    assert doc.blocks[2] == .Para { inlines: Inlines { items: [.RawInline { content: Pair { first: "tex", second: "y" } }] } }
+}
