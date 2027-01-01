@@ -83,11 +83,22 @@ def document_of(blocks):
     return json.dumps({"pandoc-api-version": [1, 24], "meta": {}, "blocks": blocks}).encode()
 
 
+# Formulas whose comment Pandoc lets swallow the closing delimiter, and our
+# LaTeX for each. See docs/latex.md.
+MATH_COMMENTS = {
+    "x % a \\%": "\\(x % a \\%\n\\)\n",
+    "x \\\\% c": "\\(x \\\\% c\n\\)\n",
+}
+
+
+def formula(source):
+    block = {"t": "Para", "c": [{"t": "Math", "c": [{"t": "InlineMath"}, source]}]}
+    return json.dumps({"pandoc-api-version": [1, 24], "meta": {}, "blocks": [block]}).encode()
+
+
 # Documented in docs/latex.md and docs/typst.md. Expected text is our output.
 DIFFERENCES = {
-    "latex": {
-        "```\n\\end{verbatim}\n```\n": "\\begin{verbatim}\n\\end{verbatim}\n\\end{verbatim}\n",
-    },
+    "latex": {},
     "typst": {
         "![](data:image/png;base64,AAAA)\n": '#box(image("data:image/png;base64,AAAA"))\n',
         "$x^2$\n": '#raw(lang: "latex", "x^2")\n',
@@ -153,6 +164,27 @@ class StandaloneWriter(unittest.TestCase):
             with self.subTest(to=to):
                 self.assertEqual(convert(source, to, "gfm").decode(), expected[to])
 
+    def test_latex_refuses_code_that_ends_its_environment(self):
+        # LaTeX would end the block early. Pandoc avoids it with highlighted output.
+        code = {"t": "CodeBlock", "c": [["", [], []], "a\n\\end{verbatim}\nb"]}
+        noted = {"t": "Para", "c": [{"t": "Note", "c": [{"t": "CodeBlock", "c": [["", [], []], "\\end{Verbatim}"]}]}]}
+        for block, name in ((code, "verbatim"), (noted, "Verbatim")):
+            with self.subTest(name):
+                document = json.dumps({"pandoc-api-version": [1, 24], "meta": {}, "blocks": [block]}).encode()
+                result = subprocess.run([CLI, "-t", "latex"], input=document, env={}, capture_output=True)
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(result.stdout, b"")
+                self.assertIn(f"\\end{{{name}}}", result.stderr.decode())
+                self.assertEqual(subprocess.run([CLI, "-t", "html"], input=document, env={}, capture_output=True).returncode, 0)
+
+    def test_math_comments_do_not_swallow_the_delimiter(self):
+        for source, expected in MATH_COMMENTS.items():
+            with self.subTest(source=source):
+                self.assertEqual(convert(formula(source), "latex").decode(), expected)
+        for source in ("a \\% b", "a \\\\\\% b"):
+            with self.subTest(source=source):
+                self.assertEqual(convert(formula(source), "latex").decode(), f"\\({source}\\)\n")
+
     def test_empty_document(self):
         document = b'{"pandoc-api-version":[1,24],"meta":{},"blocks":[]}'
         for to in FORMATS:
@@ -192,6 +224,11 @@ class PandocReference(unittest.TestCase):
         for name, (blocks, expected) in HTML_DIFFERENCES.items():
             with self.subTest(name):
                 self.assertNotEqual(pandoc(document_of(blocks), "html").decode(), expected)
+
+    def test_math_comments_differ_from_pandoc(self):
+        for source, expected in MATH_COMMENTS.items():
+            with self.subTest(source=source):
+                self.assertNotEqual(pandoc(formula(source), "latex").decode(), expected)
 
     def test_documented_differences(self):
         for to, table in DIFFERENCES.items():

@@ -18,7 +18,24 @@ pub fn render_latex_with(doc: Document, options: WriterOptions) -> str {
     text
 }
 
+/// What would stop the LaTeX written for a document from compiling. Each
+/// entry is a sentence for the person who wrote the document. Check this
+/// before `render_latex`, which writes the document all the same.
+pub fn latex_problems(doc: Document) -> Vec<str> {
+    let state = new_latex(WriterOptions { wrap: .None, columns: 0 })
+    for leaf in meta_leaves(doc.meta) {
+        match leaf {
+            .Inlines { items } => { let _ = latex_inline_items(items, mut state) }
+            .Blocks { blocks } => { let _ = latex_blocks(blocks, mut state) }
+        }
+    }
+    let _ = latex_blocks(sectioned(rewritten_blocks(doc.blocks, .BigNotesRaised)), mut state)
+    state.problems.clone()
+}
+
 priv struct Latex {
+    // What would stop the output from compiling.
+    problems: Vec<str>,
     // Whether a soft break stays a line break.
     preserve: bool,
     in_note: bool,
@@ -42,6 +59,7 @@ priv struct Latex {
 
 priv fn new_latex(options: WriterOptions) -> Latex {
     Latex {
+        problems: [],
         preserve: options.wrap is .Preserve,
         in_note: false,
         external_notes: false,

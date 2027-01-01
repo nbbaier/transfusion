@@ -448,6 +448,14 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std
         }
     }
     set_metadata(mut doc, options.metadata)
+    if options.to == "latex" {
+        // Do not write LaTeX that is known not to compile.
+        let problems = transfusion.latex_problems(doc)
+        if !problems.is_empty() {
+            for problem in problems { std.sys.Stdio.eprintln("$problem Transfusion cannot write this as LaTeX yet.") }
+            return 1
+        }
+    }
     if template is .Some(template) {
         let variables = template_variables(options)
         let text = if options.to == "html" {

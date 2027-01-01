@@ -26,6 +26,10 @@ Changes that affect people who use Transfusion. The newest release is first.
   with `JSON parse error`. A bad option points to `--help` and no longer
   prints the usage line.
 
+- **LaTeX output is refused when it would not compile.** A code block
+  that contains `\end{verbatim}` makes `-t latex` fail with a message
+  where it wrote broken LaTeX before.
+
 ### Added
 
 - `--template`, `-M` and `-V` fill Pandoc templates. See [Templates](docs/templates.md).
