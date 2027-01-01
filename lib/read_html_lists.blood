@@ -120,7 +120,9 @@ priv fn rh_definitions(mut reader: HtmlReader, id: u64, mut out: HtmlBlocks) {
     rh_flush(mut out)
     let parts: Vec<u64> = []
     rh_definition_parts(reader.tree, id, mut parts)
-    if !rh_definitions_regular(reader, parts) {
+    // Pandoc reads an empty list only from `<dl></dl>`.
+    let blank = parts.is_empty() && !reader.tree.nodes[id].children.is_empty()
+    if blank || !rh_definitions_regular(reader, parts) {
         rh_block_children(mut reader, id, mut out)
         rh_flush(mut out)
         return

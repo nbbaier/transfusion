@@ -82,9 +82,18 @@ priv fn rh_attribute_key(name: str) -> str {
 }
 
 /// The value of the first of `names` that a `style` attribute sets, as
-/// Pandoc reads it. It reads `name: value` rules and gives up on the whole
-/// attribute when one is cut short.
+/// Pandoc reads it.
 priv fn rh_style(style: str, names: [str]) -> Option<str> {
+    let rules = rh_style_rules(style)
+    for name in names {
+        if rh_lookup(rules, name) is .Some(value) { return .Some(value) }
+    }
+    .None
+}
+
+/// The `name: value` rules of a `style` attribute as Pandoc reads them.
+/// It gives up on the whole attribute when a rule is cut short.
+priv fn rh_style_rules(style: str) -> Vec<Pair<str, str>> {
     let rules: Vec<Pair<str, str>> = []
     let chars: Vec<std.text.Char> = []
     for c in style.chars() { chars.push(c) }
@@ -95,23 +104,19 @@ priv fn rh_style(style: str, names: [str]) -> Option<str> {
             std.text.push_char(mut name, chars[at])
             at += 1
         }
-        if at == chars.len() { return .None }
+        if at == chars.len() { return [] }
         at += 1
         let value = ""
         while at < chars.len() && chars[at] != ':' && chars[at] != ';' {
             std.text.push_char(mut value, chars[at])
             at += 1
         }
-        if value.is_empty() { return .None }
+        if value.is_empty() { return [] }
         if at < chars.len() && chars[at] == ';' { at += 1 }
         while at < chars.len() && is_space_character(chars[at]) { at += 1 }
         rules.push(Pair { first: rh_stripped(name), second: rh_stripped(value) })
     }
-    if rules.is_empty() { return .None }
-    for name in names {
-        if rh_lookup(rules, name) is .Some(value) { return .Some(value) }
-    }
-    .None
+    rules
 }
 
 /// `text` without the spaces, tabs and line ends around it.

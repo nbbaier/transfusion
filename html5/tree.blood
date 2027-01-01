@@ -18,6 +18,9 @@ pub struct Node {
     pub ns: Namespace
     pub parent: u64
     pub children: Vec<u64>
+    /// Whether the parser added the element itself, for a start tag the
+    /// source leaves out, such as `tbody` around the rows of a table.
+    pub implied: bool
 }
 
 /// A rule of the standard that the builder leaves out.

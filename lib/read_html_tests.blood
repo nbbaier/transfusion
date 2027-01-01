@@ -163,3 +163,55 @@ test "read HTML definition lists" {
     assert rh_integer("0x10") == .None
     assert rh_integer("") == .None
 }
+
+test "read HTML tables" {
+    let doc = read_html("<table id=t><caption>c</caption><col width=25%><col width=3*><tr><th>a<th>b<tr><td align=right rowspan=5>1<td colspan=4 style='color: red; text-align: center'>2</table>")
+    let .Table { table } = doc.blocks[0] else {
+        assert false
+        return
+    }
+    assert table.attr.identifier == "t"
+    assert table.caption.values.second.items == [.Plain { inlines: Inlines { items: [.Str { text: "c" }] } }]
+    assert table.columns.len() == 5
+    assert table.columns[0] == Pair { first: .AlignRight, second: .ColWidth { width: 0.25 } }
+    assert table.columns[1] == Pair { first: .AlignCenter, second: .ColWidth { width: 0.75 } }
+    assert table.columns[4] == Pair { first: .AlignCenter, second: .ColWidthDefault }
+    // The head row is padded to five columns.
+    assert table.head.values.second[0].values.second.len() == 5
+    assert table.head.values.second.len() == 1
+    assert table.bodies.len() == 1 && table.bodies[0].row_header_columns == 0
+    let cells = table.bodies[0].rows[0].values.second
+    assert cells.len() == 2
+    assert cells[0].row_span == 1 && cells[1].col_span == 4
+    assert cells[1].alignment == .AlignCenter
+    assert cells[1].attr.attributes == [Pair { first: "style", second: "color: red" }]
+}
+
+test "read HTML table bodies, row headers and what is not a table" {
+    let doc = read_html("<table><tbody class=b><tr><th>h<th>i<tr><th>r<td>1<tr><th>s<td>2<tfoot><tr><td>f</table><table><caption>c</caption></table>")
+    let .Table { table } = doc.blocks[0] else {
+        assert false
+        return
+    }
+    assert table.head.values.second.is_empty()
+    assert table.bodies[0].attr.classes == ["b"]
+    assert table.bodies[0].head.len() == 1 && table.bodies[0].rows.len() == 2
+    assert table.bodies[0].row_header_columns == 1
+    assert table.foot.values.second.len() == 1
+    // The foot is padded to two columns.
+    assert table.foot.values.second[0].values.second.len() == 2
+    assert doc.blocks[1] == .Plain { inlines: Inlines { items: [.Str { text: "c" }] } }
+}
+
+test "read HTML figures" {
+    let doc = read_html("<figure id=f><figcaption>one</figcaption><p>x</p><figcaption>two</figcaption></figure>")
+    let caption: Vec<Block> = [
+        .Plain { inlines: Inlines { items: [.Str { text: "one" }] } },
+        .Plain { inlines: Inlines { items: [.Str { text: "two" }] } },
+    ]
+    assert doc.blocks == [.Figure { figure: Triple {
+        first: Attr { identifier: "f", classes: [], attributes: [] },
+        second: Caption { values: Pair { first: .None, second: Blocks { items: move caption } } },
+        third: Blocks { items: [.Para { inlines: Inlines { items: [.Str { text: "x" }] } }] },
+    } }]
+}
