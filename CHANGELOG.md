@@ -32,6 +32,13 @@ Changes that affect people who use Transfusion. The newest release is first.
 
 ### Added
 
+- `-s -t typst` writes a Typst document from Pandoc's default template,
+  with the title block, authors and affiliations, language and region,
+  page and font settings and the bibliography.
+  See [Standalone documents](docs/typst.md#standalone-documents).
+- `tools/compile_typst.py` compiles the Typst for every fixture.
+- A language tag written with an underscore, such as `de_AT`, now finds
+  the word for "Abstract" in that language.
 - `-s -t latex` writes a LaTeX document that is ready to compile, from
   Pandoc's default template. The writer reports the packages the body
   needs. `documentclass`, `classoption`, `geometry`, `fontsize`, `lang`

@@ -7,7 +7,7 @@ import unittest
 
 from standalone_fixtures import CASES, PANDOC, ROOT, STANDALONE, pandoc, stored
 from test_writers import SPECIFICATIONS, specification_document
-from writer_fixtures import SOURCES, writer_input
+from writer_fixtures import SOURCES, reference_input, writer_input
 
 
 CLI = str(ROOT / "transfusion")
@@ -107,6 +107,13 @@ class StandalonePage(unittest.TestCase):
         self.assertIn("{babel}", page)
         self.assertIn("  ngerman,\n  english,\n", page)
 
+    def test_typst_bibliography_names_are_plain(self):
+        # Pandoc escapes the name as markup inside a string, which Typst rejects.
+        meta = {"bibliography": {"t": "MetaInlines", "c": [{"t": "Str", "c": "my_refs.bib"}]}}
+        document = json.dumps({"pandoc-api-version": [1, 24], "meta": meta, "blocks": []}).encode()
+        page = run(["-f", "json", "-t", "typst", "-s"], document).stdout.decode()
+        self.assertIn('#bibliography(("my_refs.bib"))', page)
+
     def test_csquotes_false_is_false(self):
         # Pandoc takes the field for true and writes \enquote without the package.
         quoted = {"t": "Para", "c": [{"t": "Quoted", "c": [{"t": "DoubleQuote"}, [{"t": "Str", "c": "q"}]]}]}
@@ -119,7 +126,6 @@ class StandalonePage(unittest.TestCase):
 
     def test_failures(self):
         cases = [
-            (["plain.json", "-s", "-t", "typst"], 6, "not supported yet"),
             (["plain.json", "-s", "--math-method=katex"], 6, "not supported yet"),
             (["plain.json", "-s", "--math-method=nope"], 6, "Unknown math method"),
             (["plain.json", "-H", "missing.html"], 1, "missing.html"),
@@ -156,18 +162,19 @@ class PandocReference(unittest.TestCase):
             ours = run(options, document)
             self.assertEqual(ours.returncode, 0, ours.stderr.decode())
             reference = subprocess.check_output(
-                ["pandoc", *options, *(PANDOC if to == "html" else PANDOC[1:])], input=document, stderr=subprocess.DEVNULL
+                ["pandoc", *options, *(PANDOC if to == "html" else PANDOC[1:] if to == "latex" else ())],
+                input=reference_input(document, to), stderr=subprocess.DEVNULL,
             )
             self.assertEqual(ours.stdout.decode(), as_ours(reference.decode()), wrap)
 
     def test_writer_fixtures(self):
-        for to in ("html", "latex"):
+        for to in ("html", "latex", "typst"):
             for source in SOURCES:
                 with self.subTest(to=to, fixture=source.name):
                     self.compare(source.read_bytes(), to)
 
     def test_specification_examples(self):
-        for to in ("html", "latex"):
+        for to in ("html", "latex", "typst"):
             for name in SPECIFICATIONS:
                 with self.subTest(to=to, specification=name):
                     self.compare(specification_document(name), to)
@@ -177,6 +184,12 @@ class PandocReference(unittest.TestCase):
         reference = subprocess.check_output(["pandoc", *options], input=HEADING_IN_GERMAN).decode()
         self.assertIn("\\begin{otherlanguage}{ngerman}", reference)
         self.assertNotIn("{babel}", reference)
+
+    def test_typst_bibliography_differs_from_pandoc(self):
+        meta = {"bibliography": {"t": "MetaInlines", "c": [{"t": "Str", "c": "my_refs.bib"}]}}
+        document = json.dumps({"pandoc-api-version": [1, 24], "meta": meta, "blocks": []}).encode()
+        reference = subprocess.check_output(["pandoc", "-f", "json", "-t", "typst", "-s"], input=document).decode()
+        self.assertIn('"my\\_refs.bib"', reference)
 
     def test_dates(self):
         dates = [
@@ -193,7 +206,7 @@ class PandocReference(unittest.TestCase):
                 self.compare(json.dumps(document).encode())
 
     def test_languages(self):
-        for lang in ("fr", "fr-CA", "de-DE", "es-MX", "zh-Hant", "zh-Hans-CN", "ckb-Arab", "pt-BR", "EN-us", "x", "tlh", ""):
+        for lang in ("fr", "fr-CA", "de-DE", "es-MX", "zh-Hant", "zh-Hans-CN", "ckb-Arab", "pt-BR", "EN-us", "x", "tlh", "", "de_AT", "zh_Hant"):
             with self.subTest(lang=lang):
                 meta = {
                     "lang": {"t": "MetaString", "c": lang},

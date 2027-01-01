@@ -145,7 +145,8 @@ printf '# Tea\n\nServed *hot*.\n' | ./transfusion -f gfm -t html -s -M title=Men
 
 See [Templates](docs/templates.md) for the syntax, the variables and the
 differences from Pandoc. `-s -t latex` writes a document that is ready
-to compile. See [LaTeX](docs/latex.md). `-s` does not work for Typst yet.
+to compile, and `-s -t typst` does the same for Typst. See
+[LaTeX](docs/latex.md) and [Typst](docs/typst.md).
 
 ## Verify
 

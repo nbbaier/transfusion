@@ -80,8 +80,8 @@ not beside the template is looked for there too, as in Pandoc.
 `-s -t latex` fills Pandoc's default LaTeX template. See
 [LaTeX](latex.md#standalone-documents) for the variables it reads.
 
-`-s -t typst` fails for now. The Typst writer does not set the variables
-its template needs yet.
+`-s -t typst` fills Pandoc's default Typst template. See
+[Typst](typst.md#standalone-documents).
 
 ## Syntax
 

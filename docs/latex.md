@@ -65,8 +65,8 @@ installation and is not part of CI.
 python3 -B tools/compile_latex.py
 ```
 
-Of the 31 fixtures, 17 compile in both engines and one more in lualatex
-alone. The other 13 do not, and Pandoc writes the same LaTeX for each.
+Of the 32 fixtures, 17 compile in both engines and one more in lualatex
+alone. The other 14 do not, and Pandoc writes the same LaTeX for each.
 The script lists the cause of each. Most are input made to test edges,
 such as raw LaTeX that names an unknown command. Four could meet real
 documents:

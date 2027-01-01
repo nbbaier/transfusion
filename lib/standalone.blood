@@ -77,7 +77,7 @@ pub fn render_latex_document(doc: Document, template: Template, variables: Templ
 
 /// Fill a template with a Typst document, as `render_html_page` does for HTML.
 pub fn render_typst_document(doc: Document, template: Template, variables: TemplateValue, options: WriterOptions) -> str {
-    let state = Typst { term: false, preserve: options.wrap is .Preserve }
+    let state = new_typst(options)
     let docs: Vec<Vec<Piece>> = []
     for leaf in meta_leaves(doc.meta) {
         match leaf {
@@ -86,7 +86,8 @@ pub fn render_typst_document(doc: Document, template: Template, variables: Templ
         }
     }
     let body = typst_blocks(doc.blocks, mut state)
-    filled_document(template, doc.meta, docs, variables, move body, options)
+    let set = template_filling(variables)
+    filled_page(template, doc.meta, docs, variables, typst_defaults(doc.meta, state), typst_overrides(doc.meta, set), "", move body, options)
 }
 
 // A metadata value that a writer turns into text.
