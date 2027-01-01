@@ -175,4 +175,4 @@ Transfusion is free software under the GNU General Public License, version
 uses the same license. [Third-party notices](THIRD-PARTY-NOTICES.md) lists
 the other work it includes.
 
-Copyright (C) 2026 The Transfusion contributors.
+Copyright (C) 2026 Nico Baier.
