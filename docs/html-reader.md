@@ -52,6 +52,8 @@ elements.
 | `small` | A span with the class `small`. Its attributes are dropped |
 | `bdo` with `dir` | A span with `dir` |
 | `br` | A line break |
+| `a role="doc-noteref"` with `href="#…"` | A note. See [Notes](#notes) |
+| An element with `role="doc-endnotes"` | The notes, which move to their references. See [Notes](#notes) |
 | `script type="math/tex"` | Math, as MathJax 2 marks it. `mode=display` gives display math |
 | `math` with a TeX annotation | Math from the `annotation` with `encoding="application/x-tex"` that KaTeX and others write. `display="block"` gives display math |
 | `title`, `meta name`, `lang` | Metadata. See [Metadata](#metadata) |
@@ -140,6 +142,26 @@ line end before `</pre>` is removed.
   at least one row. Anything else, such as two captions, is not read as a
   table. Its content stands where the table was.
 
+### Notes
+
+The reader takes back the footnotes that Pandoc and Transfusion write.
+
+- A link with `role="doc-noteref"` whose `href` starts with `#` becomes
+  the note whose element has that `id`. Its own content, the number, is
+  dropped. Two references to one note give the note twice.
+- The notes are the children of each `ol` directly in the element with
+  `role="doc-endnotes"`, usually `<section class="footnotes">`. A note
+  holds blocks: several paragraphs, lists, code.
+- A link with `role="doc-backlink"` inside that element is dropped, and
+  so is an `hr` outside the notes themselves. When nothing else is left,
+  the element leaves nothing behind. Otherwise what is left stays in a
+  division with its attributes.
+- A reference without a note is an empty note. A note without a
+  reference is dropped.
+- Notes marked only with `epub:type`, as in EPUB, are not read as notes.
+  Pandoc reads them with the `epub_html_exts` extension, which `html`
+  leaves off.
+
 ### The main element
 
 As in Pandoc, a document with one `main` element, or one element with
@@ -157,10 +179,23 @@ class. With several such elements, they are kept and the rest is dropped.
   `http-equiv` or `charset` are not read.
 - `lang` on `html` or `body` is the `lang`.
 
+## Other elements
+
+Every element not in the table above is read in one of these ways.
+
+| Elements | What happens |
+| --- | --- |
+| `address`, `article`, `center`, `details`, `dir`, `fieldset`, `footer`, `form`, `hgroup`, `menu`, `nav`, `summary`, a `title` in the body, and a part of a list, table or figure outside one, such as `li`, `dt` or `figcaption` | The element is dropped and its content is read as blocks in its place |
+| `applet`, `area`, `audio`, `button`, `canvas`, `embed`, `map`, `noscript`, `object`, `output`, `progress`, `source`, `track`, `video` | The element is dropped and its content, which is what a browser shows when it cannot show the element, is read in its place. `noscript` is read as without scripting |
+| Any other element, such as `bdi`, `big`, `cite`, `data`, `dialog`, `font`, `label`, `legend`, `meter`, `option`, `picture`, `ruby`, `search`, `select`, `template`, `time` and custom elements | The tags are dropped and the content stays where it is, as inline content or as blocks |
+| `base`, `frame`, `frameset`, `iframe`, `link`, `noembed`, `noframes`, `param`, `script` other than TeX math, `style`, `svg`, `textarea`, `wbr`, an `input` other than a checkbox in a list item, an `img` without `src`, `meta` in the body | Dropped with their content |
+| `math` without a TeX annotation | Its text stays in a span. See the limitations |
+| Comments, processing instructions and the doctype | Dropped |
+
+Attributes of a dropped element are dropped with it.
+
 ## Limitations
 
-- Footnotes are planned for v0.9. Until then a footnote reference is a
-  link and the notes are a list at the end.
 - MathML is not converted to TeX. Without a TeX annotation, the text of a
   `math` element stays in a span with the class `math`. Pandoc's own
   `<span class="math inline">` stays a span, as in Pandoc, because the
@@ -222,6 +257,15 @@ For well-formed HTML the reader differs in these cases:
 - **A table without rows in a cell.** It is not a table, and the cell
   goes on after it. Pandoc ends the cell there and puts the rest after
   the outer table.
+- **A note inside a note.** Transfusion writes a note inside a note as
+  two notes, the first with a reference to the second, and reads them
+  back as a note inside a note. Pandoc loses the inner note when it
+  writes, and leaves a raw inline of the format `noteref` when it reads.
+  A note that refers back to a note around it is empty there.
+- **Title pages.** Pandoc drops a `section`, `div` or other grouping
+  element whose `type` or `epub:type` holds `titlepage`, with its
+  content, even without its EPUB extension. Here it is read as any
+  other element.
 
 ## Test against Pandoc
 
@@ -231,3 +275,19 @@ the result with the stored output of `pandoc -f html -t json` and
 `pandoc -f html -t html5`. They run without Pandoc. A second class checks
 the stored files and the differences above against Pandoc when it is
 installed.
+
+The tests also read the HTML that `-t html` writes for every shared JSON,
+CommonMark and GFM fixture and for the writers' own cases, and compare
+the result with Pandoc's reading of the same HTML, stored in
+[reread](../tests/fixtures/html-reader/reread). The document read back
+need not be the one written, because Pandoc's is not either: a code
+block loses its highlighting classes, for example. Three files are read
+but not compared, and [reader_fixtures.py](../tests/reader_fixtures.py)
+names them: two hold raw HTML with a tag that is never closed, and one
+holds a table that Pandoc does not read. Pandoc reads
+`commonmark/links-code` with `--preserve-tabs`. After a change to the
+HTML writer, rebuild the stored readings with Pandoc 3.15:
+
+```sh
+python3 -B tests/reader_fixtures.py
+```

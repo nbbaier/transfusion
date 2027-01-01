@@ -4,6 +4,10 @@ namespace transfusion
 /// it, or is an item of its own before the first, as in Pandoc.
 priv fn rh_list(mut reader: HtmlReader, id: u64, ordered: bool, mut out: HtmlBlocks) {
     rh_flush(mut out)
+    if ordered && reader.notes && !reader.note_body {
+        rh_note_list(mut reader, id)
+        return
+    }
     let items: Vec<Blocks> = []
     let current = HtmlBlocks { blocks: [], run: [], paragraph: false }
     let open = false

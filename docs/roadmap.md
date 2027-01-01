@@ -99,6 +99,8 @@ from this release on, as in Pandoc.
 23. Read HTML into the document tree. Blood's `html` package builds and
     escapes HTML but does not parse it, so this needs a tokenizer and tree
     builder. Offer them to Blood if they are useful on their own.
+    `-f html` does this: HTML is a supported input. See [HTML input](html-reader.md).
+    The tokenizer and tree builder are the [html5 package](../html5/README.md#offer-the-package-to-blood).
 24. Write Markdown, CommonMark and GFM. HTML and LaTeX can then become
     Markdown, and a Markdown file can be normalized.
 
