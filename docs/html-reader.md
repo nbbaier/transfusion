@@ -109,8 +109,9 @@ line end before `</pre>` is removed.
 - An `id` on `li` is kept: on a span around the item's first plain
   block, or else on a division around the whole item.
 - Content in a list but outside any `li` joins the item before it.
-- A `dl` that does not alternate terms and definitions is not read as a
-  list. Its content stands where the list was.
+- A `dl` that does not alternate terms and definitions, or that holds
+  content outside them, is not read as a list. Its content stands where
+  the list was.
 
 ### The main element
 
@@ -188,6 +189,12 @@ For well-formed HTML the reader differs in these cases:
   Pandoc ends the title at the first tag. A `<title>` or `<meta>` before
   the body is metadata even when the source has no `<head>` tag. Pandoc
   reads the title as a paragraph then.
+- **Content of `dl` outside terms and definitions.** In
+  `<dl><dt>t</dt><dd>d</dd><p>after</p></dl>` Pandoc drops `after`. Here
+  no list is read and all the content is kept.
+- **`script` before the first list item.** Pandoc reads
+  `<ol><script>…</script><li>a</li></ol>` as an empty item and then `a`.
+  Here `script` and `style` there are no item.
 
 ## Test against Pandoc
 
