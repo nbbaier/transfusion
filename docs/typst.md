@@ -41,6 +41,10 @@ Metadata fields and `-V` variables fill the template as in Pandoc:
 | `header-includes` | Typst markup before the document. `-H FILE` adds a file's |
 | `template` | A Typst file to import `conf` from, in place of the built-in one |
 
+`--toc` adds an outline, `--toc-depth` sets its depth and `-N` numbers
+the headings with the pattern `1.1.1.1.1` unless `section-numbering` is
+set.
+
 A bibliography division from citeproc sets the paragraph spacing and
 hanging indent that its style calls for.
 

@@ -124,9 +124,31 @@ class StandalonePage(unittest.TestCase):
         document = json.dumps({"pandoc-api-version": [1, 24], "meta": meta, "blocks": [quoted]}).encode()
         self.assertEqual(run(["-f", "json", "-t", "latex"], document).stdout.decode(), "\\enquote{q}\n")
 
+    def test_contents_need_a_standalone_document(self):
+        fragment = run(["outline.json", "-t", "html", "--toc"]).stdout.decode()
+        self.assertNotIn("toc-", fragment)
+        page = run(["outline.json", "-t", "html", "--toc", "-s", "--wrap=none"]).stdout.decode()
+        self.assertIn('<nav id="TOC" role="doc-toc">', page)
+        # The entry keeps the formatting and drops the link and the note.
+        self.assertIn('<li><a href="#first-part-link" id="toc-first-part-link">First <em>part</em> link</a>', page)
+        self.assertNotIn('id="toc-hidden"', page)
+        self.assertIn('id="toc-plain"', page)
+
+    def test_shift_is_written_to_json(self):
+        document = json.loads(run(["outline.json", "-t", "json", "--shift-heading-level-by=-1"]).stdout)
+        self.assertEqual(document["blocks"][0]["t"], "Para")
+        self.assertEqual(document["meta"]["title"]["t"], "MetaInlines")
+        self.assertEqual(document["blocks"][1]["c"][0], 1)
+
     def test_failures(self):
         cases = [
             (["plain.json", "-s", "--math-method=katex"], 6, "not supported yet"),
+            (["plain.json", "--toc-depth=7"], 6, "1-6"),
+            (["plain.json", "--toc-depth=x"], 6, "1-6"),
+            (["plain.json", "--toc=maybe"], 6, "true or false"),
+            (["plain.json", "--number-offset=a"], 6, "list of numbers"),
+            (["plain.json", "--top-level-division=page"], 6, "section, chapter, part"),
+            (["plain.json", "--shift-heading-level-by=x"], 6, "number of levels"),
             (["plain.json", "-s", "--math-method=nope"], 6, "Unknown math method"),
             (["plain.json", "-H", "missing.html"], 1, "missing.html"),
             (["-D", "json"], 6, "no default template"),
@@ -153,12 +175,12 @@ class PandocReference(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(stored(name).read_text(), pandoc(name).decode())
 
-    def compare(self, document, to="html"):
+    def compare(self, document, to="html", extra=("-s",), wraps=("--wrap=none", "--wrap=auto", "--wrap=preserve")):
         document = writer_input(document, to)
         if to == "latex":
             document = json.dumps(without_heading_languages(json.loads(document))).encode()
-        for wrap in ("--wrap=none", "--wrap=auto", "--wrap=preserve"):
-            options = ["-f", "json", "-t", to, "-s", wrap]
+        for wrap in wraps:
+            options = ["-f", "json", "-t", to, *extra, wrap]
             ours = run(options, document)
             self.assertEqual(ours.returncode, 0, ours.stderr.decode())
             reference = subprocess.check_output(
@@ -190,6 +212,22 @@ class PandocReference(unittest.TestCase):
         document = json.dumps({"pandoc-api-version": [1, 24], "meta": meta, "blocks": []}).encode()
         reference = subprocess.check_output(["pandoc", "-f", "json", "-t", "typst", "-s"], input=document).decode()
         self.assertIn('"my\\_refs.bib"', reference)
+
+    def test_document_options(self):
+        sets = [
+            ("--toc",), ("--toc", "--toc-depth=2", "-N"), ("-N",), ("--number-offset=1,4", "--toc"),
+            ("--section-divs", "-N"), ("--top-level-division=chapter", "--toc"), ("--top-level-division=part", "-N"),
+            ("--top-level-division=section", "-V", "documentclass=book"), ("--shift-heading-level-by=-1", "--toc"),
+            ("--shift-heading-level-by=2", "-N"), ("--shift-heading-level-by=-3",),
+        ]
+        fixtures = [source for source in SOURCES if "heading" in source.name or source.name == "sections.json"]
+        fixtures.append(STANDALONE / "outline.json")
+        for source in fixtures:
+            for to in ("html", "latex", "typst"):
+                for options in sets:
+                    for standalone in ((), ("-s",)):
+                        with self.subTest(fixture=source.name, to=to, options=options, standalone=standalone):
+                            self.compare(source.read_bytes(), to, (*options, *standalone), ("--wrap=auto",))
 
     def test_dates(self):
         dates = [

@@ -49,6 +49,7 @@ variable of the same name replaces each.
 | `pagetitle` | The title as plain text. Without a title, the first input's name without its extension, or `-` for standard input |
 | `author-meta`, `date-meta`, `description-meta` | The authors, the date as `YYYY-MM-DD` if Pandoc can read it, and the description, as plain text |
 | `math` | The element that loads MathJax, if the document has math |
+| `toc`, `table-of-contents` | The list of links that `--toc` asks for, if the document has headings |
 | `mathjax`, `mathjaxurl` | True, and the MathJax address |
 | `abstract-title` | "Abstract" in the document's language, from Pandoc's translations |
 | `document-css` | True unless `css` is set |

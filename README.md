@@ -148,6 +148,13 @@ differences from Pandoc. `-s -t latex` writes a document that is ready
 to compile, and `-s -t typst` does the same for Typst. See
 [LaTeX](docs/latex.md) and [Typst](docs/typst.md).
 
+`--toc` adds a table of contents, `-N` numbers the sections and
+`--shift-heading-level-by` moves every heading, as in Pandoc.
+
+```sh
+./transfusion report.md -s --toc -N -o report.html
+```
+
 ## Verify
 
 <!-- Integration suite in tests/test_*.py -->

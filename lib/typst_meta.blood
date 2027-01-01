@@ -27,10 +27,10 @@ priv fn cited_keys(items: [Inline], mut keys: Vec<str>) {
 }
 
 // The writer's variables. A field or variable of the same name wins.
-priv fn typst_defaults(meta: Map<str, MetaValue>, state: Typst) -> Filling {
+priv fn typst_defaults(meta: Map<str, MetaValue>, state: Typst, options: WriterOptions) -> Filling {
     let names: Vec<str> = []
     let values: Vec<Filling> = []
-    set_filling(mut names, mut values, "toc", .Bool { value: false })
+    set_filling(mut names, mut values, "toc", .Bool { value: options.toc })
     set_filling(mut names, mut values, "citations", .Bool { value: true })
     // `nocite` lists works for the bibliography that the text does not cite.
     let keys: Vec<str> = []
@@ -47,10 +47,11 @@ priv fn typst_defaults(meta: Map<str, MetaValue>, state: Typst) -> Filling {
     if state.csl_spacing is .Some(spacing) { set_filling(mut names, mut values, "csl-entry-spacing", simple("${spacing}em")) }
     set_filling(mut names, mut values, "smart", .Bool { value: true })
     set_filling(mut names, mut values, "abstract-title", simple(abstract_title(meta_string(meta, "lang"))))
-    set_filling(mut names, mut values, "toc-depth", simple("3"))
+    set_filling(mut names, mut values, "toc-depth", simple("${options.toc_depth}"))
     set_filling(mut names, mut values, "figure-caption-position", simple("bottom"))
     set_filling(mut names, mut values, "table-caption-position", simple("top"))
     set_filling(mut names, mut values, "page-numbering", simple("1"))
+    if options.number_sections { set_filling(mut names, mut values, "section-numbering", simple("1.1.1.1.1")) }
     .Map { names: move names, values: move values }
 }
 

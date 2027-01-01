@@ -244,7 +244,12 @@ priv fn latex_definition(entry: Pair<Inlines, Vec<Blocks>>, mut state: Latex) ->
 
 priv fn latex_heading(heading: Triple<i64, Attr, Inlines>, mut state: Latex) -> Vec<Piece> {
     // In a book the first level is the chapter.
-    let level = if state.chapters { heading.first - 1 } else { heading.first }
+    let level = match state.top_level {
+        .Part => heading.first - 2,
+        .Chapter => heading.first - 1,
+        .Section => heading.first,
+        .Default => if state.chapters { heading.first - 1 } else { heading.first },
+    }
     let classes = heading.second.classes
     let items = heading.third.items
     let text = latex_inline_items(items, mut state)
