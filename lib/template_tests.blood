@@ -127,3 +127,21 @@ test "read dates and languages as Pandoc does" {
     assert abstract_title("x") == "Abstract"
     assert abstract_title("tlh") == ""
 }
+
+test "fill the default LaTeX document" {
+    provide { std.sys.MemFs } {
+        let doc = decode("{\"pandoc-api-version\":[1,24],\"meta\":{\"title\":{\"t\":\"MetaInlines\",\"c\":[{\"t\":\"Str\",\"c\":\"A,B\"}]}},\"blocks\":[{\"t\":\"Header\",\"c\":[1,[\"h\",[],[]],[{\"t\":\"Strikeout\",\"c\":[{\"t\":\"Str\",\"c\":\"H\"}]}]]}]}")?
+        let template = compile_default_template("latex")?
+        let page = render_latex_document(doc, template, .Null, writer_options())
+        assert page.contains("\\documentclass[\n]{article}")
+        assert page.contains("pdftitle={A{,}B}")
+        assert page.contains("\\usepackage{soul}")
+        assert !page.contains("{longtable}")
+        assert page.contains("\\section{\\texorpdfstring{\\st{H}}{H}}\\label{h}")
+        let book: TemplateValue = .Map { fields: [template_field("documentclass", "book")] }
+        assert render_latex_document(doc, template, book, writer_options()).contains("\\chapter{")
+        assert render_latex_given(doc, book, writer_options()).starts_with("\\chapter{")
+        assert render_latex(doc).starts_with("\\section{")
+    }
+}
+

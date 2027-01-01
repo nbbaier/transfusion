@@ -17,6 +17,9 @@ PANDOC = ("--math-method=mathjax", "--syntax-highlighting=none")
 # Each case is the options that both programs take, run in the fixture
 # directory. `document.json` has a title block, math, a note and a
 # bibliography. `plain.json` has one paragraph and no metadata.
+# `book.json` sets the class, fonts, geometry and language and uses every
+# package the LaTeX template loads on demand. `right-to-left.json` and
+# `languages.json` name languages and a text direction.
 CASES = {
     "page": ("document.json", "-s", "-t", "html", "--wrap=none"),
     "page-wrapped": ("document.json", "-s", "-t", "html"),
@@ -34,17 +37,41 @@ CASES = {
     ),
     "two-inputs": ("plain.json", "document.json", "-s", "-t", "html", "--wrap=none", "-M", "title="),
     "named-template": ("plain.json", "-t", "html", "--wrap=none", "--template", "default.html5"),
+    "latex-page": ("document.json", "-s", "-t", "latex", "--wrap=none"),
+    "latex-untitled": ("plain.json", "-s", "-t", "latex"),
+    "latex-book": ("book.json", "-s", "-t", "latex"),
+    "latex-book-fragment": ("book.json", "-t", "latex"),
+    "latex-right-to-left": ("right-to-left.json", "-s", "-t", "latex"),
+    "latex-languages": ("languages.json", "-s", "-t", "latex", "--wrap=preserve"),
+    "latex-variables": (
+        "plain.json", "-s", "-t", "latex", "-V", "documentclass=report", "-V", "csquotes", "-V", "lang=fr",
+        "-V", "geometry=a4paper", "-V", "fontsize=10pt", "-V", "margin-left=1in", "-V", "margin-bottom=2in",
+        "-V", "papersize=A5", "-V", "bibliography=a_b.bib", "-V", "urlcolor=red", "-M", "title=Tea, and milk",
+        "-M", "author=A", "-M", "author=B",
+    ),
+    "latex-pdf-standard": (
+        "plain.json", "-s", "-t", "latex", "-V", "pdfstandard=PDF/A-2b", "-V", "pdfstandard=ua-1",
+        "-V", "pdfstandard=nope", "-V", "lang=en-GB",
+    ),
+    "latex-includes": ("plain.json", "-t", "latex", "-H", "header.html", "-B", "before.html", "-A", "after.html"),
 }
 
 
+def output_format(name):
+    options = CASES[name]
+    return options[options.index("-t") + 1]
+
+
 def stored(name):
-    return STANDALONE / "expected" / f"{name}.html"
+    return STANDALONE / "expected" / f"{name}.{output_format(name)}"
 
 
 def pandoc(name):
     options = [option for option in CASES[name] if not option.startswith("--math-method")]
     methods = [option for option in CASES[name] if option.startswith("--math-method")]
-    return subprocess.check_output(["pandoc", *options, *(methods or PANDOC[:1]), PANDOC[1]], cwd=STANDALONE)
+    if output_format(name) == "html":
+        options += methods or PANDOC[:1]
+    return subprocess.check_output(["pandoc", *options, PANDOC[1]], cwd=STANDALONE, stderr=subprocess.DEVNULL)
 
 
 if __name__ == "__main__":

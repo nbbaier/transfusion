@@ -77,8 +77,11 @@ A template named with `--template` that is not a file is looked for among
 the built-in ones, so `--template default.html5` works. A partial that is
 not beside the template is looked for there too, as in Pandoc.
 
-`-s` with `-t latex` or `-t typst` fails for now. The writers do not set
-the variables those templates need yet.
+`-s -t latex` fills Pandoc's default LaTeX template. See
+[LaTeX](latex.md#standalone-documents) for the variables it reads.
+
+`-s -t typst` fails for now. The Typst writer does not set the variables
+its template needs yet.
 
 ## Syntax
 

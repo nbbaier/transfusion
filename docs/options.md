@@ -18,7 +18,7 @@ prints the same list.
 | `-f`, `-r`, `--from`, `--read` | `json`, `commonmark` or `gfm`. Format extensions such as `gfm+emoji` are not read yet |
 | `-t`, `-w`, `--to`, `--write` | `json`, `html` (or `html5`), `latex` or `typst` |
 | `-o`, `--output` | A file, or `-` for standard output |
-| `-s`, `--standalone` | A complete HTML page from Pandoc's default template. See [Standalone pages](templates.md#standalone-pages). LaTeX and Typst are not supported yet |
+| `-s`, `--standalone` | A complete HTML page or LaTeX document from Pandoc's default template. See [Standalone pages](templates.md#standalone-pages). Typst is not supported yet |
 | `--template` | See [Templates](templates.md) |
 | `-D`, `--print-default-template` | Prints the built-in template for `html`, `latex` or `typst` |
 | `-c`, `--css` | A style sheet to link. Repeat it for more. The default styles are then left out |
@@ -69,7 +69,7 @@ planned in the [roadmap](roadmap.md).
 
 | Option | Milestone |
 | --- | --- |
-| `-s` for LaTeX and Typst | v0.6 |
+| `-s` for Typst | v0.6 |
 | `--toc`, `--toc-depth`, `-N`, `--number-sections`, `--number-offset`, `--shift-heading-level-by`, `--section-divs`, `--top-level-division` | v0.6 |
 | `--eol` | v0.6 |
 | `--metadata-file`, `--tab-stop`, `-p`, `--preserve-tabs`, `--file-scope`, format extensions | v0.7 |

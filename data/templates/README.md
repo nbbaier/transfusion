@@ -20,5 +20,5 @@ because Blood cannot read a file into a program when it is built. Run it
 after changing a file here. The copy of `default.html5` names Transfusion
 as the page's generator.
 
-`-s -t html` uses the HTML template. The LaTeX and Typst templates are
-printed by `-D` and are not used by `-s` yet.
+`-s` uses the HTML and LaTeX templates. The Typst template is printed by
+`-D typst` and is not used by `-s` yet.

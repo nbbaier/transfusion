@@ -45,7 +45,7 @@ pub fn render_html_page(doc: Document, template: Template, variables: TemplateVa
     } else {
         base_name(sources[0])
     }
-    filled_page(template, doc.meta, docs, variables, defaults, fallback, html_value(page.body, marks, !doc.blocks.is_empty()), options)
+    filled_page(template, doc.meta, docs, variables, defaults, .Null, fallback, html_value(page.body, marks, !doc.blocks.is_empty()), options)
 }
 
 // A file's name without its directory and last extension.
@@ -58,6 +58,7 @@ priv fn base_name(path: str) -> str {
 /// Fill a template with a LaTeX document, as `render_html_page` does for HTML.
 pub fn render_latex_document(doc: Document, template: Template, variables: TemplateValue, options: WriterOptions) -> str {
     let state = new_latex(options)
+    let class = latex_setup(doc.meta, variables, mut state)
     let docs: Vec<Vec<Piece>> = []
     for leaf in meta_leaves(doc.meta) {
         match leaf {
@@ -67,7 +68,11 @@ pub fn render_latex_document(doc: Document, template: Template, variables: Templ
     }
     let blocks = rewritten_blocks(doc.blocks, .BigNotesRaised)
     let body = latex_blocks(sectioned(blocks), mut state)
-    filled_document(template, doc.meta, docs, variables, move body, options)
+    let set = template_filling(variables)
+    let next: u64 = 0
+    let fields = meta_map_filling(doc.meta, docs, mut next)
+    let defaults = latex_defaults(doc, class, state, set, fields)
+    filled_page(template, doc.meta, docs, variables, defaults, latex_overrides(set, fields), "", move body, options)
 }
 
 /// Fill a template with a Typst document, as `render_html_page` does for HTML.
@@ -171,13 +176,14 @@ priv fn meta_filling(value: MetaValue, docs: Vec<Vec<Piece>>, mut next: u64) -> 
 // metadata alone, and `body` is set unless a variable or field has the name.
 priv fn filled_document(template: Template, meta: Map<str, MetaValue>, docs: Vec<Vec<Piece>>,
     variables: TemplateValue, move body: Vec<Piece>, options: WriterOptions) -> str {
-    filled_page(template, meta, docs, variables, .Map { names: [], values: [] }, "", move body, options)
+    filled_page(template, meta, docs, variables, .Null, .Null, "", move body, options)
 }
 
 // `defaults` are the writer's own variables, which a variable or a field
-// of the same name replaces. `title` replaces an empty `pagetitle`.
+// of the same name replaces. `overrides` replace both. `title` replaces an
+// empty `pagetitle`.
 priv fn filled_page(template: Template, meta: Map<str, MetaValue>, docs: Vec<Vec<Piece>>, variables: TemplateValue,
-    defaults: Filling, title: str, move body: Vec<Piece>, options: WriterOptions) -> str {
+    defaults: Filling, overrides: Filling, title: str, move body: Vec<Piece>, options: WriterOptions) -> str {
     let next: u64 = 0
     let fields = meta_map_filling(meta, docs, mut next)
     let json = ""
@@ -198,6 +204,9 @@ priv fn filled_page(template: Template, meta: Map<str, MetaValue>, docs: Vec<Vec
         for i in 0..keys.len() {
             if !has_filling(names, keys[i]) { set_filling(mut names, mut values, keys[i], written[i].clone()) }
         }
+    }
+    if overrides is .Map { names: keys, values: written } {
+        for i in 0..keys.len() { set_filling(mut names, mut values, keys[i], written[i].clone()) }
     }
     if !title.is_empty() {
         let empty = true

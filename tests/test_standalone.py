@@ -1,4 +1,4 @@
-"""Write standalone HTML pages without Pandoc, then check the stored pages against Pandoc 3.15."""
+"""Write standalone documents without Pandoc, then check the stored ones against Pandoc 3.15."""
 
 import json
 import shutil
@@ -22,6 +22,26 @@ def run(arguments, document=b""):
 
 def version():
     return run(["--version"]).stdout.decode().splitlines()[0].split()[1]
+
+
+def without_heading_languages(value):
+    """The document without `lang` on its headings. See docs/latex.md."""
+    if isinstance(value, list):
+        return [without_heading_languages(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    if value.get("t") == "Header":
+        level, (identifier, classes, pairs), inlines = value["c"]
+        pairs = [pair for pair in pairs if pair[0] != "lang"]
+        return {"t": "Header", "c": [level, [identifier, classes, pairs], without_heading_languages(inlines)]}
+    return {key: without_heading_languages(item) for key, item in value.items()}
+
+
+HEADING_IN_GERMAN = json.dumps({
+    "pandoc-api-version": [1, 24],
+    "meta": {},
+    "blocks": [{"t": "Header", "c": [1, ["h", [], [["lang", "de"]]], [{"t": "Str", "c": "Tee"}]]}],
+}).encode()
 
 
 def as_ours(page):
@@ -71,9 +91,34 @@ class StandalonePage(unittest.TestCase):
             with self.subTest(to=to):
                 self.assertEqual(run(["-D", to]).stdout.decode(), (TEMPLATES / f"default.{to}").read_text())
 
+    def test_book_has_chapters(self):
+        heading = {"t": "Header", "c": [1, ["h", [], []], [{"t": "Str", "c": "H"}]]}
+        document = json.dumps({"pandoc-api-version": [1, 24], "meta": {}, "blocks": [heading]}).encode()
+        for options, command in (([], "\\section{H}"), (["-V", "documentclass=book"], "\\chapter{H}")):
+            for standalone in ([], ["-s"]):
+                with self.subTest(options=options, standalone=standalone):
+                    page = run(["-f", "json", "-t", "latex", *options, *standalone], document).stdout.decode()
+                    self.assertIn(command + "\\label{h}", page)
+
+    def test_heading_language_loads_babel(self):
+        # Pandoc writes the environment and does not load the package.
+        page = run(["-f", "json", "-t", "latex", "-s"], HEADING_IN_GERMAN).stdout.decode()
+        self.assertIn("\\begin{otherlanguage}{ngerman}", page)
+        self.assertIn("{babel}", page)
+        self.assertIn("  ngerman,\n  english,\n", page)
+
+    def test_csquotes_false_is_false(self):
+        # Pandoc takes the field for true and writes \enquote without the package.
+        quoted = {"t": "Para", "c": [{"t": "Quoted", "c": [{"t": "DoubleQuote"}, [{"t": "Str", "c": "q"}]]}]}
+        meta = {"csquotes": {"t": "MetaBool", "c": False}}
+        document = json.dumps({"pandoc-api-version": [1, 24], "meta": meta, "blocks": [quoted]}).encode()
+        self.assertEqual(run(["-f", "json", "-t", "latex"], document).stdout.decode(), "``q''\n")
+        meta["csquotes"]["c"] = True
+        document = json.dumps({"pandoc-api-version": [1, 24], "meta": meta, "blocks": [quoted]}).encode()
+        self.assertEqual(run(["-f", "json", "-t", "latex"], document).stdout.decode(), "\\enquote{q}\n")
+
     def test_failures(self):
         cases = [
-            (["plain.json", "-s", "-t", "latex"], 6, "not supported yet"),
             (["plain.json", "-s", "-t", "typst"], 6, "not supported yet"),
             (["plain.json", "-s", "--math-method=katex"], 6, "not supported yet"),
             (["plain.json", "-s", "--math-method=nope"], 6, "Unknown math method"),
@@ -102,26 +147,36 @@ class PandocReference(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(stored(name).read_text(), pandoc(name).decode())
 
-    def compare(self, document):
-        document = writer_input(document, "html")
+    def compare(self, document, to="html"):
+        document = writer_input(document, to)
+        if to == "latex":
+            document = json.dumps(without_heading_languages(json.loads(document))).encode()
         for wrap in ("--wrap=none", "--wrap=auto", "--wrap=preserve"):
-            options = ["-f", "json", "-t", "html", "-s", wrap]
+            options = ["-f", "json", "-t", to, "-s", wrap]
             ours = run(options, document)
             self.assertEqual(ours.returncode, 0, ours.stderr.decode())
             reference = subprocess.check_output(
-                ["pandoc", *options, *PANDOC], input=document, stderr=subprocess.DEVNULL
+                ["pandoc", *options, *(PANDOC if to == "html" else PANDOC[1:])], input=document, stderr=subprocess.DEVNULL
             )
             self.assertEqual(ours.stdout.decode(), as_ours(reference.decode()), wrap)
 
     def test_writer_fixtures(self):
-        for source in SOURCES:
-            with self.subTest(fixture=source.name):
-                self.compare(source.read_bytes())
+        for to in ("html", "latex"):
+            for source in SOURCES:
+                with self.subTest(to=to, fixture=source.name):
+                    self.compare(source.read_bytes(), to)
 
     def test_specification_examples(self):
-        for name in SPECIFICATIONS:
-            with self.subTest(specification=name):
-                self.compare(specification_document(name))
+        for to in ("html", "latex"):
+            for name in SPECIFICATIONS:
+                with self.subTest(to=to, specification=name):
+                    self.compare(specification_document(name), to)
+
+    def test_heading_language_differs_from_pandoc(self):
+        options = ["-f", "json", "-t", "latex", "-s"]
+        reference = subprocess.check_output(["pandoc", *options], input=HEADING_IN_GERMAN).decode()
+        self.assertIn("\\begin{otherlanguage}{ngerman}", reference)
+        self.assertNotIn("{babel}", reference)
 
     def test_dates(self):
         dates = [

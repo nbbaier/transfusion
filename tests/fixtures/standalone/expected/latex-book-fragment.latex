@@ -1,0 +1,66 @@
+\chapter{Chapter}\label{chapter}
+
+\section*{Section}\label{section}
+\addcontentsline{toc}{section}{Section}
+
+\subparagraph{Six}\label{six}
+
+Text \st{struck} under \hl{mark} with \(\cancel{x}\) and
+\url{https://example.org/a_b} and \href{mailto:a@b.c}{mail}.
+
+\begin{figure}
+\centering
+\pandocbounded{\includegraphics[keepaspectratio,alt={cap}]{pic.jpg}}
+\caption{cap}
+\end{figure}
+
+\begin{figure}
+\centering
+\includegraphics[width=0.5\linewidth,height=\textheight,keepaspectratio,alt={cap2}]{pic.png}
+\caption{cap2}
+\end{figure}
+
+\begin{otherlanguage}{french}
+
+Bonjour \foreignlanguage{spanish}{hola}
+\foreignlanguage{chinese-hant}{zh}
+
+\end{otherlanguage}
+
+\begin{RTL}
+\begin{otherlanguage}{brazilian}
+
+rtl
+
+\end{otherlanguage}
+\end{RTL}
+
+Note.\^{}{[}A note
+
+\begin{verbatim}
+code in note
+\end{verbatim}
+
+{]}
+
+{\def\LTcaptype{none} % do not increment counter
+\begin{longtable}[]{@{}ll@{}}
+\toprule\noalign{}
+a & b \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+1 & 2\pandocfootnotemark{1} \\
+\end{longtable}
+}
+\pandocfootnotetext{1}{table note}
+
+``quoted'' z‌wnj
+
+\protect\phantomsection\label{refs}
+\begin{CSLReferences}{0}{1}
+\bibitem[\citeproctext]{ref-x}
+Entry.
+
+\end{CSLReferences}

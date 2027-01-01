@@ -26,13 +26,14 @@ priv fn latex_block(block: Block, mut state: Latex) -> Vec<Piece> {
         }
         .CodeBlock { content } => {
             let name = if state.in_note { "Verbatim" } else { "verbatim" }
+            if state.in_note { state.used.verbatim_in_note = true }
             // LaTeX ends the environment at the first such line, wherever it is.
             if content.second.contains("\\end{$name}") {
                 state.problems.push("A code block contains \\end{$name}, which LaTeX reads as the end of the block.")
             }
             let doc: Vec<Piece> = []
             if !content.first.identifier.is_empty() {
-                lay_text(mut doc, "${latex_anchor(content.first.identifier, state)}%")
+                lay_text(mut doc, "${latex_anchor(content.first.identifier, mut state)}%")
                 doc.push(.Cr)
             }
             lay_line(mut doc, "\\begin{$name}")
@@ -83,6 +84,7 @@ priv fn latex_division(attr: Attr, blocks: [Block], mut state: Latex) -> Vec<Pie
     let doc: Vec<Piece> = []
     let inner = latex_blocks(blocks, mut state)
     if (attr.identifier == "refs" || attr.classes.contains("csl-bib-body")) && !blocks.is_empty() {
+        state.used.csl_refs = true
         let hanging = if attr.classes.contains("hanging-indent") { "1" } else { "0" }
         let spacing = attribute_value(attr, "entry-spacing") ?? "1"
         lay_text(mut doc, "\\begin{CSLReferences}{$hanging}{$spacing}")
@@ -110,9 +112,9 @@ priv fn latex_division(attr: Attr, blocks: [Block], mut state: Latex) -> Vec<Pie
         doc = move wrapped
     }
     let anchor = if attr.identifier.starts_with("ref-") {
-        "\\bibitem[\\citeproctext]{${latex_label(attr.identifier)}}"
+        "\\bibitem[\\citeproctext]{${state_label(attr.identifier, mut state)}}"
     } else {
-        latex_anchor(attr.identifier, state)
+        latex_anchor(attr.identifier, mut state)
     }
     let result = literal(anchor)
     lay_below(mut result, move doc)
@@ -241,19 +243,20 @@ priv fn latex_definition(entry: Pair<Inlines, Vec<Blocks>>, mut state: Latex) ->
 }
 
 priv fn latex_heading(heading: Triple<i64, Attr, Inlines>, mut state: Latex) -> Vec<Piece> {
-    let level = heading.first
+    // In a book the first level is the chapter.
+    let level = if state.chapters { heading.first - 1 } else { heading.first }
     let classes = heading.second.classes
     let items = heading.third.items
     let text = latex_inline_items(items, mut state)
-    if level > 5 { return text }
     let unnumbered = classes.contains("unnumbered")
-    let plain = escape_latex(stringified(items), .Words)
+    let plain = state_escaped(stringified(items), .Words, mut state)
     // The short form drops each inline that holds a note, an image or a span
     // with an identifier.
     let short: Vec<Inline> = []
     for i in 0..items.len() {
         if !inlines_hold(items[i..i + 1], .HeadingExtra) { short.push(items[i].clone()) }
     }
+    if level > 5 { return text }
     let doc = literal(if state.in_quote { "\\mbox{}%" } else { "" })
     let kind = match level {
         -1 => "part",
@@ -276,7 +279,7 @@ priv fn latex_heading(heading: Triple<i64, Attr, Inlines>, mut state: Latex) -> 
     } else {
         lay(mut line, enclosed("{\\texorpdfstring{", move text, "}{$plain}}"))
     }
-    lay_text(mut line, label_command(heading.second.identifier))
+    lay_text(mut line, state_label_command(heading.second.identifier, mut state))
     lay_below(mut doc, move line)
     if unnumbered && !classes.contains("unlisted") {
         let entry = latex_inline_items(rewritten_inlines(short, .LinksToSpans), mut state)
