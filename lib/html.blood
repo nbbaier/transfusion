@@ -10,7 +10,7 @@ pub fn render_html_with(doc: Document, options: WriterOptions) -> str {
     if options.wrap is .Auto {
         let page = marked_html_page(doc, [], false)
         let text = render_layout_within(html_layout(page.first.body, page.second), options.columns)
-        if !text.is_empty() && !text.ends_with("\n") { text.push("\n") }
+        if !text.ends_with("\n") { text.push("\n") }
         return text
     }
     let marks = no_marks()
@@ -78,12 +78,14 @@ priv fn no_marks() -> HtmlMarks {
 
 // Text that Pandoc may rewrap: a space can break and a line break can merge.
 priv fn push_html_text(text: str, mut html: str, marks: HtmlMarks) {
+    if text.is_empty() { return }
     if marks.on { std.text.push_scalar(mut html, marks.text) }
     html.push(text)
     if marks.on { std.text.push_scalar(mut html, marks.text_end) }
 }
 
 priv fn push_html_raw(text: str, mut html: str, marks: HtmlMarks) {
+    if text.is_empty() { return }
     if marks.on { std.text.push_scalar(mut html, marks.raw) }
     html.push(text)
     if marks.on { std.text.push_scalar(mut html, marks.raw_end) }
@@ -100,9 +102,11 @@ priv struct Footnotes {
 priv fn render_fragment(doc: Document, prefix: str, marks: HtmlMarks) -> str {
     let html = ""
     let notes = Footnotes { marks, prefix: prefix.clone(), bodies: [], in_link: false, deferred: "" }
-    render_sequence(doc.blocks, true, "", mut html, mut notes)
-    // A final raw block can supply its own newline.
-    if !html.is_empty() && !html.ends_with("\n") { html.push("\n") }
+    render_sequence(sectioned(doc.blocks), "", mut html, mut notes)
+    // The notes follow on a new line, whatever the body ends with. Without
+    // notes a final raw block can supply the last line break, and an empty
+    // document is one line break, as in Pandoc.
+    if !notes.bodies.is_empty() || !html.ends_with("\n") { html.push("\n") }
     render_endnotes(mut html, notes)
     html
 }
@@ -130,16 +134,16 @@ priv fn html_page(doc: Document, leaves: Vec<MetaLeaf>, prefix: str, marks: Html
         match leaf {
             .Inlines { items } => render_inline_items(items, mut html, mut notes),
             .Blocks { blocks } => {
-                render_sequence(blocks, false, "", mut html, mut notes)
+                render_sequence(blocks, "", mut html, mut notes)
                 if html.ends_with("\n") { html = html[0..html.len() - 1].clone() }
             }
         }
         meta.push(move html)
     }
     let body = ""
-    render_sequence(doc.blocks, true, "", mut body, mut notes)
+    render_sequence(sectioned(doc.blocks), "", mut body, mut notes)
     if !notes.bodies.is_empty() {
-        if !body.is_empty() && !body.ends_with("\n") { body.push("\n") }
+        if !body.is_empty() { body.push("\n") }
         render_endnotes(mut body, notes)
         body = body[0..body.len() - 1].clone()
     }
@@ -147,44 +151,55 @@ priv fn html_page(doc: Document, leaves: Vec<MetaLeaf>, prefix: str, marks: Html
 }
 
 priv fn render_blocks(blocks: [Block], mut html: str, mut notes: Footnotes) {
-    render_sequence(blocks, false, "", mut html, mut notes)
+    render_sequence(blocks, "", mut html, mut notes)
 }
 
-priv fn render_sequence(blocks: [Block], top_level: bool, backlink: str, mut html: str, mut notes: Footnotes) {
-    let start = html.len()
+// Blocks are joined by line breaks, and a block that writes nothing is
+// left out, as in Pandoc's `blockListToHtml`. A note's return link joins
+// its last paragraph.
+priv fn render_sequence(blocks: [Block], backlink: str, mut html: str, mut notes: Footnotes) {
+    let first = true
     for i in 0..blocks.len() {
         let block = blocks[i]
-        if block is .RawBlock { content } {
-            if !is_html(content.first) || content.second.is_empty() { continue }
-        }
-        if html.len() > start { html.push("\n") }
-        if !backlink.is_empty() && i + 1 == blocks.len() {
-            if block is .Para { inlines } {
-                wrapped("<p>", inlines, "$backlink</p>", mut html, mut notes)
-                return
+        let piece = ""
+        let linked = !backlink.is_empty() && i + 1 == blocks.len()
+        if linked && block is .Para { inlines } {
+            wrapped("<p>", inlines, "$backlink</p>", mut piece, mut notes)
+        } else if linked && block is .Plain { inlines } {
+            render_inlines(inlines, mut piece, mut notes)
+            piece.push(backlink)
+        } else {
+            render_block(block, mut piece, mut notes)
+            // Pandoc keeps the line of an empty raw HTML block.
+            if piece.is_empty() && !linked && block is .RawBlock { content } {
+                if is_html(content.first) {
+                    if !first { html.push("\n") }
+                    first = false
+                }
             }
-            if block is .Plain { inlines } {
-                render_inlines(inlines, mut html, mut notes)
-                html.push(backlink)
-                return
+            if linked {
+                if !piece.is_empty() { piece.push("\n") }
+                piece.push(backlink)
             }
         }
-        render_block(block, top_level, mut html, mut notes)
-    }
-    if !backlink.is_empty() {
-        if html.len() > start { html.push("\n") }
-        html.push(backlink)
+        if piece.is_empty() { continue }
+        if !first { html.push("\n") }
+        html.push(piece)
+        first = false
     }
 }
 
-priv fn render_heading(heading: Triple<i64, Attr, Inlines>, top_level: bool, mut html: str, mut notes: Footnotes) {
-    // Pandoc places the section identifier last on top-level headings.
-    let attr = heading.second
-    let attrs = if top_level { html_attrs_without_id(attr) } else { html_attrs(attr) }
-    if top_level && !attr.identifier.is_empty() { attrs.push(html_attribute("id", attr.identifier)) }
+// `extra` holds attributes that a section passes to its heading.
+priv fn render_heading(heading: Triple<i64, Attr, Inlines>, extra: str, mut html: str, mut notes: Footnotes) {
+    let attr = heading.second.clone()
     let level = heading.first
+    if level > 6 {
+        let classes: Vec<str> = ["heading"]
+        for name in attr.classes { classes.push(name.clone()) }
+        attr.classes = move classes
+    }
     let tag = if level >= 1 && level <= 6 { "h$level" } else { "p" }
-    html.push("<$tag$attrs>")
+    html.push("<$tag${html_attrs(attr)}$extra>")
     render_inlines(heading.third, mut html, mut notes)
     html.push("</$tag>")
 }
@@ -198,7 +213,8 @@ priv fn escape_html(value: str) -> str {
 }
 
 priv fn html_attribute(key: str, value: str) -> str {
-    " $key=\"${escape_html(value)}\""
+    // Pandoc escapes an apostrophe in an attribute value too.
+    " $key=\"${escape_html(value).replace("'", "&#39;")}\""
 }
 
 priv fn render_title(title: str, mut html: str) {
@@ -236,10 +252,11 @@ priv fn render_inline_items(items: [Inline], mut html: str, mut notes: Footnotes
                 .SingleQuote => wrapped("‘", content.second, "’", mut html, mut notes),
                 .DoubleQuote => wrapped("“", content.second, "”", mut html, mut notes),
             },
-            .Span { content } => wrapped("<span${html_attrs(content.first)}>", content.second, "</span>", mut html, mut notes),
+            .Span { content } => render_span(content.first, content.second, mut html, mut notes),
             .Link { content } => {
                 if notes.in_link {
-                    render_inlines(content.second, mut html, mut notes)
+                    // A link cannot hold a link. Pandoc keeps its text in a span.
+                    wrapped("<span>", content.second, "</span>", mut html, mut notes)
                     continue
                 }
                 html.push("<a")
@@ -260,7 +277,9 @@ priv fn render_inline_items(items: [Inline], mut html: str, mut notes: Footnotes
                 let ids: Vec<str> = []
                 for citation in content.first { ids.push(citation.id.clone()) }
                 let cites = html_attribute("data-cites", std.text.join(ids, " "))
-                wrapped("<span class=\"citation\"$cites>", content.second, "</span>", mut html, mut notes)
+                html.push("<span class=\"citation\"$cites>")
+                render_inline_items(with_bibliography_roles(content.second.items), mut html, mut notes)
+                html.push("</span>")
             }
             .Note { blocks } => render_note(blocks, mut html, mut notes),
         }
@@ -281,9 +300,118 @@ priv fn render_note(blocks: Vec<Block>, mut html: str, mut notes: Footnotes) {
     if in_link { deferred.push(reference) } else { html.push(reference) }
     let body = "<li id=\"${prefix}fn$number\">"
     let back = "<a href=\"#${prefix}fnref$number\" class=\"footnote-back\" role=\"doc-backlink\">↩︎</a>"
-    render_sequence(blocks, false, back, mut body, mut notes)
+    render_sequence(blocks, back, mut body, mut notes)
     body.push("</li>\n")
     notes.bodies[index] = move body
     notes.in_link = in_link
     notes.deferred = move deferred
+}
+
+// A link to a bibliography entry says so, wherever it is in a citation.
+priv fn with_bibliography_roles(items: [Inline]) -> Vec<Inline> {
+    let result: Vec<Inline> = []
+    for inline in items {
+        match inline {
+            .Link { content } => {
+                let attr = content.first.clone()
+                if content.third.first.starts_with("#ref-") {
+                    let attributes: Vec<Pair<str, str>> = [Pair { first: "role", second: "doc-biblioref" }]
+                    for pair in attr.attributes { attributes.push(pair.clone()) }
+                    attr.attributes = move attributes
+                }
+                result.push(.Link { content: Triple {
+                    first: move attr,
+                    second: Inlines { items: with_bibliography_roles(content.second.items) },
+                    third: content.third.clone(),
+                } })
+            }
+            .Emph { inlines } => result.push(.Emph { inlines: Inlines { items: with_bibliography_roles(inlines.items) } }),
+            .Strong { inlines } => result.push(.Strong { inlines: Inlines { items: with_bibliography_roles(inlines.items) } }),
+            .Underline { inlines } => result.push(.Underline { inlines: Inlines { items: with_bibliography_roles(inlines.items) } }),
+            .Strikeout { inlines } => result.push(.Strikeout { inlines: Inlines { items: with_bibliography_roles(inlines.items) } }),
+            .Superscript { inlines } => result.push(.Superscript { inlines: Inlines { items: with_bibliography_roles(inlines.items) } }),
+            .Subscript { inlines } => result.push(.Subscript { inlines: Inlines { items: with_bibliography_roles(inlines.items) } }),
+            .SmallCaps { inlines } => result.push(.SmallCaps { inlines: Inlines { items: with_bibliography_roles(inlines.items) } }),
+            .Quoted { content } => result.push(.Quoted { content: Pair {
+                first: content.first,
+                second: Inlines { items: with_bibliography_roles(content.second.items) },
+            } }),
+            .Span { content } => result.push(.Span { content: Pair {
+                first: content.first.clone(),
+                second: Inlines { items: with_bibliography_roles(content.second.items) },
+            } }),
+            _ => result.push(inline.clone()),
+        }
+    }
+    result
+}
+
+// Pandoc writes some classes as elements: `mark`, `kbd`, `dfn` and `abbr`
+// by name, `underline` as `u`, and the parts of a formatted bibliography
+// entry as divisions or styles.
+priv fn render_span(attr: Attr, content: Inlines, mut html: str, mut notes: Footnotes) {
+    if attr.identifier.is_empty() && attr.attributes.is_empty() && attr.classes.len() == 1 {
+        let name = attr.classes[0]
+        if name == "csl-block" || name == "csl-left-margin" || name == "csl-right-inline" || name == "csl-indent" {
+            wrapped("<div class=\"$name\">", content, "</div>", mut html, mut notes)
+            return
+        }
+    }
+    let tags: Vec<str> = []
+    let kept: Vec<str> = []
+    for name in attr.classes {
+        if name == "kbd" || name == "mark" || name == "dfn" || name == "abbr" || name == "underline" || name == "smallcaps" {
+            tags.push(name.clone())
+        } else if !tags.is_empty() {
+            // Classes before the first element class are dropped, as in Pandoc.
+            kept.push(name.clone())
+        }
+    }
+    if !tags.is_empty() {
+        // The attributes go on the outermost element.
+        let outer = Attr { identifier: attr.identifier.clone(), classes: move kept, attributes: attr.attributes.clone() }
+        let close = ""
+        for i in 0..tags.len() {
+            let extra = if i == 0 { html_attrs(outer) } else { "" }
+            match tags[i] {
+                "underline" => {
+                    html.push("<u$extra>")
+                    close = "</u>$close"
+                }
+                "smallcaps" => {
+                    if i == 0 && !outer.classes.is_empty() {
+                        // Pandoc writes two `class` attributes here, and a
+                        // browser keeps only the first. Write one.
+                        let merged = outer.clone()
+                        let classes: Vec<str> = ["smallcaps"]
+                        for name in outer.classes { classes.push(name.clone()) }
+                        merged.classes = move classes
+                        html.push("<span${html_attrs(merged)}>")
+                    } else {
+                        html.push("<span class=\"smallcaps\"$extra>")
+                    }
+                    close = "</span>$close"
+                }
+                tag => {
+                    html.push("<$tag$extra>")
+                    close = "</$tag>$close"
+                }
+            }
+        }
+        render_inlines(content, mut html, mut notes)
+        html.push(close)
+        return
+    }
+    let shown = attr.clone()
+    let style = ""
+    if attr.classes.contains("csl-no-emph") { style.push("font-style:normal;") }
+    if attr.classes.contains("csl-no-strong") { style.push("font-weight:normal;") }
+    if attr.classes.contains("csl-no-smallcaps") { style.push("font-variant:normal;") }
+    if !style.is_empty() {
+        let attributes: Vec<Pair<str, str>> = [Pair { first: "style", second: move style }]
+        for pair in attr.attributes { attributes.push(pair.clone()) }
+        shown.attributes = move attributes
+        shown.classes.retain { name => name != "csl-no-emph" && name != "csl-no-strong" && name != "csl-no-smallcaps" }
+    }
+    wrapped("<span${html_attrs(shown)}>", content, "</span>", mut html, mut notes)
 }

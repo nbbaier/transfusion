@@ -1,14 +1,15 @@
 namespace transfusion
 
-priv fn render_block(block: Block, top_level: bool, mut html: str, mut notes: Footnotes) {
+priv fn render_block(block: Block, mut html: str, mut notes: Footnotes) {
     match block {
         .Plain { inlines } => render_inlines(inlines, mut html, mut notes),
         .Para { inlines } => {
-            html.push("<p>")
-            render_inlines(inlines, mut html, mut notes)
-            html.push("</p>")
+            // Pandoc leaves out a paragraph that writes nothing.
+            let content = ""
+            render_inlines(inlines, mut content, mut notes)
+            if !content.is_empty() { html.push("<p>$content</p>") }
         }
-        .Header { heading } => render_heading(heading, top_level, mut html, mut notes),
+        .Header { heading } => render_heading(heading, "", mut html, mut notes),
         .LineBlock { lines } => {
             html.push("<div class=\"line-block\">")
             for i in 0..lines.len() {
@@ -17,20 +18,7 @@ priv fn render_block(block: Block, top_level: bool, mut html: str, mut notes: Fo
             }
             html.push("</div>")
         }
-        .Div { division } => {
-            let tag = if division.first.classes.contains("section") { "section" } else { "div" }
-            html.push("<$tag")
-            if tag == "section" {
-                let attr = division.first.clone()
-                attr.classes.retain { name => name != "section" }
-                html.push(html_attrs(attr))
-            } else {
-                html.push(html_attrs(division.first))
-            }
-            html.push(">\n")
-            render_blocks(division.second.items, mut html, mut notes)
-            html.push("\n</$tag>")
-        }
+        .Div { division } => render_division(division.first, division.second.items, mut html, mut notes),
         .HorizontalRule => html.push("<hr />"),
         .BlockQuote { blocks } => {
             html.push("<blockquote>\n")
@@ -38,7 +26,8 @@ priv fn render_block(block: Block, top_level: bool, mut html: str, mut notes: Fo
             html.push("\n</blockquote>")
         }
         .BulletList { items } => {
-            let tasks = !items.is_empty()
+            // An empty list counts as a task list in Pandoc.
+            let tasks = true
             for item in items { tasks = tasks && task_item(item.items).is_some() }
             html.push(if tasks { "<ul class=\"task-list\">\n" } else { "<ul>\n" })
             render_list_items(items, mut html, mut notes)
@@ -62,18 +51,20 @@ priv fn render_block(block: Block, top_level: bool, mut html: str, mut notes: Fo
             html.push("</ol>")
         }
         .DefinitionList { entries } => {
-            html.push("<dl>\n")
+            // A term without a definition leaves an empty line, as in Pandoc.
+            html.push("<dl>")
             for entry in entries {
-                html.push("<dt>")
+                html.push("\n<dt>")
                 render_inlines(entry.first, mut html, mut notes)
                 html.push("</dt>\n")
-                for definition in entry.second {
+                for i in 0..entry.second.len() {
+                    if i > 0 { html.push("\n") }
                     html.push("<dd>\n")
-                    render_blocks(definition.items, mut html, mut notes)
-                    html.push("\n</dd>\n")
+                    render_blocks(entry.second[i].items, mut html, mut notes)
+                    html.push("\n</dd>")
                 }
             }
-            html.push("</dl>")
+            html.push("\n</dl>")
         }
         .CodeBlock { content } => {
             html.push("<pre")
@@ -88,6 +79,91 @@ priv fn render_block(block: Block, top_level: bool, mut html: str, mut notes: Fo
         .Table { table } => render_table(table, mut html, mut notes),
         .Figure { figure } => render_figure(figure, mut html, mut notes),
     }
+}
+
+priv fn same_attributes(left: Vec<Pair<str, str>>, right: Vec<Pair<str, str>>) -> bool {
+    if left.len() != right.len() { return false }
+    for i in 0..left.len() {
+        if left[i].first != right[i].first || left[i].second != right[i].second { return false }
+    }
+    true
+}
+
+// A section that `sectioned` made keeps its heading's attributes on the
+// heading and adds only its identifier. A section whose attributes differ
+// from its heading's is written as an element.
+priv fn render_section_division(attr: Attr, blocks: [Block], mut html: str, mut notes: Footnotes) -> bool {
+    if attr.classes.is_empty() || attr.classes[0] != "section" || blocks.is_empty() { return false }
+    let .Header { heading } = blocks[0] else { return false }
+    let classes: Vec<str> = []
+    for i in 1..attr.classes.len() { classes.push(attr.classes[i].clone()) }
+    let own = heading.second
+    let named = !own.identifier.is_empty() && !attr.identifier.is_empty() && own.identifier != attr.identifier
+    if named || own.classes != classes || !same_attributes(own.attributes, attr.attributes) {
+        let section = Attr { identifier: attr.identifier.clone(), classes: move classes, attributes: attr.attributes.clone() }
+        html.push("<section${html_attrs(section)}>\n")
+        render_heading(heading, "", mut html, mut notes)
+        html.push("\n")
+        let inner = ""
+        if blocks.len() > 1 { render_blocks(blocks[1..blocks.len()], mut inner, mut notes) }
+        if blocks.len() > 1 { html.push("$inner\n") }
+        html.push("</section>")
+        return true
+    }
+    let extra = if attr.identifier.is_empty() { "" } else { html_attribute("id", attr.identifier) }
+    render_heading(heading, extra, mut html, mut notes)
+    let inner = ""
+    if blocks.len() > 1 { render_blocks(blocks[1..blocks.len()], mut inner, mut notes) }
+    // The line break stays when the content writes nothing, as in Pandoc.
+    if blocks.len() > 1 { html.push("\n$inner") }
+    true
+}
+
+priv fn paragraphs_to_plain(blocks: [Block]) -> Vec<Block> {
+    let result: Vec<Block> = []
+    for block in blocks {
+        match block {
+            .Para { inlines } => result.push(.Plain { inlines: inlines.clone() }),
+            .Div { division } => result.push(.Div { division: Pair {
+                first: division.first.clone(),
+                second: Blocks { items: paragraphs_to_plain(division.second.items) },
+            } }),
+            .BlockQuote { blocks: quoted } => result.push(.BlockQuote { blocks: Blocks { items: paragraphs_to_plain(quoted.items) } }),
+            _ => result.push(block.clone()),
+        }
+    }
+    result
+}
+
+priv fn render_division(attr: Attr, blocks: [Block], mut html: str, mut notes: Footnotes) {
+    if render_section_division(attr, blocks, mut html, mut notes) { return }
+    let shown = attr.clone()
+    let bibliography = attr.identifier == "refs" || attr.classes.contains("csl-bib-body")
+    let entry = attr.classes.contains("csl-entry")
+    let column = attr.classes.contains("column")
+    let attributes: Vec<Pair<str, str>> = []
+    for pair in attr.attributes {
+        if !(column && pair.first == "width") { attributes.push(pair.clone()) }
+    }
+    if column {
+        for pair in attr.attributes {
+            if pair.first == "width" { attributes.push(Pair { first: "style", second: "width:${pair.second};" }) }
+        }
+    }
+    if bibliography { attributes.push(Pair { first: "role", second: "list" }) }
+    if entry { attributes.push(Pair { first: "role", second: "listitem" }) }
+    shown.attributes = move attributes
+    let tag = if attr.classes.contains("section") { "section" } else { "div" }
+    if tag == "section" { shown.classes.retain { name => name != "section" } }
+    html.push("<$tag${html_attrs(shown)}>\n")
+    let content: Vec<Block> = if entry { paragraphs_to_plain(blocks) } else { blocks.to_vec() }
+    if attr.classes.contains("columns") {
+        // Pandoc puts no line break between columns, to keep their widths.
+        for block in content { render_block(block, mut html, mut notes) }
+    } else {
+        render_blocks(content, mut html, mut notes)
+    }
+    html.push("\n</$tag>")
 }
 
 priv fn render_list_items(items: Vec<Blocks>, mut html: str, mut notes: Footnotes) {

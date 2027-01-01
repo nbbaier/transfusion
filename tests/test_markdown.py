@@ -79,8 +79,6 @@ class StandaloneReader(unittest.TestCase):
         for dialect, source in cases(SOURCES):
             with self.subTest(dialect=dialect, fixture=source.name):
                 expected = source.with_suffix(".html").read_bytes()
-                if expected == b"\n":
-                    expected = b""  # Pandoc ends an empty fragment with a newline.
                 html = convert(source.read_bytes(), "html", dialect)
                 self.assertEqual(html.decode(), expected.decode())
 

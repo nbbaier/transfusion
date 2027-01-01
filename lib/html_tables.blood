@@ -31,31 +31,58 @@ priv fn render_caption(tag: str, hidden: bool, caption: Caption, mut html: str, 
 }
 
 priv fn render_table(table: Table, mut html: str, mut notes: Footnotes) {
-    html.push("<table${html_attrs(table.attr)}>\n")
+    // Columns narrower than the page need a width on the table, or some
+    // browsers space them out.
+    let attr = table.attr.clone()
+    let total: f64 = 0.0
+    for column in table.columns {
+        if column.second is .ColWidth { width } { total += width }
+    }
+    if attribute_value(attr, "style").is_none() && total > 0.0 && total < 1.0 {
+        let attributes: Vec<Pair<str, str>> = [Pair { first: "style", second: "width:${(total * 100.0).to_u64()}%;" }]
+        for pair in attr.attributes { attributes.push(pair.clone()) }
+        attr.attributes = move attributes
+    }
+    html.push("<table${html_attrs(attr)}>\n")
     render_caption("caption", false, table.caption, mut html, mut notes)
     render_columns(table.columns, mut html)
-    let columns = table.columns.len().to_i64()
-    render_section("thead", table.head, table.columns, columns, mut html, mut notes)
+    let columns = table.columns.len()
+    render_section("thead", table.head, table.columns, mut html, mut notes)
     for i in 0..table.bodies.len() {
         let body = table.bodies[i]
         if i > 0 { html.push("\n") }
         html.push("<tbody${html_attrs(body.attr)}>\n")
         if !body.head.is_empty() {
-            render_rows(body.head, table.columns, columns, mut html, mut notes)
+            render_rows(body.head, grid_rows(body.head, columns, 0), table.columns, columns, mut html, mut notes)
             html.push("\n")
         }
-        render_rows(body.rows, table.columns, body.row_header_columns, mut html, mut notes)
+        let stub = std.num.clamp(body.row_header_columns, 0, columns.to_i64()).to_u64()
+        render_rows(body.rows, grid_rows(body.rows, columns, stub), table.columns, stub, mut html, mut notes)
         html.push("</tbody>")
     }
-    render_section("tfoot", table.foot, table.columns, 0, mut html, mut notes)
+    render_section("tfoot", table.foot, table.columns, mut html, mut notes)
     html.push("\n</table>")
 }
 
+priv fn is_empty_cell(cell: Cell) -> bool {
+    cell.attr.identifier.is_empty() && cell.attr.classes.is_empty() && cell.attr.attributes.is_empty()
+        && cell.alignment == .AlignDefault && cell.row_span == 1 && cell.col_span == 1 && cell.blocks.items.is_empty()
+}
+
+// A head or foot whose cells are all empty is left out, as in Pandoc.
 priv fn render_section(tag: str, section: TableSection, columns: Vec<Pair<Alignment, ColWidth>>,
-                       headers: i64, mut html: str, mut notes: Footnotes) {
-    if section.values.second.is_empty() { return }
+                       mut html: str, mut notes: Footnotes) {
+    let rows = section.values.second
+    let grid = grid_rows(rows, columns.len(), 0)
+    let empty = true
+    for row in grid {
+        for placed in row {
+            if placed.cell is .Some(cell) { empty = empty && is_empty_cell(cell) }
+        }
+    }
+    if empty { return }
     html.push("<$tag${html_attrs(section.values.first)}>\n")
-    render_rows(section.values.second, columns, headers, mut html, mut notes)
+    render_rows(rows, grid, columns, if tag == "thead" { columns.len() } else { 0 }, mut html, mut notes)
     html.push("</$tag>\n")
 }
 
@@ -75,43 +102,36 @@ priv fn render_columns(columns: Vec<Pair<Alignment, ColWidth>>, mut html: str) {
     html.push("</colgroup>\n")
 }
 
-priv fn render_rows(rows: Vec<Row>, columns: Vec<Pair<Alignment, ColWidth>>, headers: i64, mut html: str, mut notes: Footnotes) {
-    // A cell's position in the row omits columns occupied by earlier spans.
-    // Track the first available row in each column of this row group.
-    let available: Vec<u64> = []
-    for _column in columns { available.push(0) }
-    for i in 0..rows.len() {
+// Rows placed on the table grid, where spans are cut to fit and short rows
+// are filled. A cell in the first `headers` columns is a header cell.
+priv fn render_rows(rows: [Row], grid: Vec<Vec<GridCell>>, columns: Vec<Pair<Alignment, ColWidth>>, headers: u64,
+                    mut html: str, mut notes: Footnotes) {
+    for i in 0..grid.len() {
         html.push("<tr${html_attrs(rows[i].values.first)}>\n")
-        let col: u64 = 0
-        for cell in rows[i].values.second {
-            while col < columns.len() && available[col] > i { col += 1 }
-            let tag = if col.to_i64() < headers { "th" } else { "td" }
+        for placed in grid[i] {
+            let .Some(cell) = placed.cell else { continue }
+            let tag = if placed.column < headers { "th" } else { "td" }
             let align = cell.alignment
-            if align == .AlignDefault && col < columns.len() { align = columns[col].first }
-            render_cell(tag, cell, align, mut html, mut notes)
-            let width = if cell.col_span > 1 { cell.col_span.to_u64() } else { 1 }
-            let height = if cell.row_span > 1 { cell.row_span.to_u64() } else { 1 }
-            let end = std.num.min(columns.len(), col + width)
-            while col < end {
-                available[col] = i + height
-                col += 1
-            }
+            if align == .AlignDefault && placed.column < columns.len() { align = columns[placed.column].first }
+            render_cell(tag, cell, placed, align, mut html, mut notes)
         }
         html.push("</tr>\n")
     }
 }
 
-priv fn render_cell(tag: str, cell: Cell, align: Alignment, mut html: str, mut notes: Footnotes) {
+priv fn render_cell(tag: str, cell: Cell, placed: GridCell, align: Alignment, mut html: str, mut notes: Footnotes) {
     html.push("<$tag")
-    if cell.col_span > 1 { html.push(" colspan=\"${cell.col_span}\"") }
-    if cell.row_span > 1 { html.push(" rowspan=\"${cell.row_span}\"") }
-    let style = match align {
+    if placed.width != 1 { html.push(" colspan=\"${placed.width}\"") }
+    if placed.height != 1 { html.push(" rowspan=\"${placed.height}\"") }
+    let attr = cell.attr.clone()
+    let side = match align {
         .AlignDefault => "",
-        .AlignLeft => "text-align: left;",
-        .AlignRight => "text-align: right;",
-        .AlignCenter => "text-align: center;",
+        .AlignLeft => "left",
+        .AlignRight => "right",
+        .AlignCenter => "center",
     }
-    html.push("${styled_attrs(cell.attr, style)}>")
+    if !side.is_empty() { attr.attributes = with_style(attr.attributes, "text-align", side) }
+    html.push("${html_attrs(attr)}>")
     render_blocks(cell.blocks.items, mut html, mut notes)
     html.push("</$tag>\n")
 }

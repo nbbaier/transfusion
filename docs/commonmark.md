@@ -67,8 +67,7 @@ Two more differences come from the parser and the writer.
 
 - An image whose whole label is another image, `![![alt](inner)](outer)`,
   keeps only the outer image and the inner text.
-- Code blocks have no syntax highlighting. An empty document produces no
-  bytes. Other [HTML output rules](compatibility.md#output-rules-and-differences)
+- Code blocks have no syntax highlighting. Other [HTML output rules](compatibility.md#output-rules-and-differences)
   apply too.
 
 Pandoc's command line expands tabs before parsing. Transfusion keeps tabs in

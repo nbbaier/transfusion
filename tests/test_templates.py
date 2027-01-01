@@ -1,35 +1,17 @@
 """Fill Pandoc templates without Pandoc, then check the stored references against Pandoc 3.15."""
 
-import json
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
 from template_fixtures import CASES, DOCUMENT, FORMATS, ROOT, TEMPLATES, arguments, pandoc, stored
-from spec_examples import load
 from test_writers import SPECIFICATIONS, specification_document
-from writer_fixtures import SOURCES, reference_input
+from writer_fixtures import SOURCES, reference_input, writer_input
 
 
 CLI = str(ROOT / "transfusion")
 BODY = "Title: $title$\n$if(body)$\n<<\n$body$\n>>\n  $body$\n$endif$\n$meta-json$\n"
-
-# The fixtures that the HTML writer already writes as Pandoc does.
-HTML_SOURCES = [source for source in SOURCES if source.parent.name != "writers"]
-
-
-def flat_specification_document(name):
-    """Every example of a specification as one document, with a rule between examples.
-
-    The HTML writer does not yet turn a division that starts with a heading
-    into a section, so the examples are not wrapped in divisions here.
-    """
-    blocks = []
-    for example in load(name):
-        blocks += example["pandoc"]["blocks"] + [{"t": "HorizontalRule"}]
-    return json.dumps({"pandoc-api-version": [1, 24], "meta": {}, "blocks": blocks}).encode()
-
 
 def fill(options, document, cwd=TEMPLATES):
     # An empty environment leaves no PATH on which to find Pandoc.
@@ -43,7 +25,7 @@ def with_body_template(test, to, document):
         template.write_text(BODY)
         for wrap in ("--wrap=none", "--wrap=auto", "--wrap=preserve"):
             options = ["-f", "json", "-t", to, "--template", str(template)]
-            ours = fill([*options, wrap], document)
+            ours = fill([*options, wrap], writer_input(document, to))
             test.assertEqual(ours.returncode, 0, ours.stderr.decode())
             reference = subprocess.check_output(
                 ["pandoc", *options, *FORMATS[to], wrap], input=reference_input(document, to), stderr=subprocess.DEVNULL
@@ -106,7 +88,7 @@ class PandocReference(unittest.TestCase):
 
     def test_writer_fixtures_in_a_template(self):
         for to in FORMATS:
-            for source in HTML_SOURCES if to == "html" else SOURCES:
+            for source in SOURCES:
                 with self.subTest(to=to, fixture=source.name):
                     with_body_template(self, to, source.read_bytes())
 
@@ -114,8 +96,7 @@ class PandocReference(unittest.TestCase):
         for name in SPECIFICATIONS:
             for to in FORMATS:
                 with self.subTest(specification=name, to=to):
-                    document = flat_specification_document if to == "html" else specification_document
-                    with_body_template(self, to, document(name))
+                    with_body_template(self, to, specification_document(name))
 
 
 if __name__ == "__main__":

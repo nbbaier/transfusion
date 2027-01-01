@@ -10,6 +10,12 @@ Changes that affect people who use Transfusion. The newest release is first.
   break lines as `pandoc` does by default. Pass `--wrap=none` for the
   earlier output, with each paragraph on one line. `render_html`,
   `render_latex` and `render_typst` in Blood still write unwrapped lines.
+- **HTML output follows Pandoc more closely.** A heading in a division
+  can now make that division a `<section>`. Attributes come in Pandoc's
+  order, and more names are written without a `data-` prefix. An empty
+  paragraph is left out and an empty document is one line break. Image
+  sizes, table spans and bibliography markup match Pandoc.
+  See [HTML output rules](docs/compatibility.md#output-rules-and-differences).
 - **Positional arguments are input files.** `transfusion a.md` reads the
   file. With no options, one argument without a dot or slash is still the
   format name Pandoc passes to a filter.
