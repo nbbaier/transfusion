@@ -75,7 +75,10 @@ priv fn input_format(mut options: Options) -> str fails { Failure } {
         if !format.is_empty() { fail Failure { code: 21, message: "Cannot read $format yet: $input" } }
         extensions.push(file_extension(input))
     }
-    if !named { return "json" }
+    // No input at all is a filter's JSON. Standard input named with `-` is
+    // Markdown, as in Pandoc.
+    if options.inputs.is_empty() { return "json" }
+    if !named { return "gfm" }
     options.warnings.push("[WARNING] Could not deduce format from file extension ${std.text.join(extensions, " or ")}\n  Defaulting to gfm")
     "gfm"
 }
@@ -218,7 +221,9 @@ priv fn read_options(args: Vec<str>) -> Options fails { Failure } {
             fail Failure { code: 6, message: "Unknown option $name." }
         }
     }
-    let bare = options.inputs.len() == 1 && !options.inputs[0].contains(".") && !options.inputs[0].contains("/")
+    // `-` always means standard input, never a format name.
+    let bare = options.inputs.len() == 1 && options.inputs[0] != "-"
+        && !options.inputs[0].contains(".") && !options.inputs[0].contains("/")
     if !converting && bare { options.inputs = [] }
     if options.from.is_empty() { options.from = input_format(mut options)? }
     if options.to.is_empty() { options.to = output_format(mut options)? }
@@ -340,7 +345,8 @@ priv fn read_document(options: Options, sources: Vec<str>) -> transfusion.Docume
         let doc = transfusion.decode(sources[0])?
         for i in 1..sources.len() {
             let next = transfusion.decode(sources[i])?
-            if next.version != doc.version { doc.version = next.version.clone() }
+            // An unsupported version in any document is the one reported.
+            if doc.version == [1, 24] { doc.version = next.version.clone() }
             let keys = next.meta.keys_view()
             let values = next.meta.values_view()
             for j in 0..keys.len() { doc.meta.insert(keys[j].clone(), values[j].clone()) }
