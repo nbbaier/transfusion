@@ -167,3 +167,12 @@ python3 -B -m unittest discover -s tests
 - [Changelog](CHANGELOG.md) records what changes between releases.
 - [Command-line options](docs/options.md) lists the Pandoc options that work, the exit codes and what is planned.
 - [Compatibility plan](docs/compatibility.md) describes how to test the filter and the HTML, LaTeX and Typst writers against Pandoc.
+
+## License
+
+Transfusion is free software under the GNU General Public License, version
+2 or later. See [LICENSE](LICENSE). It is a port of parts of Pandoc, which
+uses the same license. [Third-party notices](THIRD-PARTY-NOTICES.md) lists
+the other work it includes.
+
+Copyright (C) 2026 Nico Baier.
