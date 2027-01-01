@@ -4,7 +4,7 @@ namespace transfusion
 /// does without a template or line wrapping. Raw Typst passes through. Math
 /// keeps its TeX source in a raw element.
 pub fn render_typst(doc: Document) -> str {
-    render_typst_with(doc, WriterOptions { mathjax: MATHJAX_URL, wrap: .None, columns: 0 })
+    render_typst_with(doc, unwrapped_options())
 }
 
 /// Like `render_typst`, with Pandoc's line wrapping.

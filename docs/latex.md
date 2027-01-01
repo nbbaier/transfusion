@@ -52,8 +52,10 @@ The writer sets the rest from the body: `tables`, `multirow`, `graphics`,
 `documentclass` and `csquotes` change the body too, so they also apply
 without `-s`.
 
-There is no table of contents or section numbering yet. `-V toc` and
-`-V numbersections` work as in Pandoc, since the template reads them.
+`--toc` adds `\tableofcontents`, `--toc-depth` sets its depth and `-N`
+numbers the sections. `--top-level-division=chapter` or `part` makes a
+level-one heading a chapter or a part and uses the `book` class unless
+you name another.
 
 ### Check that it compiles
 

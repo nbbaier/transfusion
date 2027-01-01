@@ -32,6 +32,9 @@ Changes that affect people who use Transfusion. The newest release is first.
 
 ### Added
 
+- `--toc`, `--toc-depth`, `-N`, `--number-offset`, `--section-divs`,
+  `--top-level-division` and `--shift-heading-level-by`, as in Pandoc.
+  See [Command-line options](docs/options.md).
 - `-s -t typst` writes a Typst document from Pandoc's default template,
   with the title block, authors and affiliations, language and region,
   page and font settings and the bibliography.

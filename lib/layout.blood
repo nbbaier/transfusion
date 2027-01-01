@@ -17,11 +17,42 @@ pub struct WriterOptions {
     pub wrap: Wrap,
     /// The line length for `Wrap.Auto`.
     pub columns: u64,
+    /// Whether a standalone document gets a table of contents.
+    pub toc: bool,
+    /// The deepest heading level the table of contents lists.
+    pub toc_depth: i64,
+    pub number_sections: bool,
+    /// The numbers before the first heading of each level, for HTML.
+    pub number_offset: Vec<i64>,
+    /// Whether HTML wraps every section in a `section` element.
+    pub section_divs: bool,
+    /// What a level-one heading is in LaTeX.
+    pub top_level: TopLevel,
+}
+
+/// Pandoc's `--top-level-division`.
+@derive(Copy)
+pub enum TopLevel {
+    Default,
+    Section,
+    Chapter,
+    Part,
 }
 
 /// Pandoc's defaults: lines wrap at 72 columns.
 pub fn writer_options() -> WriterOptions {
-    WriterOptions { mathjax: MATHJAX_URL, wrap: .Auto, columns: 72 }
+    WriterOptions {
+        mathjax: MATHJAX_URL, wrap: .Auto, columns: 72, toc: false, toc_depth: 3, number_sections: false,
+        number_offset: [], section_divs: false, top_level: .Default,
+    }
+}
+
+// The defaults without line wrapping.
+priv fn unwrapped_options() -> WriterOptions {
+    let options = writer_options()
+    options.wrap = .None
+    options.columns = 0
+    options
 }
 
 // The line length for doclayout, where zero is no limit.

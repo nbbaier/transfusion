@@ -23,6 +23,8 @@ PANDOC = ("--math-method=mathjax", "--syntax-highlighting=none")
 # package the LaTeX template loads on demand. `right-to-left.json` and
 # `languages.json` name languages and a text direction. `authors.json`
 # has authors with affiliations, page and font settings and a bibliography.
+# `outline.json` has headings four levels deep, some of them unnumbered or
+# unlisted, and one with a link and a note.
 CASES = {
     "page": ("document.json", "-s", "-t", "html", "--wrap=none"),
     "page-wrapped": ("document.json", "-s", "-t", "html"),
@@ -65,6 +67,18 @@ CASES = {
         "-V", "columns=3", "-V", "section-numbering=1.1", "-V", "mainfont=Libertinus Serif", "-V", "fontsize=11pt",
         "-V", "bibliography=a.bib", "-V", "csl=ieee", "-M", "title=T", "-M", "author=A", "-M", "author=B",
     ),
+    "html-contents": ("outline.json", "-s", "-t", "html", "--toc", "-N"),
+    "html-contents-depth": ("outline.json", "-s", "-t", "html", "--wrap=none", "--table-of-contents", "--toc-depth=2"),
+    "html-numbers": ("outline.json", "-t", "html", "--number-sections", "--wrap=none"),
+    "html-number-offset": ("outline.json", "-t", "html", "--number-offset=2,5", "--toc"),
+    "html-section-divs": ("outline.json", "-t", "html", "--section-divs", "-N"),
+    "html-shift-up": ("outline.json", "-s", "-t", "html", "--shift-heading-level-by=-1", "--toc", "--wrap=none", "-M", "title="),
+    "html-shift-down": ("outline.json", "-t", "html", "--shift-heading-level-by=4", "-N"),
+    "latex-contents": ("outline.json", "-s", "-t", "latex", "--toc", "--toc-depth=2", "-N"),
+    "latex-chapters": ("outline.json", "-s", "-t", "latex", "--top-level-division=chapter", "--toc"),
+    "latex-parts": ("outline.json", "-t", "latex", "--top-level-division=part"),
+    "latex-sections-in-a-book": ("outline.json", "-t", "latex", "--top-level-division=section", "-V", "documentclass=book"),
+    "typst-contents": ("outline.json", "-s", "-t", "typst", "--toc", "--toc-depth=2", "-N"),
     "latex-includes": ("plain.json", "-t", "latex", "-H", "header.html", "-B", "before.html", "-A", "after.html"),
 }
 

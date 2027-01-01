@@ -2,7 +2,7 @@ namespace filter
 
 priv const VERSION: str = "0.6.0"
 
-priv const HELP: str = "transfusion [OPTIONS] [FILES]\n  -f FORMAT, -r FORMAT  --from=FORMAT, --read=FORMAT\n  -t FORMAT, -w FORMAT  --to=FORMAT, --write=FORMAT\n  -o FILE               --output=FILE\n  -s                    --standalone\n  -D FORMAT             --print-default-template=FORMAT\n  -M KEY[=VALUE]        --metadata=KEY[=VALUE]\n                        --template=FILE\n  -c URL                --css=URL\n  -T STRING             --title-prefix=STRING\n  -H FILE               --include-in-header=FILE\n  -B FILE               --include-before-body=FILE\n  -A FILE               --include-after-body=FILE\n                        --math-method=mathjax[:URL]\n                        --mathjax[=URL]\n  -V KEY[=VALUE]        --variable=KEY[=VALUE]\n                        --wrap=auto|none|preserve\n                        --columns=NUMBER\n                        --promote-headings\n                        --list-input-formats\n                        --list-output-formats\n                        --verbose\n                        --quiet\n                        --fail-if-warnings[=true|false]\n  -v                    --version\n  -h                    --help\n"
+priv const HELP: str = "transfusion [OPTIONS] [FILES]\n  -f FORMAT, -r FORMAT  --from=FORMAT, --read=FORMAT\n  -t FORMAT, -w FORMAT  --to=FORMAT, --write=FORMAT\n  -o FILE               --output=FILE\n  -s                    --standalone\n  -D FORMAT             --print-default-template=FORMAT\n  -M KEY[=VALUE]        --metadata=KEY[=VALUE]\n                        --template=FILE\n  -c URL                --css=URL\n  -T STRING             --title-prefix=STRING\n  -H FILE               --include-in-header=FILE\n  -B FILE               --include-before-body=FILE\n  -A FILE               --include-after-body=FILE\n                        --math-method=mathjax[:URL]\n                        --mathjax[=URL]\n  -V KEY[=VALUE]        --variable=KEY[=VALUE]\n                        --wrap=auto|none|preserve\n                        --columns=NUMBER\n                        --toc[=true|false], --table-of-contents[=true|false]\n                        --toc-depth=NUMBER\n  -N                    --number-sections[=true|false]\n                        --number-offset=NUMBERS\n                        --section-divs[=true|false]\n                        --top-level-division=section|chapter|part\n                        --shift-heading-level-by=NUMBER\n                        --promote-headings\n                        --list-input-formats\n                        --list-output-formats\n                        --verbose\n                        --quiet\n                        --fail-if-warnings[=true|false]\n  -v                    --version\n  -h                    --help\n"
 
 // Pandoc 3.15's options and formats, to tell what is not supported yet
 // from what is unknown.
@@ -29,6 +29,7 @@ priv struct Options {
     quiet: bool,
     fail_if_warnings: bool,
     promote_headings: bool,
+    shift_headings: i64,
     writer: transfusion.WriterOptions,
     template: str,
     standalone: bool,
@@ -137,7 +138,7 @@ priv fn read_options(args: Vec<str>) -> Options fails { Failure } {
     let options = Options {
         from: "", to: "", inputs: [], output: "", warnings: [],
         action: "", quiet: false, fail_if_warnings: false,
-        promote_headings: false, writer: transfusion.writer_options(), template: "", standalone: false, includes: [], metadata: [], variables: [],
+        promote_headings: false, shift_headings: 0, writer: transfusion.writer_options(), template: "", standalone: false, includes: [], metadata: [], variables: [],
     }
     let converting = false
     let i: u64 = 0
@@ -172,6 +173,44 @@ priv fn read_options(args: Vec<str>) -> Options fails { Failure } {
         } else if name == "--list-output-formats" {
             options.action = "outputs"
             return options
+        } else if name == "--toc" || name == "--table-of-contents" {
+            options.writer.toc = truth(name, inline)?
+        } else if name == "-N" || name == "--number-sections" {
+            options.writer.number_sections = if name == "-N" { true } else { truth(name, inline)? }
+        } else if name == "--section-divs" {
+            options.writer.section_divs = truth(name, inline)?
+        } else if name == "--toc-depth" {
+            let value = option_value(args, mut i, name, inline)?
+            let stated: Option<i64> = try std.num.parse_i64(value)
+            let depth = stated ?? 0
+            if depth < 1 || depth > 6 { fail Failure { code: 6, message: "Argument of --toc-depth must be a number 1-6." } }
+            options.writer.toc_depth = depth
+        } else if name == "--number-offset" {
+            let value = option_value(args, mut i, name, inline)?
+            let offsets: Vec<i64> = []
+            for part in value.split(",") {
+                let number: Option<i64> = try std.num.parse_i64(part)
+                let .Some(read) = number else {
+                    fail Failure { code: 6, message: "Could not read $value as a list of numbers, such as 1,4." }
+                }
+                offsets.push(read)
+            }
+            options.writer.number_offset = move offsets
+            options.writer.number_sections = true
+        } else if name == "--top-level-division" {
+            let value = option_value(args, mut i, name, inline)?
+            options.writer.top_level = match value {
+                "section" => .Section,
+                "chapter" => .Chapter,
+                "part" => .Part,
+                "default" => .Default,
+                _ => fail Failure { code: 6, message: "Argument of --top-level-division must be section, chapter, part or default." },
+            }
+        } else if name == "--shift-heading-level-by" {
+            let value = option_value(args, mut i, name, inline)?
+            let levels: Option<i64> = try std.num.parse_i64(value)
+            let .Some(read) = levels else { fail Failure { code: 6, message: "Could not read $value as a number of levels." } }
+            options.shift_headings = read
         } else if name == "--promote-headings" {
             switch(name, inline)?
             options.promote_headings = true
@@ -510,6 +549,9 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std
         }
     }
     set_metadata(mut doc, options.metadata)
+    // Pandoc shifts after it sets metadata, so a heading that becomes the
+    // title replaces a title given with -M.
+    if options.shift_headings != 0 { transfusion.shift_headings(mut doc, options.shift_headings) }
     if options.to == "latex" {
         // Do not write LaTeX that is known not to compile.
         let problems = transfusion.latex_problems(doc)
@@ -539,4 +581,13 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std
         transfusion.encode(doc)
     }
     write_output(text, options.output)?
+}
+
+// The value of a switch that Pandoc lets end in `=true` or `=false`.
+priv fn truth(name: str, inline: Option<str>) -> bool fails { Failure } {
+    match inline ?? "true" {
+        "true" => true,
+        "false" => false,
+        _ => fail Failure { code: 6, message: "Option $name takes true or false." },
+    }
 }

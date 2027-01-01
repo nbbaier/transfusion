@@ -181,3 +181,40 @@ priv fn walk_meta(mut value: MetaValue, visit: (mut i64, Attr, Inlines) -> ()) {
         other => move other
     }
 }
+
+/// Move every heading by `by` levels, like Pandoc's
+/// `--shift-heading-level-by`. A heading that would rise above the first
+/// level becomes a paragraph. When that happens to a heading that opens
+/// the document, it becomes the title instead.
+pub fn shift_headings(mut doc: Document, by: i64) {
+    let blocks = doc.blocks.clone()
+    while by < 0 && !blocks.is_empty() {
+        let title: Option<Inlines> = match blocks[0] {
+            .Header { heading } => if heading.first + by == 0 { .Some(heading.third.clone()) } else { .None },
+            .Div { division } => {
+                let inner = division.second.items
+                let section = !division.first.classes.is_empty() && division.first.classes[0] == "section"
+                if section && !inner.is_empty() {
+                    match inner[0] {
+                        .Header { heading } => if heading.first + by == 0 { .Some(heading.third.clone()) } else { .None },
+                        _ => .None,
+                    }
+                } else {
+                    .None
+                }
+            }
+            _ => .None,
+        }
+        let .Some(inlines) = title else { break }
+        doc.meta.insert("title", .MetaInlines { inlines: move inlines })
+        let rest: Vec<Block> = []
+        if blocks[0] is .Div { division } {
+            let kept: Vec<Block> = []
+            for i in 1..division.second.items.len() { kept.push(division.second.items[i].clone()) }
+            rest.push(.Div { division: Pair { first: division.first.clone(), second: Blocks { items: move kept } } })
+        }
+        for i in 1..blocks.len() { rest.push(blocks[i].clone()) }
+        blocks = move rest
+    }
+    doc.blocks = rewritten_blocks(blocks, .HeadingsShifted { by })
+}

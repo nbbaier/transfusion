@@ -1,0 +1,22 @@
+\part[First \emph{part}
+\href{https://example.org}{link}]{\texorpdfstring{First \emph{part}
+\href{https://example.org}{link}\footnote{A note.}}{First part link}}\label{first-part-link}
+
+Intro.
+
+\chapter{\texorpdfstring{Inner \texttt{code}}{Inner code}}\label{inner}
+
+\section{Deep}\label{deep}
+
+\subsection{Deeper}\label{deeper}
+
+\chapter*{Hidden}\label{hidden}
+
+\chapter*{Plain}\label{plain}
+\addcontentsline{toc}{chapter}{Plain}
+
+\part{Second \& last}\label{last}
+
+\chapter{In a division}\label{in-a-division}
+
+Text.

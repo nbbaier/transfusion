@@ -18,8 +18,8 @@ HINT = "Try transfusion --help for more information."
 FAILURES = [
     (["--nope"], 6, f"Unknown option --nope.\n{HINT}"),
     (["-Z"], 6, f"Unknown option -Z.\n{HINT}"),
-    (["--toc"], 6, f"Option --toc is not supported yet.\n{HINT}"),
-    (["-N"], 6, f"Option -N is not supported yet.\n{HINT}"),
+    (["--listings"], 6, f"Option --listings is not supported yet.\n{HINT}"),
+    (["-C"], 6, f"Option -C is not supported yet.\n{HINT}"),
     (["--lua-filter=x.lua"], 6, f"Option --lua-filter is not supported yet.\n{HINT}"),
     (["--from"], 6, f"Option --from requires an argument.\n{HINT}"),
     (["--quiet=yes"], 6, f"Option --quiet does not allow an argument.\n{HINT}"),

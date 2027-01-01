@@ -15,6 +15,11 @@ priv enum Rewrite {
     // A table cell without a paragraph box: display math goes inline and
     // lines stack in boxes.
     CellLines,
+    // An entry in a table of contents: links keep their text and notes go.
+    ContentsEntry,
+    // Headings move by some levels. One that would rise above the first
+    // level becomes a paragraph.
+    HeadingsShifted { by: i64 },
 }
 
 priv fn rewritten_inlines(items: [Inline], rule: Rewrite) -> Vec<Inline> {
@@ -22,6 +27,7 @@ priv fn rewritten_inlines(items: [Inline], rule: Rewrite) -> Vec<Inline> {
     for inline in items {
         match inline {
             .Note { blocks } => match rule {
+                .ContentsEntry => (),
                 .NotesRemoved => result.push(.Str { text: "" }),
                 .NotesEmptied => result.push(.Span { content: Pair { first: no_attr(), second: Inlines { items: [] } } }),
                 _ => result.push(.Note { blocks: rewritten_blocks(blocks, rule) }),
@@ -38,7 +44,9 @@ priv fn rewritten_inlines(items: [Inline], rule: Rewrite) -> Vec<Inline> {
             .Cite { content } => result.push(.Cite { content: Pair { first: rewritten_citations(content.first, rule), second: rewritten(content.second, rule) } }),
             .Image { content } => result.push(.Image { content: Triple { first: content.first.clone(), second: rewritten(content.second, rule), third: content.third.clone() } }),
             .Link { content } => {
-                if rule is .LinksToSpans {
+                if rule is .ContentsEntry {
+                    result.append_move(rewritten_inlines(content.second.items, rule))
+                } else if rule is .LinksToSpans {
                     result.push(.Span { content: Pair { first: content.first.clone(), second: rewritten(content.second, rule) } })
                 } else {
                     result.push(.Link { content: Triple { first: content.first.clone(), second: rewritten(content.second, rule), third: content.third.clone() } })
@@ -154,7 +162,17 @@ priv fn rewritten_blocks(blocks: [Block], rule: Rewrite) -> Vec<Block> {
         match block {
             .Plain { inlines } => result.push(.Plain { inlines: rewritten(inlines, rule) }),
             .Para { inlines } => result.push(.Para { inlines: rewritten(inlines, rule) }),
-            .Header { heading } => result.push(.Header { heading: Triple { first: heading.first, second: heading.second.clone(), third: rewritten(heading.third, rule) } }),
+            .Header { heading } => {
+                let level = match rule {
+                    .HeadingsShifted { by } => heading.first + by,
+                    _ => heading.first,
+                }
+                if rule is .HeadingsShifted { .. } && level <= 0 {
+                    result.push(.Para { inlines: rewritten(heading.third, rule) })
+                } else {
+                    result.push(.Header { heading: Triple { first: level, second: heading.second.clone(), third: rewritten(heading.third, rule) } })
+                }
+            }
             .LineBlock { lines } => {
                 let changed: Vec<Inlines> = []
                 for line in lines { changed.push(rewritten(line, rule)) }
@@ -337,6 +355,8 @@ priv enum Sought {
     // What a heading's short form leaves out: a note, an image or a span
     // with an identifier.
     HeadingExtra,
+    // A heading above some level.
+    HeadingAbove { level: i64 },
 }
 
 priv fn inlines_hold(items: [Inline], sought: Sought) -> bool {
@@ -391,7 +411,13 @@ priv fn blocks_hold(blocks: [Block], sought: Sought) -> bool {
     for block in blocks {
         let found = match block {
             .Plain { inlines } | .Para { inlines } => inlines_hold(inlines.items, sought),
-            .Header { heading } => inlines_hold(heading.third.items, sought),
+            .Header { heading } => {
+                let above = match sought {
+                    .HeadingAbove { level } => heading.first < level,
+                    _ => false,
+                }
+                above || inlines_hold(heading.third.items, sought)
+            }
             .LineBlock { lines } => {
                 let any = false
                 for line in lines { any = any || inlines_hold(line.items, sought) }
