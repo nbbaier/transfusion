@@ -28,6 +28,11 @@ Changes that affect people who use Transfusion. The newest release is first.
 
 ### Added
 
+- **A license.** Transfusion is now under the GNU General Public License,
+  version 2 or later, as Pandoc is. See [LICENSE](LICENSE) and
+  [Third-party notices](THIRD-PARTY-NOTICES.md).
+- Pandoc's default templates for HTML, LaTeX and Typst, in
+  [data/templates](data/templates). Nothing uses them yet.
 - `--template`, `-M` and `-V` fill Pandoc templates. See [Templates](docs/templates.md).
 - Input files, `-o`, and formats chosen by file extension.
 - `--wrap`, `--columns`, `--version`, `--help`, `--quiet`,
