@@ -4,7 +4,7 @@
 3.15's `markdown` reader builds, without running Pandoc.
 
 ```sh
-printf '# Menu {#menu .short}\n\nA *café* with snake_case.\n' | ./transfusion -f markdown -t html
+printf '# Menu {#menu .short}\n\nA *café* with snake_case, see the [menu].\n' | ./transfusion -f markdown -t html
 ```
 
 In Blood, call `transfusion.read_markdown(source)`.
@@ -29,29 +29,46 @@ grammars differ. For example, `a_b_c` has no emphasis here, and
 | Heading identifiers | From the text, as Pandoc builds them: lower case, punctuation other than `_`, `-` and `.` removed, spaces to hyphens, everything before the first letter dropped. An empty result is `section`. A repeat gets `-1`, `-2` and so on |
 | Heading attributes | `{#id .class key=value}` at the end of a heading. `{-}` is the class `unnumbered` |
 | Emphasis | `*one*` or `_one_`, `**two**` or `__two__`, and three for both. An underscore inside a word is plain |
-| Code spans | Between backtick runs of equal length. May cross a line |
+| Code spans | Between backtick runs of equal length. May cross a line. Attributes may follow: `` `code`{.haskell} `` |
 | Escapes | A backslash before any character that is not a letter or a digit. A backslash and a space is a non-breaking space |
 | Character references | `&name;`, `&#123;` and `&#x7b;`. An invalid number is U+FFFD |
 | Horizontal rules | Three or more of `*`, `-` or `_` on a line, with spaces anywhere |
+| Links | `[text](address "title")`. The address may be in `<angle brackets>`, and may hold spaces and balanced parentheses. The title may be in double quotes, single quotes or, in a definition, parentheses. Attributes may follow: `[text](address){.class}` |
+| Images | `![description](address "title")`, with the same forms as a link |
+| Reference links | `[text][key]`, `[key][]` and `[key]`, with `[key]: address "title" {attributes}` anywhere in the document. A key ignores case and the amount of white space. A later definition of the same key wins. An undefined reference stays as written |
+| Links to headings | `[Heading text]` links to the heading with that text, unless a definition has the key |
+| Autolinks | `<https://example.com>` and `<name@example.com>`, for the schemes Pandoc knows. They get the class `uri` or `email` |
+| Figures | A paragraph that holds only an image with a description becomes a figure with that description as its caption. The image's identifier moves to the figure |
+| Spans | `[text]{#id .class key=value}`. The classes `smallcaps`, `ul` and `underline` become small caps and underline elements |
+| Strikeout | `~~text~~` |
+| Superscript and subscript | `^text^` and `~text~`, without spaces. Escape a space to keep it: `~a\ b~` |
+| Smart punctuation | Straight quotes become quotations, `--` an en dash, `---` an em dash and `...` an ellipsis. A quote that opens nothing is an apostrophe or a closing mark. A space after an abbreviation such as `Mr.` or `e.g.` becomes a non-breaking space |
 
 Pandoc's extensions for these are `auto_identifiers`, `header_attributes`,
 `blank_before_header`, `space_in_atx_header`, `intraword_underscores`,
-`all_symbols_escapable` and `escaped_line_breaks`. They cannot be switched
-off yet.
+`all_symbols_escapable`, `escaped_line_breaks`, `shortcut_reference_links`,
+`implicit_header_references`, `link_attributes`, `inline_code_attributes`,
+`bracketed_spans`, `implicit_figures`, `strikeout`, `superscript`,
+`subscript` and `smart`. They cannot be switched off yet.
 
 ## What is not read yet
 
-Lists, block quotes, code blocks, links and images, footnotes, citations,
-math, raw HTML and TeX, divisions and spans, metadata, tables, and smart
-punctuation. Each has an issue in the
+Lists, block quotes, code blocks, footnotes, citations, math, raw HTML
+and TeX, divisions, HTML spans, metadata and tables. Each has an issue in the
 [v0.7 milestone](https://github.com/nbbaier/transfusion/milestone/7).
 
 ## Differences from Pandoc
 
 - Tabs are expanded to four-column stops before parsing, as the `pandoc`
   command does. Pandoc's library function leaves that to its caller.
-- More than 200 emphasis marks nested inside each other are read as text.
-  Pandoc has no limit.
+- More than 200 levels of emphasis, quotations, strikeout and bracketed
+  text nested inside each other are read as text. Pandoc has no limit.
+- Pandoc reads some text more than once, such as the text of an undefined
+  reference, and on a few contrived inputs the work doubles with each
+  level of nesting. Transfusion stops reading text again after a fixed
+  amount of such work, about 64 times the size of the document, and reads
+  the remaining brackets as plain text. Ordinary documents stay far below
+  the limit.
 
 ## Test against Pandoc
 

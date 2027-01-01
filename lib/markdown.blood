@@ -7,7 +7,8 @@ namespace transfusion
 /// Tabs are expanded to four-column stops first, as the `pandoc` command does.
 pub fn read_markdown(source: str) -> Document {
     let p = new_markdown(source)
-    let blocks = markdown_blocks(mut p)
+    let parsed = markdown_blocks(mut p)
+    let blocks = resolved_blocks(p, parsed)
     Document { version: [1, 24], meta: Map.new(), blocks: move blocks }
 }
 
@@ -16,8 +17,8 @@ pub fn read_markdown(source: str) -> Document {
 priv struct Markdown {
     chars: Vec<std.text.Char>,
     at: u64,
-    // Where the latest word or closing emphasis ended. An underscore there
-    // is inside a word and cannot open emphasis.
+    // Where the latest word or closing emphasis ended, as `word_here` gives
+    // it. An underscore there is inside a word and cannot open emphasis.
     last_word_end: u64,
     // Whether a line ending continues the inlines. It ends a heading.
     allow_breaks: bool,
@@ -26,11 +27,59 @@ priv struct Markdown {
     // For each length of code span, a stretch of text that is known to
     // hold no closer, so that many lone backticks are not scanned many times.
     code_failed: Vec<Pair<u64, u64>>,
-    // How many emphasis openers are being read, to bound recursion.
+    // How many openers and texts within texts are being read, to bound
+    // recursion.
     depth: u64,
     // The named character references, filled when the first one is read.
     entities: Map<str, str>,
+    // Whether a link may start here. It may not inside a link's text.
+    allow_links: bool,
+    // The quotation being read: 0 for none, 1 for single, 2 for double.
+    quote: u64,
+    // Link definitions by key, and headings that a link can name.
+    keys: Map<str, LinkTarget>,
+    heading_keys: Map<str, str>,
+    // Reference links, which are resolved once every definition is read.
+    pending: Vec<PendingLink>,
+    // Text read more than once, and the most that may be. Past the limit,
+    // syntax that needs a second reading is taken as plain text.
+    effort: u64,
+    budget: u64,
+    // A text read on its own, such as a link's text, is put at the end of
+    // `chars` while it is read. `base` is where the text being read starts,
+    // `nesting` how many such texts are open, and `chunk` a number no
+    // other text has.
+    base: u64,
+    nesting: u64,
+    chunk: u64,
+    chunks: u64,
+    // Openers known to have no closer, by `memo_key`.
+    failed: Map<u64, bool>,
 }
+
+priv struct LinkTarget {
+    source: str,
+    title: str,
+    attr: Attr,
+}
+
+// A link written as `[text][key]`, with what to write when no definition
+// has the key.
+priv struct PendingLink {
+    key: str,
+    attr: Attr,
+    image: bool,
+    label: Vec<Inline>,
+    fallback: Vec<Inline>,
+}
+
+// The format of the raw inline that stands for a pending link until the
+// end of the document. Its text is the link's place in `pending`. No
+// Markdown gives a raw inline this format.
+priv const PENDING: str = "\u{1}link"
+
+// No position. An underscore is never "right after a word" here.
+priv const NOWHERE: u64 = 0xffffffffffff
 
 // More nested emphasis than this is read as text.
 priv const MARKDOWN_DEPTH: u64 = 200
@@ -56,9 +105,12 @@ priv fn new_markdown(source: str) -> Markdown {
     let ending: u64 = 0
     while ending < 3 && ending < chars.len() && chars[chars.len() - 1 - ending] == '\n' { ending += 1 }
     for _ in ending..3 { chars.push(std.text.Char(0x0a)) }
+    let budget = chars.len() * 64 + 1000000
     Markdown {
-        chars: move chars, at: 0, last_word_end: NO_CHAR.to_u64(), allow_breaks: true,
+        chars: move chars, at: 0, last_word_end: NOWHERE, allow_breaks: true,
         identifiers: Map.new(), code_failed: [], depth: 0, entities: Map.new(),
+        allow_links: true, quote: 0, keys: Map.new(), heading_keys: Map.new(), pending: [],
+        effort: 0, budget, base: 0, nesting: 0, chunk: 0, chunks: 0, failed: Map.new(),
     }
 }
 
@@ -106,6 +158,7 @@ priv fn markdown_blocks(mut p: Markdown) -> Vec<Block> {
             blocks.push(.HorizontalRule)
             continue
         }
+        if reference_key(mut p) { continue }
         markdown_paragraph(mut p, mut blocks)
         // Nothing reads this character. Pandoc would stop with an error.
         if p.at == start { p.at += 1 }
@@ -158,6 +211,7 @@ priv fn markdown_rule(mut p: Markdown) -> bool {
 // `# Heading`, with optional closing marks and attributes.
 priv fn atx_heading(mut p: Markdown, mut blocks: Vec<Block>) -> bool {
     let start = p.at
+    let word = p.last_word_end
     let level: i64 = 0
     while peek(p, 0) == '#' {
         level += 1
@@ -167,9 +221,11 @@ priv fn atx_heading(mut p: Markdown, mut blocks: Vec<Block>) -> bool {
     let next = peek(p, 0)
     if level == 0 || !(is_blank_char(next) || next == '\n' || next == NO_CHAR) {
         p.at = start
+        p.last_word_end = word
         return false
     }
     skip_spaces(mut p)
+    let from = p.at
     let content: Vec<Inline> = []
     let allowed = p.allow_breaks
     p.allow_breaks = false
@@ -181,11 +237,13 @@ priv fn atx_heading(mut p: Markdown, mut blocks: Vec<Block>) -> bool {
         if !markdown_inline(mut p, mut content) { break }
     }
     p.allow_breaks = allowed
+    let raw = template_text(p.chars[from..p.at])
     let .Some(attr) = atx_closing(mut p) else {
         p.at = start
+        p.last_word_end = word
         return false
     }
-    push_heading(mut p, mut blocks, level, move attr, move content)
+    push_heading(mut p, mut blocks, level, move attr, move content, raw)
     true
 }
 
@@ -206,6 +264,7 @@ priv fn atx_closing(mut p: Markdown) -> Option<Attr> {
 // A line of text with a line of `=` or `-` under it.
 priv fn setext_heading(mut p: Markdown, mut blocks: Vec<Block>) -> bool {
     let start = p.at
+    let word = p.last_word_end
     // Look at the next line before reading any inlines.
     while peek(p, 0) != '\n' && peek(p, 0) != NO_CHAR { p.at += 1 }
     p.at += 1
@@ -213,6 +272,7 @@ priv fn setext_heading(mut p: Markdown, mut blocks: Vec<Block>) -> bool {
     p.at = start
     if !underlined { return false }
     skip_spaces(mut p)
+    let from = p.at
     let content: Vec<Inline> = []
     let allowed = p.allow_breaks
     p.allow_breaks = false
@@ -224,16 +284,19 @@ priv fn setext_heading(mut p: Markdown, mut blocks: Vec<Block>) -> bool {
         if !markdown_inline(mut p, mut content) { break }
     }
     p.allow_breaks = allowed
+    let raw = template_text(p.chars[from..p.at])
     let .Some(attr) = setext_end(mut p) else {
         p.at = start
+        p.last_word_end = word
         return false
     }
     let level = setext_underline(mut p)
     if level == 0 {
         p.at = start
+        p.last_word_end = word
         return false
     }
-    push_heading(mut p, mut blocks, level, move attr, move content)
+    push_heading(mut p, mut blocks, level, move attr, move content, raw)
     true
 }
 
@@ -262,10 +325,11 @@ priv fn setext_underline(mut p: Markdown) -> i64 {
 
 // A heading without an identifier gets one from its text, as Pandoc's
 // `registerHeader` gives it.
-priv fn push_heading(mut p: Markdown, mut blocks: Vec<Block>, level: i64, move attr: Attr, move content: Vec<Inline>) {
+priv fn push_heading(mut p: Markdown, mut blocks: Vec<Block>, level: i64, move attr: Attr, move content: Vec<Inline>, raw: str) {
     let items = trimmed_inlines(move content)
     if attr.identifier.is_empty() {
-        let base = markdown_identifier(stringified(items))
+        // Pandoc names the heading before any link definition is known.
+        let base = markdown_identifier(stringified(trimmed_inlines(resolved_inlines(p, items, false))))
         if base.is_empty() { base = "section" }
         let identifier = base.clone()
         let number: u64 = 1
@@ -278,6 +342,9 @@ priv fn push_heading(mut p: Markdown, mut blocks: Vec<Block>, level: i64, move a
         attr.identifier = move identifier
     }
     p.identifiers.insert(attr.identifier.clone(), true)
+    // `[Heading text]` links to the heading, unless a definition has the key.
+    let key = link_key("[$raw]")
+    if !raw.is_empty() && !p.heading_keys.contains_str(key) { p.heading_keys.insert(move key, "#${attr.identifier}") }
     blocks.push(.Header { heading: Triple { first: level, second: move attr, third: Inlines { items: move items } } })
 }
 

@@ -37,6 +37,41 @@ priv fn markdown_inline(mut p: Markdown, mut out: Vec<Inline>) -> bool {
             add_inline(mut out, .Str { text: move decoded })
             return true
         }
+    } else if c == '[' {
+        if bracketed_span(mut p) is .Some(span) {
+            add_inline(mut out, move span)
+            return true
+        }
+        if markdown_link(mut p) is .Some(link) {
+            add_inline(mut out, move link)
+            return true
+        }
+    } else if c == '!' {
+        if markdown_image(mut p) is .Some(image) {
+            add_inline(mut out, move image)
+            return true
+        }
+    } else if c == '<' {
+        if autolink(mut p) is .Some(link) {
+            add_inline(mut out, move link)
+            return true
+        }
+    } else if c == '~' {
+        if strikeout(mut p) is .Some(struck) {
+            add_inline(mut out, move struck)
+            return true
+        }
+        if raised_or_lowered(mut p, c) is .Some(lowered) {
+            add_inline(mut out, move lowered)
+            return true
+        }
+    } else if c == '^' {
+        if raised_or_lowered(mut p, c) is .Some(raised) {
+            add_inline(mut out, move raised)
+            return true
+        }
+    } else if c == '"' || c == '\'' || c == '-' || c == '.' {
+        if smart_punctuation(mut p, c, mut out) { return true }
     }
     if markdown_word(mut p, mut out) { return true }
     // Any other character stands for itself.
@@ -62,8 +97,21 @@ priv fn markdown_word(mut p: Markdown, mut out: Vec<Inline>) -> bool {
         }
     }
     if p.at == start { return false }
-    p.last_word_end = p.at
-    add_inline(mut out, .Str { text: template_text(p.chars[start..p.at]) })
+    p.last_word_end = word_here(p)
+    let word = template_text(p.chars[start..p.at])
+    // A space after an abbreviation does not break.
+    if is_blank_char(peek(p, 0)) && ABBREVIATIONS.contains(" $word ") {
+        let space: Vec<Inline> = []
+        markdown_space(mut p, mut space)
+        if space.len() == 1 && space[0] is .Space {
+            add_inline(mut out, .Str { text: "$word\u{a0}" })
+        } else {
+            add_inline(mut out, .Str { text: move word })
+            add_inlines(mut out, move space)
+        }
+        return true
+    }
+    add_inline(mut out, .Str { text: move word })
     true
 }
 
@@ -198,7 +246,8 @@ priv fn code_span(mut p: Markdown) -> Option<Inline> {
             text.push(template_text(p.chars[from..p.at]))
         }
     }
-    .Some(.Code { content: Pair { first: no_attr(), second: trimmed_code(text) } })
+    let attr = markdown_attributes(mut p) ?? no_attr()
+    .Some(.Code { content: Pair { first: move attr, second: trimmed_code(text) } })
 }
 
 // Without spaces and line endings at either end. Other white space, such
@@ -216,7 +265,7 @@ priv fn trimmed_code(text: str) -> str {
 // of what was read.
 priv fn emphasis(mut p: Markdown, mark: u32) -> Option<Vec<Inline>> {
     // An underscore right after a word is part of the word.
-    if mark == '_' && p.last_word_end == p.at { return .None }
+    if mark == '_' && p.last_word_end == word_here(p) { return .None }
     let count: u64 = 0
     while peek(p, count) == mark { count += 1 }
     p.at += count
@@ -258,7 +307,7 @@ priv fn at_closer(p: Markdown, mark: u32, count: u64, offset: u64) -> bool {
 priv fn close_emphasis(mut p: Markdown, mark: u32, count: u64) -> bool {
     if !at_closer(p, mark, count, 0) { return false }
     p.at += count
-    p.last_word_end = p.at
+    p.last_word_end = word_here(p)
     true
 }
 
@@ -373,16 +422,42 @@ priv fn add_inline(mut out: Vec<Inline>, move item: Inline) {
             out.push(.Strong { inlines: joined_inlines(inlines, more) })
             return
         },
+        .Underline { inlines } => if item is .Underline { inlines: more } {
+            out.push(.Underline { inlines: joined_inlines(inlines, more) })
+            return
+        },
+        .Strikeout { inlines } => if item is .Strikeout { inlines: more } {
+            out.push(.Strikeout { inlines: joined_inlines(inlines, more) })
+            return
+        },
+        .Superscript { inlines } => if item is .Superscript { inlines: more } {
+            out.push(.Superscript { inlines: joined_inlines(inlines, more) })
+            return
+        },
+        .Subscript { inlines } => if item is .Subscript { inlines: more } {
+            out.push(.Subscript { inlines: joined_inlines(inlines, more) })
+            return
+        },
         _ => (),
     }
     out.push(move last)
     out.push(move item)
 }
 
+// The contents of two elements that become one. The two runs are not
+// joined to each other: `^a^^b^` holds two strings.
 priv fn joined_inlines(first: Inlines, second: Inlines) -> Inlines {
     let items = first.items.clone()
+    // What a pending link becomes must not join the other run either.
+    let pending = (!first.items.is_empty() && is_pending(first.items[first.items.len() - 1])) || (!second.items.is_empty() && is_pending(second.items[0]))
+    if pending { items.push(.RawInline { content: Pair { first: PENDING, second: "" } }) }
     for item in second.items { items.push(item.clone()) }
     Inlines { items: move items }
+}
+
+priv fn is_pending(item: Inline) -> bool {
+    if item is .RawInline { content } { return content.first == PENDING }
+    false
 }
 
 // Without the spaces and soft breaks at either end. A hard break stays.

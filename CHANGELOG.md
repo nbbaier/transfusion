@@ -11,6 +11,10 @@ Changes that affect people who use Transfusion. The newest release is first.
   character references, line breaks and horizontal rules. Other syntax is
   read as plain text for now, and `.md` files are still read as `gfm`.
   See [Pandoc Markdown support](docs/markdown.md).
+- `-f markdown` reads links, images and reference links with their
+  definitions, links to headings by their text, autolinks, figures,
+  bracketed spans, attributes on links, images and code, strikeout,
+  superscript and subscript, and smart punctuation.
 
 ## Unreleased (v0.6)
 

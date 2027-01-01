@@ -28,3 +28,18 @@ test "name Pandoc Markdown headings" {
     assert read_markdown("").blocks.is_empty()
     assert read_markdown("*open **and `unclosed").blocks.len() == 1
 }
+
+test "read Pandoc Markdown links" {
+    let doc = read_markdown("[a][k] and [K] and [none], \"quoted\"--so.\n\n![Seen](i.png)\n\n[k]: <u v> 'T' {.c}\n")
+    let attr = Attr { identifier: "", classes: ["c"], attributes: [] }
+    let target = Pair { first: "u%20v", second: "T" }
+    let first: Inline = .Link { content: Triple { first: attr.clone(), second: Inlines { items: [.Str { text: "a" }] }, third: target.clone() } }
+    let second: Inline = .Link { content: Triple { first: move attr, second: Inlines { items: [.Str { text: "K" }] }, third: move target } }
+    let quoted: Inline = .Quoted { content: Pair { first: .DoubleQuote, second: Inlines { items: [.Str { text: "quoted" }] } } }
+    assert doc.blocks[0] == .Para { inlines: Inlines { items: [
+        move first, .Space, .Str { text: "and" }, .Space, move second, .Space, .Str { text: "and" }, .Space,
+        .Str { text: "[none]," }, .Space, move quoted, .Str { text: "\u{2013}so." },
+    ] } }
+    assert doc.blocks[1] is .Figure { figure: _ }
+    assert doc.blocks.len() == 2
+}

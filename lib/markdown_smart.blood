@@ -1,0 +1,162 @@
+namespace transfusion
+
+// The words Pandoc takes for abbreviations. A space after one does not
+// end a sentence, so it becomes a non-breaking space.
+priv const ABBREVIATIONS: str = " aet. aetat. al. Apr. Aug. bk. Bros. c. Capt. cf. ch. chap. chs. Co. col. Corp. cp. d. Dec. Dr. e.g. ed. eds. esp. f. fasc. Feb. ff. fig. fl. fol. fols. Fr. Gen. Gov. Hon. i.e. ill. Inc. incl. Jan. Jr. Jul. Jun. Ltd. M.A. M.D. Mar. Mr. Mrs. Ms. n. n.b. nn. No. Nov. Oct. p. Ph.D. pp. Pres. Prof. pt. q.v. Rep. Rev. s.v. s.vv. saec. sec. Sen. Sep. Sept. Sgt. Sr. St. univ. viz. vol. vs. "
+
+// Quotation marks, dashes and ellipses. Fails when `c` is none of them.
+priv fn smart_punctuation(mut p: Markdown, c: u32, mut out: Vec<Inline>) -> bool {
+    if c == '"' || c == '\'' {
+        if quoted(mut p, c) is .Some(item) {
+            add_inline(mut out, move item)
+            return true
+        }
+        p.at += 1
+        add_inline(mut out, .Str { text: if c == '"' { "\u{201d}" } else { "\u{2019}" } })
+        return true
+    }
+    if c == '-' && peek(p, 1) == '-' {
+        if peek(p, 2) == '-' {
+            p.at += 3
+            add_inline(mut out, .Str { text: "\u{2014}" })
+        } else {
+            p.at += 2
+            add_inline(mut out, .Str { text: "\u{2013}" })
+        }
+        return true
+    }
+    if c == '.' && peek(p, 1) == '.' && peek(p, 2) == '.' {
+        p.at += 3
+        add_inline(mut out, .Str { text: "\u{2026}" })
+        return true
+    }
+    false
+}
+
+// A quotation, when a quotation mark can open one here: not inside a
+// quotation of the same kind, not right after a word, and not before a
+// space. An opening mark with no closing mark stays a mark.
+priv fn quoted(mut p: Markdown, mark: u32) -> Option<Inline> {
+    let kind: u64 = if mark == '"' { 2 } else { 1 }
+    if p.quote == kind || p.last_word_end == word_here(p) { return .None }
+    let next = peek(p, 1)
+    if next == NO_CHAR || next == ' ' || next == '\t' || next == '\n' { return .None }
+    let start = p.at
+    let word = p.last_word_end
+    let key = memo_key(p, start, kind)
+    p.at += 1
+    let alone: Inline = .Str { text: if mark == '"' { "\u{201c}" } else { "\u{2019}" } }
+    if p.failed.contains(key) || p.depth >= MARKDOWN_DEPTH { return .Some(move alone) }
+    let outer = p.quote
+    p.quote = kind
+    p.depth += 1
+    let content: Vec<Inline> = []
+    let closed = false
+    if !at_quote_end(p, mark) && markdown_inline(mut p, mut content) {
+        loop {
+            if at_quote_end(p, mark) {
+                p.at += 1
+                closed = true
+                break
+            }
+            if !markdown_inline(mut p, mut content) { break }
+        }
+    }
+    p.quote = outer
+    p.depth -= 1
+    if closed {
+        let kind_of: QuoteType = if mark == '"' { .DoubleQuote } else { .SingleQuote }
+        return .Some(.Quoted { content: Pair { first: kind_of, second: Inlines { items: trimmed_inlines(move content) } } })
+    }
+    p.failed.insert(key, true)
+    p.at = start + 1
+    p.last_word_end = word
+    .Some(move alone)
+}
+
+// A single quotation mark closes unless a letter or a digit follows.
+priv fn at_quote_end(p: Markdown, mark: u32) -> bool {
+    if peek(p, 0) != mark { return false }
+    if mark == '"' { return true }
+    let next = peek(p, 1)
+    next == NO_CHAR || !is_alphanumeric(next)
+}
+
+// `~~struck out~~`. No space may follow the opening marks or come
+// before the closing ones.
+priv fn strikeout(mut p: Markdown) -> Option<Inline> {
+    if peek(p, 0) != '~' || peek(p, 1) != '~' { return .None }
+    let next = peek(p, 2)
+    if next == NO_CHAR || next == ' ' || next == '\t' || next == '\n' || next == '~' || p.depth >= MARKDOWN_DEPTH { return .None }
+    let start = p.at
+    let word = p.last_word_end
+    p.at += 2
+    p.depth += 1
+    let content: Vec<Inline> = []
+    let closed = false
+    loop {
+        if peek(p, 0) == '~' && peek(p, 1) == '~' {
+            // The first inline cannot be the closing marks.
+            if !content.is_empty() {
+                p.at += 2
+                closed = true
+            }
+            break
+        }
+        if is_blank_char(peek(p, 0)) {
+            markdown_space(mut p, mut content)
+            if peek(p, 0) == '~' && peek(p, 1) == '~' { break }
+        } else if !markdown_inline(mut p, mut content) {
+            break
+        }
+    }
+    p.depth -= 1
+    if !closed {
+        p.at = start
+        p.last_word_end = word
+        return .None
+    }
+    .Some(.Strikeout { inlines: Inlines { items: trimmed_inlines(move content) } })
+}
+
+// `^raised^` or `~lowered~`: text without spaces, read as inlines of its
+// own. An escaped space is a non-breaking space.
+priv fn raised_or_lowered(mut p: Markdown, mark: u32) -> Option<Inline> {
+    if peek(p, 0) != mark || !may_nest(p) { return .None }
+    let start = p.at
+    p.at += 1
+    let text: Vec<std.text.Char> = []
+    loop {
+        let c = peek(p, 0)
+        if c == mark {
+            p.at += 1
+            break
+        }
+        if c == NO_CHAR || c == ' ' || c == '\t' || c == '\n' {
+            p.at = start
+            return .None
+        }
+        if c == '\\' {
+            if escaped_char(mut p) is .Some(escaped) {
+                text.push(if escaped == ' ' { std.text.Char(0xa0) } else { escaped })
+                continue
+            }
+        } else if c == '&' {
+            if character_reference(mut p) is .Some(decoded) {
+                for d in decoded.chars() { text.push(d) }
+                continue
+            }
+        } else if c == '{' {
+            let from = p.at
+            if markdown_attributes(mut p) is .Some(_) {
+                for i in from..p.at { text.push(p.chars[i]) }
+                continue
+            }
+        }
+        text.push(std.text.Char(c))
+        p.at += 1
+    }
+    let items = inlines_from(mut p, text, false)
+    if mark == '^' { return .Some(.Superscript { inlines: Inlines { items: move items } }) }
+    .Some(.Subscript { inlines: Inlines { items: move items } })
+}
