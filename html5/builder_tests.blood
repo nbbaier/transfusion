@@ -123,6 +123,19 @@ test "the rules that are left out are recorded" {
     assert parse("<frameset>").left_out == [Rule.Frameset]
 }
 
+test "an end tag at the depth limit keeps the body open" {
+    let source = ""
+    for _ in 0..MAX_DEPTH { source.push("<div>") }
+    source.push("</p>tail")
+    let tree = parse(source)
+    assert tree.text_content(tree.body()) == "tail"
+    let cells = ""
+    for _ in 0..MAX_DEPTH { cells.push("<div>") }
+    cells.push("<table><tr><td>x</td></tr></table>tail")
+    let table = parse(cells)
+    assert table.text_content(table.body()) == "xtail"
+}
+
 test "nesting past the depth limit stays flat" {
     let source = ""
     for _ in 0..MAX_DEPTH * 4 { source.push("<div><b>") }

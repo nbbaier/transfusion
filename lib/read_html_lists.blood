@@ -30,6 +30,8 @@ priv fn rh_list(mut reader: HtmlReader, id: u64, ordered: bool, mut out: HtmlBlo
                 rh_text(text, reader.pre, mut current.run)
             }
             .Element => {
+                // `script` and the like before the first item are no item.
+                if !open && rh_kind(reader.tree.nodes[child]) is .Hidden { continue }
                 if !open { identifier = .None }
                 open = true
                 rh_block_element(mut reader, child, mut current)
@@ -120,9 +122,10 @@ priv fn rh_definitions(mut reader: HtmlReader, id: u64, mut out: HtmlBlocks) {
     rh_flush(mut out)
     let parts: Vec<u64> = []
     rh_definition_parts(reader.tree, id, mut parts)
-    // Pandoc reads an empty list only from `<dl></dl>`.
+    // Pandoc reads an empty list only from `<dl></dl>`. Content outside
+    // the terms and definitions is kept by reading no list.
     let blank = parts.is_empty() && !reader.tree.nodes[id].children.is_empty()
-    if blank || !rh_definitions_regular(reader, parts) {
+    if blank || rh_definition_strays(reader.tree, id) || !rh_definitions_regular(reader, parts) {
         rh_block_children(mut reader, id, mut out)
         rh_flush(mut out)
         return
@@ -157,6 +160,23 @@ priv fn rh_definition_parts(tree: html5.Tree, parent: u64, mut parts: Vec<u64>) 
             rh_definition_parts(tree, id, mut parts)
         }
     }
+}
+
+/// Whether a `dl` holds text or an element outside its `dt` and `dd`
+/// elements and the elements that group them.
+priv fn rh_definition_strays(tree: html5.Tree, parent: u64) -> bool {
+    for id in tree.nodes[parent].children {
+        if tree.nodes[id].kind is .Text {
+            if !rh_stripped(tree.nodes[id].text).is_empty() { return true }
+            continue
+        }
+        if !(tree.nodes[id].kind is .Element) || tree.is_element(id, "dt") || tree.is_element(id, "dd") { continue }
+        if rh_kind(tree.nodes[id]) is .Hidden || tree.nodes[id].children.is_empty() { continue }
+        let inside: Vec<u64> = []
+        rh_definition_parts(tree, id, mut inside)
+        if inside.is_empty() || rh_definition_strays(tree, id) { return true }
+    }
+    false
 }
 
 priv fn rh_definitions_regular(reader: HtmlReader, parts: [u64]) -> bool {
