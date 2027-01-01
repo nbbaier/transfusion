@@ -100,7 +100,7 @@ class Options(unittest.TestCase):
             (["-o"], 6, b"Option -o requires an argument."),
             (["-f", "nope"], 21, b"Unknown input format 'nope'"),
             (["-f", "docx"], 21, b"Cannot read docx yet."),
-            (["-f", "html"], 21, b"Cannot read html yet."),
+            (["-f", "latex"], 21, b"Cannot read latex yet."),
             (["-t", "nope"], 22, b"Unknown output format 'nope'"),
             (["--to="], 22, b"Unknown output format ''"),
             (["-t", "commonmark"], 22, b"Cannot write commonmark yet."),
