@@ -138,8 +138,9 @@ line end before `</pre>` is removed.
   otherwise.
 - Pandoc reads a table from a caption, columns, a head, bodies and a
   foot, in that order, with the foot allowed before the bodies, and with
-  at least one row. Anything else, such as two captions, is not read as a
-  table. Its content stands where the table was.
+  at least one row. Anything else, such as two captions or text outside
+  the cells, is not read as a table. Its content stands where the table
+  was.
 
 ### The main element
 
