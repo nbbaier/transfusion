@@ -46,6 +46,35 @@ priv fn key_value_attrs(attributes: [Pair<str, str>]) -> str {
     result
 }
 
+// The declarations of a `style` attribute. A semicolon inside quotes or
+// parentheses, as in a `data:` address, does not end a declaration. Pandoc
+// cuts the value there.
+priv fn style_declarations(style: str) -> Vec<str> {
+    let parts: Vec<str> = []
+    let part = ""
+    let quote: std.text.Char = ' '
+    let quoted = false
+    let depth: u64 = 0
+    for c in style.chars() {
+        if quoted {
+            if c == quote { quoted = false }
+        } else if c == '"' || c == '\'' {
+            quoted = true
+            quote = c
+        } else if c == '(' {
+            depth += 1
+        } else if c == ')' && depth > 0 {
+            depth -= 1
+        } else if c == ';' && depth == 0 {
+            parts.push(std.mem.replace(mut part, ""))
+            continue
+        }
+        std.text.push_scalar(mut part, c)
+    }
+    if !part.is_empty() { parts.push(move part) }
+    parts
+}
+
 // Add a property to the front of a `style` attribute, or add the attribute
 // first, like Pandoc's `htmlAddStyle`.
 priv fn with_style(attributes: Vec<Pair<str, str>>, key: str, value: str) -> Vec<Pair<str, str>> {
@@ -60,7 +89,7 @@ priv fn with_style(attributes: Vec<Pair<str, str>>, key: str, value: str) -> Vec
         // The property keeps its place if it is there, or else comes first.
         let replaced = false
         let parts: Vec<str> = []
-        for part in pair.second.split(";") {
+        for part in style_declarations(pair.second) {
             if !part.contains(":") { continue }
             let at = part.find(":") ?? 0
             let name = part[0..at].trim()

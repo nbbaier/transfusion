@@ -213,7 +213,8 @@ priv fn escape_html(value: str) -> str {
 }
 
 priv fn html_attribute(key: str, value: str) -> str {
-    " $key=\"${escape_html(value)}\""
+    // Pandoc escapes an apostrophe in an attribute value too.
+    " $key=\"${escape_html(value).replace("'", "&#39;")}\""
 }
 
 priv fn render_title(title: str, mut html: str) {
@@ -378,7 +379,17 @@ priv fn render_span(attr: Attr, content: Inlines, mut html: str, mut notes: Foot
                     close = "</u>$close"
                 }
                 "smallcaps" => {
-                    html.push("<span class=\"smallcaps\"$extra>")
+                    if i == 0 && !outer.classes.is_empty() {
+                        // Pandoc writes two `class` attributes here, and a
+                        // browser keeps only the first. Write one.
+                        let merged = outer.clone()
+                        let classes: Vec<str> = ["smallcaps"]
+                        for name in outer.classes { classes.push(name.clone()) }
+                        merged.classes = move classes
+                        html.push("<span${html_attrs(merged)}>")
+                    } else {
+                        html.push("<span class=\"smallcaps\"$extra>")
+                    }
                     close = "</span>$close"
                 }
                 tag => {

@@ -55,6 +55,23 @@ HTML_DIFFERENCES = {
         _para({"t": "Image", "c": [["", [], []], [], ["v.mp4", ""]]}),
         '<p><img src="v.mp4" /></p>\n',
     ),
+    "small capitals with another class": (
+        _para({"t": "Span", "c": [["", ["smallcaps", "shout"], []], [_text("s")]]}),
+        '<p><span class="smallcaps shout">s</span></p>\n',
+    ),
+    "a semicolon inside a style value": (
+        [{"t": "Table", "c": [
+            ["", [], []], [None, []], [[{"t": "AlignRight"}, {"t": "ColWidthDefault"}]], [["", [], []], []],
+            [[["", [], []], 0, [], [[["", [], []], [[
+                ["", [], [["style", "background: url('data:image/png;base64,AAAA'); color: red"]]],
+                {"t": "AlignDefault"}, 1, 1, [{"t": "Plain", "c": [_text("x")]}],
+            ]]]]]],
+            [["", [], []], []],
+        ]}],
+        "<table>\n<tbody>\n<tr>\n"
+        "<td style=\"text-align: right; background: url(&#39;data:image/png;base64,AAAA&#39;); color: red;\">x</td>\n"
+        "</tr>\n</tbody>\n</table>\n",
+    ),
     "a wrapper division": (
         [{"t": "Div", "c": [["w", [], [["wrapper", "1"]]], _para(_text("p"))]}],
         '<div id="w" data-wrapper="1">\n<p>p</p>\n</div>\n',

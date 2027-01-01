@@ -165,6 +165,12 @@ The writer differs from Pandoc 3.15 in these cases. The
   HTML is opaque and can still introduce duplicate identifiers.
 - **An attribute name that would break out of the tag**, with a space,
   quote, `<`, `>`, `/` or `=`, is left out. Pandoc writes it as it is.
+- **Small capitals with another class**, as in a span with the classes
+  `smallcaps` and `shout`, get one `class` attribute. Pandoc writes two,
+  and a browser keeps only the first.
+- **A semicolon inside quotes or parentheses in a cell's `style`**, as in
+  a `data:` address, stays in the value when the cell's alignment is
+  added. Pandoc cuts the value there.
 - **Video, audio and other media** are written as `<img>`. Pandoc chooses
   `<video>`, `<audio>` or `<embed>` by the file extension.
 - **A division with `wrapper="1"`** stays a division. Pandoc removes it
