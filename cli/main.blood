@@ -272,9 +272,6 @@ priv fn read_options(args: Vec<str>) -> Options fails { Failure } {
     if options.from.is_empty() { options.from = input_format(mut options)? }
     if options.to.is_empty() { options.to = output_format(mut options)? }
     if !options.template.is_empty() && options.to == "json" { fail Failure { code: 6, message: "--template needs -t html, latex or typst" } }
-    if options.standalone && options.template.is_empty() && options.to == "typst" {
-        fail Failure { code: 6, message: "Standalone typst output is not supported yet. Pass --template to fill a template of your own." }
-    }
     options
 }
 
@@ -476,7 +473,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std
         template = .Some(read_template(options.template, options.to) catch {
             failure => return report(failure),
         })
-    } else if options.standalone && (options.to == "html" || options.to == "latex") {
+    } else if options.standalone && options.to != "json" {
         template = .Some(transfusion.compile_default_template(options.to) catch {
             transfusion.TemplateError { path: file, line, column, message } => {
                 return report(Failure { code: 5, message: "Error compiling template $file (line $line, column $column): $message" })

@@ -221,7 +221,8 @@ priv fn abstract_title_for(tag: str) -> Option<str> {
 // Without a language, or with a tag it cannot read, it uses English.
 priv fn abstract_title(lang: str) -> str {
     let parts: Vec<str> = []
-    for part in lang.split("-") { parts.push(part.clone()) }
+    // An underscore separates subtags too.
+    for part in lang.replace("_", "-").split("-") { parts.push(part.clone()) }
     let language = if parts.is_empty() { "" } else { std.text.lower(parts[0]) }
     let valid = language.len() >= 2 && language.len() <= 8
     for c in language.chars() { valid = valid && c >= 'a' && c <= 'z' }

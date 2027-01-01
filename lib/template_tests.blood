@@ -145,3 +145,16 @@ test "fill the default LaTeX document" {
     }
 }
 
+test "fill the default Typst document" {
+    provide { std.sys.MemFs } {
+        let doc = decode("{\"pandoc-api-version\":[1,24],\"meta\":{\"title\":{\"t\":\"MetaInlines\",\"c\":[{\"t\":\"Str\",\"c\":\"T\"}]},\"lang\":{\"t\":\"MetaString\",\"c\":\"pt-BR\"},\"bibliography\":{\"t\":\"MetaString\",\"c\":\"my_refs.bib\"}},\"blocks\":[{\"t\":\"Div\",\"c\":[[\"refs\",[\"csl-bib-body\",\"hanging-indent\"],[[\"entry-spacing\",\"2\"]]],[{\"t\":\"Para\",\"c\":[{\"t\":\"Str\",\"c\":\"E\"}]}]]}]}")?
+        let template = compile_default_template("typst")?
+        let page = render_typst_document(doc, template, .Null, writer_options())
+        assert page.contains("  title: [T],\n")
+        assert page.contains("  lang: \"pt\",\n  region: \"BR\",\n")
+        assert page.contains("  hanging-indent: 1.5em,\n  spacing: 2em,\n")
+        assert page.contains("#bibliography((\"my_refs.bib\"))")
+        assert page.contains("  pagenumbering: \"1\",\n")
+    }
+}
+
