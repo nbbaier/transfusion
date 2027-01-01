@@ -62,8 +62,8 @@ differences from Pandoc. Use trusted input because raw HTML and link
 targets pass through unchanged.
 
 `-f html` reads HTML, parsed as the HTML standard specifies. It reads
-paragraphs, headings, inline formatting, links, images, code, divisions
-and metadata so far. See [HTML input](docs/html-reader.md).
+paragraphs, headings, inline formatting, links, images, code, lists,
+quotations, divisions and metadata so far. See [HTML input](docs/html-reader.md).
 
 ```sh
 printf '<h1>Menu</h1><p>A <em>café</em>.</p>' | ./transfusion -f html -t typst

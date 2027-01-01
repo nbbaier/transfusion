@@ -33,6 +33,7 @@ DIFFERENCES = {
     # Fallback content for frames is not part of the document.
     "<p>a<iframe>fallback</iframe>b<noembed>more</noembed></p>": "<p>ab</p>\n",
     "<p>a <img alt=\"no source\"> b</p>": "<p>a b</p>\n",
+    '<p><input type="checkbox"> outside a list</p>': "<p>outside a list</p>\n",
     "<div>x <em>a<button>b</button>c</em> y</div>": "<div>\nx <em>abc</em> y\n</div>\n",
     '<a href="/x"><div>card</div></a>': "<div>\ncard\n</div>\n",
     # A line break directly after `<pre>` is not part of its content.
@@ -40,6 +41,8 @@ DIFFERENCES = {
     "<pre>\n<code>x</code></pre>": "<pre><code>x</code></pre>\n",
     # Pandoc's command line turns a tab into spaces before it reads.
     "<pre><code>a\tb</code></pre>": "<pre><code>a\tb</code></pre>\n",
+    # The start of a list is a decimal number.
+    '<ol start="0x10"><li>x</li></ol>': '<ol>\n<li>x</li>\n</ol>\n',
     # Limitations: MathML without TeX, SVG, and the base address.
     "<p><math><mi>x</mi><mo>+</mo><mn>1</mn></math></p>": '<p><span class="math">x+1</span></p>\n',
     '<p>a <svg width="4" height="4"><circle r="2"/></svg> b</p>': "<p>a b</p>\n",

@@ -124,3 +124,42 @@ test "read style properties as Pandoc does" {
     assert rh_style("", ["width"]) == .None
     assert rh_escaped_uri("a b|é\u{a0}c") == "a%20b%7Cé%C2%A0c"
 }
+
+test "read HTML lists, tasks and quotations" {
+    let doc = read_html("<ol start=3 type=a><li id=i>one<li><p>two</p>text<ul><li><input type=checkbox checked>done</ul></ol><blockquote>q<p>r</p></blockquote>")
+    let first: Vec<Block> = [.Plain { inlines: Inlines { items: [.Span { content: Pair {
+        first: Attr { identifier: "i", classes: [], attributes: [] },
+        second: Inlines { items: [.Str { text: "one" }] },
+    } }] } }]
+    let task: Vec<Blocks> = [Blocks { items: [.Plain { inlines: Inlines { items: [.Str { text: "☒" }, .Space, .Str { text: "done" }] } }] }]
+    let second: Vec<Block> = [
+        .Para { inlines: Inlines { items: [.Str { text: "two" }] } },
+        .Para { inlines: Inlines { items: [.Str { text: "text" }] } },
+        .BulletList { items: move task },
+    ]
+    let list: Block = .OrderedList { list: Pair {
+        first: ListAttributes { values: Triple { first: 3, second: .LowerAlpha, third: .DefaultDelim } },
+        second: [Blocks { items: move first }, Blocks { items: move second }],
+    } }
+    let quote: Block = .BlockQuote { blocks: Blocks { items: [
+        .Para { inlines: Inlines { items: [.Str { text: "q" }] } },
+        .Para { inlines: Inlines { items: [.Str { text: "r" }] } },
+    ] } }
+    assert doc.blocks == [move list, move quote]
+}
+
+test "read HTML definition lists" {
+    let doc = read_html("<dl><dt>a<dt>b<dd>c<dd><p>d</p></dl><dl><dd>no term</dl>")
+    let term = Inlines { items: [.Str { text: "a" }, .LineBreak, .Str { text: "b" }] }
+    let definitions: Vec<Blocks> = [
+        Blocks { items: [.Plain { inlines: Inlines { items: [.Str { text: "c" }] } }] },
+        Blocks { items: [.Para { inlines: Inlines { items: [.Str { text: "d" }] } }] },
+    ]
+    let list: Block = .DefinitionList { entries: [Pair { first: move term, second: move definitions }] }
+    // Definitions without a term are not a list. Beside one they are a paragraph.
+    let loose: Block = .Para { inlines: Inlines { items: [.Str { text: "no" }, .Space, .Str { text: "term" }] } }
+    assert doc.blocks == [move list, move loose]
+    assert rh_integer(" -12 ") == .Some(-12)
+    assert rh_integer("0x10") == .None
+    assert rh_integer("") == .None
+}
