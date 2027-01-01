@@ -136,9 +136,15 @@ printf '<title>$title$</title>\n<main>\n  $body$\n</main>\n' > page.html
 printf '# Tea\n\nServed *hot*.\n' | ./transfusion -f gfm -t html --template page.html -M title=Menu
 ```
 
+`-s` writes a complete HTML page from Pandoc's default template, which is
+built in. `-c` links a style sheet in place of the default styles.
+
+```sh
+printf '# Tea\n\nServed *hot*.\n' | ./transfusion -f gfm -t html -s -M title=Menu -o menu.html
+```
+
 See [Templates](docs/templates.md) for the syntax, the variables and the
-differences from Pandoc. Pandoc's default templates and `-s` are not
-included yet.
+differences from Pandoc. `-s` does not work for LaTeX and Typst yet.
 
 ## Verify
 

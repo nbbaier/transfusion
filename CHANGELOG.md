@@ -28,6 +28,11 @@ Changes that affect people who use Transfusion. The newest release is first.
 
 ### Added
 
+- `-s` writes a standalone HTML page from Pandoc's default template, with
+  `-c`, `-T`, `-H`, `-B`, `-A`, `--math-method=mathjax[:URL]` and `-D`.
+  See [Standalone pages](docs/templates.md#standalone-pages).
+- Raw LaTeX math environments, `\ref` and `\eqref` are written for
+  MathJax in HTML, as Pandoc does. They were left out before.
 - **A license.** Transfusion is now under the GNU General Public License,
   version 2 or later, as Pandoc is. See [LICENSE](LICENSE) and
   [Third-party notices](THIRD-PARTY-NOTICES.md).

@@ -97,3 +97,33 @@ test "fill a template from a document" {
         assert render_typst_document(doc, template, variables, writer_options()) == "A&B (draft) by Me\n  Hi\n\n  ```\n  a\n   b\n  ```\n"
     }
 }
+
+test "fill the default page" {
+    provide { std.sys.MemFs } {
+        let doc = decode("{\"pandoc-api-version\":[1,24],\"meta\":{\"title\":{\"t\":\"MetaString\",\"c\":\"A&B\"},\"date\":{\"t\":\"MetaString\",\"c\":\"May 2, 2003\"}},\"blocks\":[{\"t\":\"Para\",\"c\":[{\"t\":\"Math\",\"c\":[{\"t\":\"InlineMath\"},\"x\"]}]}]}")?
+        let template = compile_default_template("html")?
+        let variables: TemplateValue = .Map { fields: [template_field("transfusion-version", "1")] }
+        let page = render_html_page(doc, template, variables, writer_options())
+        assert page.starts_with("<!DOCTYPE html>\n")
+        assert page.contains("<meta name=\"generator\" content=\"transfusion 1\" />")
+        assert page.contains("<title>A&amp;B</title>")
+        assert page.contains("<meta name=\"dcterms.date\" content=\"2003-05-02\" />")
+        assert page.contains("src=\"${MATHJAX_URL}\"")
+        assert page.contains("<h1 class=\"title\">A&amp;B</h1>")
+        assert template_reads(template, "pagetitle") && !template_reads(template, "nothing")
+        assert default_template("typst").is_some() && default_template("docx").is_none()
+    }
+}
+
+test "read dates and languages as Pandoc does" {
+    assert (normalized_date(" 2 January 2003 ") ?? "") == "2003-01-02"
+    assert (normalized_date("01/02/69") ?? "") == "1969-01-02"
+    assert (normalized_date("200301") ?? "") == "2003-01-01"
+    assert normalized_date("2 Jan 2003").is_none()
+    assert normalized_date("2003-02-30").is_none()
+    assert normalized_date("1600").is_none()
+    assert abstract_title("") == "Abstract"
+    assert abstract_title("fr-CA") == "Résumé"
+    assert abstract_title("x") == "Abstract"
+    assert abstract_title("tlh") == ""
+}

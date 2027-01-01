@@ -11,8 +11,9 @@ pub enum Wrap {
     Preserve,
 }
 
-@derive(Copy)
 pub struct WriterOptions {
+    /// Where an HTML page loads MathJax from.
+    pub mathjax: str,
     pub wrap: Wrap,
     /// The line length for `Wrap.Auto`.
     pub columns: u64,
@@ -20,7 +21,7 @@ pub struct WriterOptions {
 
 /// Pandoc's defaults: lines wrap at 72 columns.
 pub fn writer_options() -> WriterOptions {
-    WriterOptions { wrap: .Auto, columns: 72 }
+    WriterOptions { mathjax: MATHJAX_URL, wrap: .Auto, columns: 72 }
 }
 
 // The line length for doclayout, where zero is no limit.

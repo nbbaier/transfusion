@@ -2,7 +2,7 @@ namespace filter
 
 priv const VERSION: str = "0.6.0"
 
-priv const HELP: str = "transfusion [OPTIONS] [FILES]\n  -f FORMAT, -r FORMAT  --from=FORMAT, --read=FORMAT\n  -t FORMAT, -w FORMAT  --to=FORMAT, --write=FORMAT\n  -o FILE               --output=FILE\n  -M KEY[=VALUE]        --metadata=KEY[=VALUE]\n                        --template=FILE\n  -V KEY[=VALUE]        --variable=KEY[=VALUE]\n                        --wrap=auto|none|preserve\n                        --columns=NUMBER\n                        --promote-headings\n                        --list-input-formats\n                        --list-output-formats\n                        --verbose\n                        --quiet\n                        --fail-if-warnings[=true|false]\n  -v                    --version\n  -h                    --help\n"
+priv const HELP: str = "transfusion [OPTIONS] [FILES]\n  -f FORMAT, -r FORMAT  --from=FORMAT, --read=FORMAT\n  -t FORMAT, -w FORMAT  --to=FORMAT, --write=FORMAT\n  -o FILE               --output=FILE\n  -s                    --standalone\n  -D FORMAT             --print-default-template=FORMAT\n  -M KEY[=VALUE]        --metadata=KEY[=VALUE]\n                        --template=FILE\n  -c URL                --css=URL\n  -T STRING             --title-prefix=STRING\n  -H FILE               --include-in-header=FILE\n  -B FILE               --include-before-body=FILE\n  -A FILE               --include-after-body=FILE\n                        --math-method=mathjax[:URL]\n                        --mathjax[=URL]\n  -V KEY[=VALUE]        --variable=KEY[=VALUE]\n                        --wrap=auto|none|preserve\n                        --columns=NUMBER\n                        --promote-headings\n                        --list-input-formats\n                        --list-output-formats\n                        --verbose\n                        --quiet\n                        --fail-if-warnings[=true|false]\n  -v                    --version\n  -h                    --help\n"
 
 // Pandoc 3.15's options and formats, to tell what is not supported yet
 // from what is unknown.
@@ -31,6 +31,9 @@ priv struct Options {
     promote_headings: bool,
     writer: transfusion.WriterOptions,
     template: str,
+    standalone: bool,
+    // Files whose text goes in the header, before the body and after it.
+    includes: Vec<transfusion.Pair<str, str>>,
     metadata: Vec<transfusion.Pair<str, str>>,
     variables: Vec<transfusion.Pair<str, str>>,
 }
@@ -134,7 +137,7 @@ priv fn read_options(args: Vec<str>) -> Options fails { Failure } {
     let options = Options {
         from: "", to: "", inputs: [], output: "", warnings: [],
         action: "", quiet: false, fail_if_warnings: false,
-        promote_headings: false, writer: transfusion.writer_options(), template: "", metadata: [], variables: [],
+        promote_headings: false, writer: transfusion.writer_options(), template: "", standalone: false, includes: [], metadata: [], variables: [],
     }
     let converting = false
     let i: u64 = 0
@@ -199,6 +202,47 @@ priv fn read_options(args: Vec<str>) -> Options fails { Failure } {
             }
             if columns == 0 { fail Failure { code: 6, message: "Argument of --columns must be a number greater than 0" } }
             options.writer.columns = columns
+        } else if name == "-s" || name == "--standalone" {
+            let value = if name == "-s" { "true" } else { inline ?? "true" }
+            if value != "true" && value != "false" { fail Failure { code: 6, message: "Option $name takes true or false." } }
+            options.standalone = value == "true"
+            converting = true
+        } else if name == "-D" || name == "--print-default-template" {
+            let format = option_value(args, mut i, name, inline)?
+            options.to = named_format(format, false)?
+            if options.to == "json" { fail Failure { code: 6, message: "There is no default template for json." } }
+            options.action = "template"
+            return options
+        } else if name == "--math-method" || name == "--mathjax" {
+            let value = if name == "--mathjax" { "mathjax:${inline ?? transfusion.MATHJAX_URL}" } else { option_value(args, mut i, name, inline)? }
+            if name == "--mathjax" { options.warnings.push("[WARNING] Deprecated: --mathjax. Use --math-method=mathjax[:URL] instead.") }
+            if value == "mathjax" {
+                options.writer.mathjax = transfusion.MATHJAX_URL
+            } else if value.starts_with("mathjax:") {
+                options.writer.mathjax = value[8..value.len()].clone()
+            } else if " plain mathml katex webtex gladtex ".contains(" ${value[0..(value.find(":") ?? value.len())]} ") {
+                fail Failure { code: 6, message: "The math method $value is not supported yet. Transfusion writes math for MathJax." }
+            } else {
+                fail Failure { code: 6, message: "Unknown math method $value." }
+            }
+        } else if name == "-c" || name == "--css" {
+            options.variables.push(transfusion.Pair { first: "css", second: option_value(args, mut i, name, inline)? })
+        } else if name == "-T" || name == "--title-prefix" {
+            options.variables.push(transfusion.Pair { first: "title-prefix", second: option_value(args, mut i, name, inline)? })
+            options.standalone = true
+            converting = true
+        } else if name == "-H" || name == "--include-in-header" || name == "-B" || name == "--include-before-body"
+            || name == "-A" || name == "--include-after-body" {
+            let variable = if name == "-H" || name == "--include-in-header" {
+                "header-includes"
+            } else if name == "-B" || name == "--include-before-body" {
+                "include-before"
+            } else {
+                "include-after"
+            }
+            options.includes.push(transfusion.Pair { first: variable, second: option_value(args, mut i, name, inline)? })
+            options.standalone = true
+            converting = true
         } else if name == "--template" {
             options.template = option_value(args, mut i, name, inline)?
             converting = true
@@ -228,6 +272,9 @@ priv fn read_options(args: Vec<str>) -> Options fails { Failure } {
     if options.from.is_empty() { options.from = input_format(mut options)? }
     if options.to.is_empty() { options.to = output_format(mut options)? }
     if !options.template.is_empty() && options.to == "json" { fail Failure { code: 6, message: "--template needs -t html, latex or typst" } }
+    if options.standalone && options.template.is_empty() && (options.to == "latex" || options.to == "typst") {
+        fail Failure { code: 6, message: "Standalone ${options.to} output is not supported yet. Pass --template to fill a template of your own." }
+    }
     options
 }
 
@@ -286,6 +333,7 @@ priv fn template_variables(options: Options) -> transfusion.TemplateValue {
     fields.push(transfusion.TemplateField { name: "sourcefile", value: .List { items: move sources } })
     let output = if options.output.is_empty() { "-" } else { options.output.clone() }
     fields.push(transfusion.TemplateField { name: "outputfile", value: .Text { text: move output } })
+    fields.push(transfusion.TemplateField { name: "transfusion-version", value: .Text { text: VERSION } })
     .Map { fields: move fields }
 }
 
@@ -293,8 +341,12 @@ priv fn template_variables(options: Options) -> transfusion.TemplateValue {
 priv fn read_template(path: str, format: str) -> transfusion.Template needs { std.sys.Fs } fails { Failure } {
     let file = path[(path.rfind("/") ?? 0)..path.len()]
     let full = if file.contains(".") { path.clone() } else { "$path.$format" }
+    // A template that is not a file may be one of the built-in ones, as in Pandoc.
     let source = std.sys.Fs.read_text(full) catch {
-        _ => fail Failure { code: 97, message: "Could not read the template $full" },
+        _ => match transfusion.named_default_template(full) {
+            .Some(text) => text.clone(),
+            .None => fail Failure { code: 97, message: "Could not read the template $full" },
+        },
     }
     transfusion.compile_template(full, source) catch {
         transfusion.TemplateError { path: file, line, column, message } => {
@@ -411,6 +463,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std
             "help" => HELP,
             "version" => "transfusion $VERSION\nReads and writes the JSON of Pandoc 3.15, API version 1.24.\n",
             "inputs" => format_list(["commonmark", "gfm", "json"]),
+            "template" => transfusion.default_template(options.to) ?? "",
             _ => format_list(["html", "html5", "json", "latex", "typst"]),
         })?
         return 0
@@ -423,6 +476,18 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std
         template = .Some(read_template(options.template, options.to) catch {
             failure => return report(failure),
         })
+    } else if options.standalone && options.to == "html" {
+        template = .Some(transfusion.compile_default_template("html") catch {
+            transfusion.TemplateError { path: file, line, column, message } => {
+                return report(Failure { code: 5, message: "Error compiling template $file (line $line, column $column): $message" })
+            }
+        })
+    }
+    for include in options.includes {
+        let text = std.sys.Fs.read_text(include.second) catch {
+            _ => return report(Failure { code: 1, message: "${include.second}: does not exist or cannot be read" }),
+        }
+        options.variables.push(transfusion.Pair { first: include.first.clone(), second: move text })
     }
     let sources = read_inputs(options.inputs) catch {
         failure => return report(failure),
