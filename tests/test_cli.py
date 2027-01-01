@@ -15,20 +15,21 @@ NOTE = (FIXTURES / "pandoc-3.15-note.json").read_bytes()
 class InvalidFilterInput(unittest.TestCase):
     def assert_rejected(self, source, *diagnostics):
         result = subprocess.run([FILTER, "html"], input=source, capture_output=True)
-        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.returncode, 64)
         self.assertEqual(result.stdout, b"")
+        self.assertTrue(result.stderr.startswith(b"JSON parse error"))
         for message in diagnostics:
             self.assertIn(message, result.stderr)
 
     def test_malformed_json(self):
-        self.assert_rejected(b"{", b"JSON value", b"at:")
+        self.assert_rejected(b"{", b"JSON value", b"at byte 1")
 
     def test_unicode_escapes(self):
         document = json.loads(NOTE)
         for text in ("\udc00", "\ud800", "\ud800x", "\ud800\ud800"):
             with self.subTest(text=repr(text)):
                 document["blocks"][0]["c"][0]["c"] = text
-                self.assert_rejected(json.dumps(document).encode(), b"at:")
+                self.assert_rejected(json.dumps(document).encode(), b"at byte")
         document["blocks"][0]["c"][0]["c"] = "😀 and literal \\udc00"
         result = subprocess.check_output([FILTER], input=json.dumps(document).encode())
         self.assertEqual(json.loads(result), document)
@@ -36,13 +37,13 @@ class InvalidFilterInput(unittest.TestCase):
     def test_invalid_inline(self):
         for node, expected in [
             ({"t": "NoSuchInline"}, b"Inline"),
-            ({"t": "Space", "c": "lost"}, b"at:"),
-            ({"t": "Str", "c": 42}, b"expected: str"),
+            ({"t": "Space", "c": "lost"}, b"at byte"),
+            ({"t": "Str", "c": 42}, b"in field c: expected str"),
         ]:
             with self.subTest(node=node):
                 document = json.loads(NOTE)
                 document["blocks"][0]["c"] = [node]
-                self.assert_rejected(json.dumps(document).encode(), b"at:", expected)
+                self.assert_rejected(json.dumps(document).encode(), b"at byte", expected)
 
     def test_unexpected_fields(self):
         for location in ("document", "citation"):
@@ -53,7 +54,7 @@ class InvalidFilterInput(unittest.TestCase):
                     cite = next(x for x in document["blocks"][0]["c"] if x["t"] == "Cite")
                     target = cite["c"][0][0]
                 target["unexpected"] = 123
-                self.assert_rejected(json.dumps(document).encode(), b"at:")
+                self.assert_rejected(json.dumps(document).encode(), b"at byte")
 
     def test_unsupported_api_version(self):
         document = json.loads(NOTE)
@@ -91,23 +92,24 @@ class Options(unittest.TestCase):
         self.assertEqual(promoted.stdout, b"<h1>A</h1>\n<h1><em>b</em></h1>\n")
 
     def test_rejected_arguments(self):
-        for args, diagnostic in [
-            (["--htm"], b"Unknown option: --htm"),
-            (["--html"], b"Unknown option: --html"),
-            (["--from-commonmark"], b"Unknown option: --from-commonmark"),
-            (["-f", "docx"], b"Unknown input format: docx"),
-            (["-f", "html"], b"Unknown input format: html"),
-            (["-t", "commonmark"], b"Unknown output format: commonmark"),
-            (["--to="], b"Unknown output format: "),
-            (["-t"], b"Missing value after -t"),
-            (["-o"], b"Missing value after -o"),
+        for args, code, diagnostic in [
+            (["--htm"], 6, b"Unknown option --htm."),
+            (["--html"], 6, b"Unknown option --html."),
+            (["--from-commonmark"], 6, b"Unknown option --from-commonmark."),
+            (["-t"], 6, b"Option -t requires an argument."),
+            (["-o"], 6, b"Option -o requires an argument."),
+            (["-f", "nope"], 21, b"Unknown input format 'nope'"),
+            (["-f", "docx"], 21, b"Cannot read docx yet."),
+            (["-f", "html"], 21, b"Cannot read html yet."),
+            (["-t", "nope"], 22, b"Unknown output format 'nope'"),
+            (["--to="], 22, b"Unknown output format ''"),
+            (["-t", "commonmark"], 22, b"Cannot write commonmark yet."),
         ]:
             with self.subTest(args=args):
                 result = self.run_cli(*args)
-                self.assertEqual(result.returncode, 1)
+                self.assertEqual(result.returncode, code)
                 self.assertEqual(result.stdout, b"")
                 self.assertIn(diagnostic, result.stderr)
-                self.assertIn(b"Usage:", result.stderr)
 
 
 class HtmlFragment(unittest.TestCase):

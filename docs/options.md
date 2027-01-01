@@ -1,0 +1,82 @@
+# Command-line options
+
+Transfusion takes the options below with Pandoc's names and spellings, so
+a script written for `pandoc` needs few changes. `transfusion --help`
+prints the same list.
+
+```sh
+./transfusion --version
+./transfusion --list-output-formats
+./transfusion menu.md -o menu.html --quiet
+```
+
+## Supported
+
+<!-- Option parsing in cli/main.blood -->
+| Option | Notes |
+| --- | --- |
+| `-f`, `-r`, `--from`, `--read` | `json`, `commonmark` or `gfm`. Format extensions such as `gfm+emoji` are not read yet |
+| `-t`, `-w`, `--to`, `--write` | `json`, `html` (or `html5`), `latex` or `typst` |
+| `-o`, `--output` | A file, or `-` for standard output |
+| `--template` | See [Templates](templates.md) |
+| `-M`, `--metadata` | `KEY=VALUE`, `KEY:VALUE` or `KEY` alone |
+| `-V`, `--variable` | The same forms |
+| `--wrap=none` | Accepted, because lines are not wrapped. `auto` and `preserve` are planned |
+| `--list-input-formats`, `--list-output-formats` | The formats that work today |
+| `--quiet` | Hides warnings |
+| `--verbose` | Accepted. There is nothing more to report yet |
+| `--fail-if-warnings` | Exits with 3 and writes nothing when there was a warning |
+| `-v`, `--version`, `-h`, `--help` | |
+| `--promote-headings` | Transfusion's own. Raises every heading by one level |
+
+A value follows its option after a space or `=`, or directly after a
+short option, as in `-thtml`. Long options are not abbreviated: write
+`--output`, not `--out`. Short switches are not combined.
+
+## Exit codes
+
+Failures use the codes in the [Pandoc manual](https://pandoc.org/MANUAL.html#exit-codes).
+Each prints one message on standard error and writes no output.
+
+| Code | Failure |
+| --- | --- |
+| 1 | A file cannot be read or written |
+| 3 | A warning with `--fail-if-warnings` |
+| 5 | A template does not compile |
+| 6 | An unknown option, a missing value, or a Pandoc option that is not supported yet |
+| 21 | An unknown input format, or one Pandoc reads and Transfusion does not yet |
+| 22 | The same for output formats |
+| 23 | A format extension |
+| 64 | Input that is not a Pandoc JSON document of API version 1.24 |
+| 92 | Input that is not UTF-8. Pandoc reads it as Latin-1 with a warning |
+| 97 | A template file that cannot be found |
+
+The messages are Transfusion's own. Do not match on their wording.
+
+## Planned
+
+A Pandoc option that Transfusion lacks fails with "is not supported yet",
+so a script does not run with an option silently ignored. These are
+planned in the [roadmap](roadmap.md).
+
+| Option | Milestone |
+| --- | --- |
+| `-s`, `--standalone`, `-H`, `-B`, `-A`, `--include-*`, `-c`, `--css`, `-T`, `--title-prefix` | v0.6 |
+| `--toc`, `--toc-depth`, `-N`, `--number-sections`, `--number-offset`, `--shift-heading-level-by`, `--section-divs`, `--top-level-division` | v0.6 |
+| `--wrap=auto`, `--wrap=preserve`, `--columns`, `--eol` | v0.6 |
+| `--metadata-file`, `--tab-stop`, `-p`, `--preserve-tabs`, `--file-scope`, format extensions | v0.7 |
+| `--mathml`, `--mathjax`, `--katex`, `--math-method` | v0.8 |
+| `--reference-links`, `--reference-location`, `--markdown-headings` | v0.9 |
+| `-C`, `--citeproc`, `--bibliography`, `--csl`, `--citation-abbreviations`, `--natbib`, `--biblatex` | v0.10 |
+| `-d`, `--defaults`, `--data-dir`, `-D`, `--print-default-template`, `--resource-path` | Before 1.0 |
+| `--syntax-highlighting`, `--highlight-style`, `--no-highlight`, `-L`, `--lua-filter`, `--pdf-engine` | After 1.0 |
+
+## Out of scope
+
+Options for formats outside the plan fail the same way and are not
+planned: slide shows (`-i`, `--slide-level`), EPUB (`--epub-*`), Word and
+OpenDocument (`--reference-doc`, `--track-changes`), notebooks
+(`--ipynb-output`), fetching from the web (`--request-header`,
+`--no-check-certificate`, `--embed-resources`, `--extract-media`) and
+JSON filters run by Transfusion itself (`-F`, `--filter`). Transfusion
+stays usable as a filter under Pandoc.

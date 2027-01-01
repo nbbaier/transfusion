@@ -118,6 +118,9 @@ Pandoc:
   A single argument without a dot or slash is taken as the format name
   Pandoc passes to a filter, so name such a file `./notes`.
 
+`--version`, `--help`, `--quiet` and the format lists work as in Pandoc, and
+failures exit with Pandoc's codes. See [Command-line options](docs/options.md).
+
 ## Fill a template
 
 <!-- Template engine in lib/template*.blood and lib/standalone.blood -->
@@ -158,4 +161,5 @@ python3 -B -m unittest discover -s tests
 - [LaTeX output](docs/latex.md) lists the packages a fragment needs and the differences from Pandoc.
 - [Typst output](docs/typst.md) covers Typst markup and how math is written.
 - [Templates](docs/templates.md) covers `--template`, the template syntax and the variables.
+- [Command-line options](docs/options.md) lists the Pandoc options that work, the exit codes and what is planned.
 - [Compatibility plan](docs/compatibility.md) describes how to test the filter and the HTML, LaTeX and Typst writers against Pandoc.

@@ -71,28 +71,28 @@ class StandaloneTemplate(unittest.TestCase):
 
     def test_errors_name_the_place_and_write_nothing(self):
         cases = {
-            "$if(title)$\nnever closed\n": "broken.tpl (line 3, column 1): Expected $endif$.",
-            "ok\n  $title/shout$\n": "broken.tpl (line 2, column 15): Unknown pipe shout.",
-            "$title/left 10$\n": "broken.tpl (line 1, column 12): The left pipe is not supported yet.",
-            "$missing()$\n": "broken.tpl (line 1, column 11): Could not read the partial missing.tpl.",
-            "a $ b\n": "broken.tpl (line 1, column 6): Expected $ to close the directive. A lone $ is written $$.",
+            "$if(title)$\nnever closed\n": "Error compiling template broken.tpl (line 3, column 1): Expected $endif$.",
+            "ok\n  $title/shout$\n": "Error compiling template broken.tpl (line 2, column 15): Unknown pipe shout.",
+            "$title/left 10$\n": "Error compiling template broken.tpl (line 1, column 12): The left pipe is not supported yet.",
+            "$missing()$\n": "Error compiling template broken.tpl (line 1, column 11): Could not read the partial missing.tpl.",
+            "a $ b\n": "Error compiling template broken.tpl (line 1, column 6): Expected $ to close the directive. A lone $ is written $$.",
         }
         with tempfile.TemporaryDirectory() as directory:
             for template, message in cases.items():
                 with self.subTest(template=template):
                     Path(directory, "broken.tpl").write_text(template)
                     result = fill(["-t", "html", "--template", "broken.tpl"], DOCUMENT.read_bytes(), directory)
-                    self.assertEqual(result.returncode, 1)
+                    self.assertEqual(result.returncode, 5)
                     self.assertEqual(result.stdout, b"")
                     self.assertEqual(result.stderr.decode().strip(), message)
             result = fill(["-t", "latex", "--template", "absent"], DOCUMENT.read_bytes(), directory)
-            self.assertEqual(result.returncode, 1)
+            self.assertEqual(result.returncode, 97)
             self.assertEqual(result.stdout, b"")
             self.assertEqual(result.stderr.decode().strip(), "Could not read the template absent.latex")
 
     def test_a_template_needs_an_output_format(self):
         result = fill(["--template", "variables.tpl"], DOCUMENT.read_bytes())
-        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.returncode, 6)
         self.assertIn("--template needs -t html, latex or typst", result.stderr.decode())
 
 

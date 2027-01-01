@@ -145,7 +145,7 @@ class InputAndOutputFiles(Files):
         ]:
             with self.subTest(arguments=arguments):
                 result = self.run_tool(TRANSFUSION, *arguments)
-                self.assertEqual(result.returncode, 1)
+                self.assertEqual(result.returncode, 22 if "-o" in arguments else 21)
                 self.assertIn(message, result.stderr)
                 self.assertEqual(result.stdout, b"")
 
