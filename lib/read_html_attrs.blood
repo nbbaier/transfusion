@@ -4,28 +4,147 @@ namespace transfusion
 // `data-` in front of a name from either list.
 priv const HTML4_ATTRIBUTES: str = " align alink archive axis background bgcolor border cellpadding cellspacing char charoff classid clear code codebase codetype compact declare face frame frameborder hspace language link longdesc marginheight marginwidth nohref noresize noshade nowrap object profile prompt rules scheme scrolling standby summary text valign valuetype version vlink vspace "
 
-/// An element's attributes as Pandoc reads them: the identifier, the words
-/// of `class`, then the rest in source order. `data-` is dropped from a
-/// name, unless what is left is an HTML attribute name.
-priv fn rh_attr(attrs: [html5.Attribute]) -> Attr {
-    let attr = Attr { identifier: "", classes: [], attributes: [] }
+// The RDFa attribute names Pandoc counts as standard too.
+priv const RDFA_ATTRIBUTES: str = " about rel rev src href resource property content datatype typeof vocab prefix "
+
+/// An element's attributes under the names Pandoc gives them, without
+/// those named in `skip`. `xml:lang` is `lang`, and `data-` is dropped from
+/// a name unless what is left is an HTML attribute name. Of two attributes
+/// that get one name, the first is kept.
+priv fn rh_pairs(attrs: [html5.Attribute], skip: str) -> Vec<Pair<str, str>> {
+    let pairs: Vec<Pair<str, str>> = []
     for item in attrs {
-        if item.name == "id" {
-            attr.identifier = item.value.clone()
-        } else if item.name == "class" {
-            attr.classes = rh_words(item.value)
-        } else {
-            attr.attributes.push(Pair { first: rh_attribute_key(item.name), second: item.value.clone() })
-        }
+        if !skip.is_empty() && skip.contains(" ${item.name} ") { continue }
+        let key = rh_attribute_key(item.name)
+        if rh_lookup(pairs, key) is .Some(_) { continue }
+        pairs.push(Pair { first: move key, second: item.value.clone() })
+    }
+    pairs
+}
+
+priv fn rh_lookup(pairs: [Pair<str, str>], name: str) -> Option<str> {
+    for pair in pairs {
+        if pair.first == name { return .Some(pair.second.clone()) }
+    }
+    .None
+}
+
+/// The attribute as the source names it.
+priv fn rh_source_attr(attrs: [html5.Attribute], name: str) -> Option<str> {
+    for item in attrs {
+        if item.name == name { return .Some(item.value.clone()) }
+    }
+    .None
+}
+
+/// An element's attributes as Pandoc reads them: the identifier from `id`
+/// or else `name`, the words of `class` and `epub:type`, then the rest in
+/// source order.
+priv fn rh_attr(attrs: [html5.Attribute], skip: str) -> Attr {
+    rh_attr_of(rh_pairs(attrs, skip))
+}
+
+priv fn rh_attr_of(pairs: [Pair<str, str>]) -> Attr {
+    let attr = Attr {
+        identifier: rh_lookup(pairs, "id") ?? (rh_lookup(pairs, "name") ?? ""),
+        classes: rh_words(rh_lookup(pairs, "class") ?? ""),
+        attributes: [],
+    }
+    for word in rh_words(rh_lookup(pairs, "epub:type") ?? "") { attr.classes.push(word.clone()) }
+    for pair in pairs {
+        if pair.first != "class" && pair.first != "id" && pair.first != "name" { attr.attributes.push(pair.clone()) }
+    }
+    attr
+}
+
+/// A heading's attributes. Pandoc does not read `name` or `epub:type` here.
+priv fn rh_heading_attr(attrs: [html5.Attribute]) -> Attr {
+    let pairs = rh_pairs(attrs, "")
+    let attr = Attr {
+        identifier: rh_lookup(pairs, "id") ?? "",
+        classes: rh_words(rh_lookup(pairs, "class") ?? ""),
+        attributes: [],
+    }
+    for pair in pairs {
+        if pair.first != "class" && pair.first != "id" { attr.attributes.push(pair.clone()) }
     }
     attr
 }
 
 priv fn rh_attribute_key(name: str) -> str {
+    if name == "xml:lang" { return "lang" }
     if !name.starts_with("data-") { return name.clone() }
     let rest = name[5..].clone()
-    let known = !rest.is_empty() && !rest.contains(" ") && (HTML_ATTRIBUTES.contains(" $rest ") || HTML4_ATTRIBUTES.contains(" $rest "))
+    let key = " $rest "
+    let known = !rest.is_empty() && !rest.contains(" ")
+        && (HTML_ATTRIBUTES.contains(key) || HTML4_ATTRIBUTES.contains(key) || RDFA_ATTRIBUTES.contains(key))
     if known { name.clone() } else { rest }
+}
+
+/// The value of the first of `names` that a `style` attribute sets, as
+/// Pandoc reads it. It reads `name: value` rules and gives up on the whole
+/// attribute when one is cut short.
+priv fn rh_style(style: str, names: [str]) -> Option<str> {
+    let rules: Vec<Pair<str, str>> = []
+    let chars: Vec<std.text.Char> = []
+    for c in style.chars() { chars.push(c) }
+    let at: u64 = 0
+    while at < chars.len() && chars[at] != ':' {
+        let name = ""
+        while at < chars.len() && chars[at] != ':' {
+            std.text.push_char(mut name, chars[at])
+            at += 1
+        }
+        if at == chars.len() { return .None }
+        at += 1
+        let value = ""
+        while at < chars.len() && chars[at] != ':' && chars[at] != ';' {
+            std.text.push_char(mut value, chars[at])
+            at += 1
+        }
+        if value.is_empty() { return .None }
+        if at < chars.len() && chars[at] == ';' { at += 1 }
+        while at < chars.len() && is_space_character(chars[at]) { at += 1 }
+        rules.push(Pair { first: rh_stripped(name), second: rh_stripped(value) })
+    }
+    if rules.is_empty() { return .None }
+    for name in names {
+        if rh_lookup(rules, name) is .Some(value) { return .Some(value) }
+    }
+    .None
+}
+
+/// `text` without the spaces, tabs and line ends around it.
+priv fn rh_stripped(text: str) -> str {
+    let start: u64 = 0
+    let end = text.len()
+    while start < end && ih_space(text.byte(start)) { start += 1 }
+    while end > start && ih_space(text.byte(end - 1)) { end -= 1 }
+    text[start..end].clone()
+}
+
+/// A link target as Pandoc's `escapeURI` writes it: white space and
+/// `<>|"{}[]^` and the backtick are percent-encoded.
+priv fn rh_escaped_uri(target: str) -> str {
+    let escaped = ""
+    let hex = "0123456789ABCDEF"
+    for c in target.chars() {
+        let unsafe_char = is_space_character(c) || c == '<' || c == '>' || c == '|' || c == '"' || c == '{' || c == '}'
+            || c == '[' || c == ']' || c == '^' || c == '`'
+        if !unsafe_char {
+            std.text.push_char(mut escaped, c)
+            continue
+        }
+        let encoded = ""
+        std.text.push_char(mut encoded, c)
+        for i in 0..encoded.len() {
+            let byte = encoded.byte(i).to_u64()
+            escaped.push("%")
+            escaped.push(hex[byte / 16..byte / 16 + 1])
+            escaped.push(hex[byte % 16..byte % 16 + 1])
+        }
+    }
+    escaped
 }
 
 /// The words of `text`, split at white space as Haskell's `words` splits.

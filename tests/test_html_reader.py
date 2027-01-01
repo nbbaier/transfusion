@@ -16,6 +16,9 @@ PANDOC = shutil.which("pandoc")
 FIXTURES = ROOT / "tests/fixtures/html-reader"
 WRITTEN = ".written.html"
 SOURCES = sorted(path for path in FIXTURES.glob("*.html") if not path.name.endswith(WRITTEN))
+# The HTML writer does not write `samp` and `var` as Pandoc does yet, so
+# that fixture has no stored HTML.
+WRITTEN_SOURCES = [path for path in SOURCES if path.with_name(path.stem + WRITTEN).exists()]
 
 # Documented in docs/html-reader.md. Expected text is our HTML for the source.
 DIFFERENCES = {
@@ -29,9 +32,30 @@ DIFFERENCES = {
     "<p>a\0b</p>": "<p>ab</p>\n",
     # Fallback content for frames is not part of the document.
     "<p>a<iframe>fallback</iframe>b<noembed>more</noembed></p>": "<p>ab</p>\n",
+    "<p>a <img alt=\"no source\"> b</p>": "<p>a b</p>\n",
+    "<div>x <em>a<button>b</button>c</em> y</div>": "<div>\nx <em>abc</em> y\n</div>\n",
+    '<a href="/x"><div>card</div></a>': "<div>\ncard\n</div>\n",
+    # A line break directly after `<pre>` is not part of its content.
+    "<pre>\nfirst line</pre>": "first\u00a0line\n",
+    "<pre>\n<code>x</code></pre>": "<pre><code>x</code></pre>\n",
+    # Pandoc's command line turns a tab into spaces before it reads.
+    "<pre><code>a\tb</code></pre>": "<pre><code>a\tb</code></pre>\n",
+    # Limitations: MathML without TeX, SVG, and the base address.
+    "<p><math><mi>x</mi><mo>+</mo><mn>1</mn></math></p>": '<p><span class="math">x+1</span></p>\n',
+    '<p>a <svg width="4" height="4"><circle r="2"/></svg> b</p>': "<p>a b</p>\n",
+    '<html><head><base href="https://example.com/a/"></head><body><p><a href="b">x</a></p></body></html>': '<p><a href="b">x</a></p>\n',
     # Malformed markup is read as the HTML standard reads it.
     "<p>a<em>b</p><p>c</em>d</p>": "<p>a<em>b</em></p>\n<p>cd</p>\n",
     "<b>one<i>two</b>three</i>": "<strong>one<em>two</em></strong>three\n",
+}
+
+# Differences in the metadata. Expected text is our title, and whether the
+# title is also a block.
+TITLE_DIFFERENCES = {
+    # Markup in a title is text, as the HTML standard says.
+    "<html><head><title>A <b>bold</b> title</title></head><body><p>x</p></body></html>": "A <b>bold</b> title",
+    # A title without a `head` tag is still in the head.
+    "<title>Tea</title><p>x</p>": "Tea",
 }
 
 
@@ -57,7 +81,8 @@ class StandaloneReader(unittest.TestCase):
                 self.assertEqual(structural_json(convert(source.read_bytes())), structural_json(expected))
 
     def test_stored_fragments(self):
-        for source in SOURCES:
+        self.assertGreater(len(WRITTEN_SOURCES), len(SOURCES) - 2)
+        for source in WRITTEN_SOURCES:
             with self.subTest(fixture=source.name):
                 html = convert(source.read_bytes(), "html")
                 self.assertEqual(html.decode(), written(source).read_text(encoding="utf-8"))
@@ -66,6 +91,14 @@ class StandaloneReader(unittest.TestCase):
         for source, expected in DIFFERENCES.items():
             with self.subTest(source=source):
                 self.assertEqual(convert(source.encode(), "html").decode(), expected)
+
+    def test_title_differences_from_pandoc(self):
+        for source, title in TITLE_DIFFERENCES.items():
+            with self.subTest(source=source):
+                document = json.loads(convert(source.encode()))
+                words = [item.get("c", " ") for item in document["meta"]["title"]["c"]]
+                self.assertEqual("".join(words), title)
+                self.assertEqual([block["t"] for block in document["blocks"]], ["Para"])
 
     def test_html_files_are_read_as_html(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -111,13 +144,13 @@ class PandocReference(unittest.TestCase):
                 self.assertEqual(structural_json(pandoc(source.read_bytes(), "-t", "json")), expected)
 
     def test_fragments_match_the_html5_writer(self):
-        for source in SOURCES:
+        for source in WRITTEN_SOURCES:
             with self.subTest(fixture=source.name):
-                reference = pandoc(source.read_bytes(), "-t", "html5", "--wrap=none", "--syntax-highlighting=none")
+                reference = pandoc(source.read_bytes(), "-t", "html5", "--wrap=none", "--syntax-highlighting=none", "--math-method=mathjax")
                 self.assertEqual(reference.decode(), written(source).read_text(encoding="utf-8"))
 
     def test_documented_differences_still_differ(self):
-        for source in DIFFERENCES:
+        for source in [*DIFFERENCES, *TITLE_DIFFERENCES]:
             with self.subTest(source=source):
                 reference = pandoc(source.encode(), "-t", "json")
                 self.assertNotEqual(json.loads(convert(source.encode())), json.loads(reference))

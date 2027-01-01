@@ -54,22 +54,49 @@ priv fn ih_joined(first: Inlines, second: Inlines) -> Inlines {
 
 /// Add text as Pandoc reads it: runs of spaces, tabs and line ends become
 /// one space, or a soft break when the run has a line end. Other white
-/// space, such as a no-break space, is text.
-priv fn ih_text(text: str, mut items: Vec<Inline>) {
+/// space, such as a no-break space, is text. With `mapped`, C1 control
+/// characters are read as Windows-1252.
+priv fn ih_text(text: str, mapped: bool, mut items: Vec<Inline>) {
     let at: u64 = 0
     while at < text.len() {
         let start = at
         if ih_space(text.byte(at)) {
             let broken = false
             while at < text.len() && ih_space(text.byte(at)) {
-                if text.byte(at) == '\n' { broken = true }
+                if text.byte(at) == '\n' || text.byte(at) == '\r' { broken = true }
                 at += 1
             }
             ih_push(mut items, if broken { .SoftBreak } else { .Space })
         } else {
             while at < text.len() && !ih_space(text.byte(at)) { at += 1 }
-            ih_push(mut items, .Str { text: ih_word(text[start..at].clone()) })
+            let word = text[start..at].clone()
+            ih_push(mut items, .Str { text: if mapped { ih_word(move word) } else { move word } })
         }
+    }
+}
+
+/// Add the text of a `pre` element as Pandoc reads it: a line end is a
+/// line break, and a space is a no-break space.
+priv fn ih_pre_text(text: str, mut items: Vec<Inline>) {
+    let word = ""
+    for c in text.chars() {
+        if c == '\n' {
+            if !word.is_empty() { ih_push(mut items, .Str { text: ih_word(std.mem.replace(mut word, "")) }) }
+            ih_push(mut items, .LineBreak)
+        } else if c == ' ' {
+            word.push("\u{a0}")
+        } else {
+            std.text.push_char(mut word, c)
+        }
+    }
+    if !word.is_empty() { ih_push(mut items, .Str { text: ih_word(move word) }) }
+}
+
+/// Add a group of inlines that one element gave. Only the first can join
+/// what is before it.
+priv fn ih_append(mut items: Vec<Inline>, group: [Inline]) {
+    for i in 0..group.len() {
+        if i == 0 { ih_push(mut items, group[i].clone()) } else { items.push(group[i].clone()) }
     }
 }
 
@@ -118,19 +145,52 @@ priv fn ih_trimmed(items: [Inline]) -> Vec<Inline> {
     trimmed
 }
 
-/// The kinds of emphasis that hold only inlines.
-@derive(Copy, Eq)
-priv enum HtmlWrap { Emph, Strong }
-
-/// Add an emphasis element. Pandoc moves a space or soft break at either
-/// end of the content to outside the element.
-priv fn ih_wrapped(wrap: HtmlWrap, content: Vec<Inline>, mut items: Vec<Inline>) {
+/// Add `made`, an element built from the trimmed `content`. Pandoc moves
+/// a space or soft break at either end of the content to outside the
+/// element.
+priv fn ih_wrapped(content: [Inline], mut items: Vec<Inline>, move made: Inline) {
     let count = content.len()
     if count > 0 && ih_blank(content[0]) { ih_push(mut items, content[0].clone()) }
-    let inlines = Inlines { items: ih_trimmed(content) }
-    ih_push(mut items, match wrap {
-        .Emph => .Emph { inlines: move inlines },
-        .Strong => .Strong { inlines: move inlines },
-    })
+    ih_push(mut items, move made)
     if count > 0 && ih_blank(content[count - 1]) { ih_push(mut items, content[count - 1].clone()) }
+}
+
+priv fn ih_inner(content: [Inline]) -> Inlines {
+    Inlines { items: ih_trimmed(content) }
+}
+
+/// Inline code as Pandoc's `formatCode` builds it. Each run of text is one
+/// code inline. Other inlines stay, with the text inside them as code.
+priv fn ih_code(attr: Attr, items: [Inline]) -> Vec<Inline> {
+    let out: Vec<Inline> = []
+    let run: Vec<Inline> = []
+    for inline in items {
+        let formatted: Inline = match inline {
+            .Emph { inlines } => .Emph { inlines: ih_code_in(attr, inlines) },
+            .Strong { inlines } => .Strong { inlines: ih_code_in(attr, inlines) },
+            .Underline { inlines } => .Underline { inlines: ih_code_in(attr, inlines) },
+            .Strikeout { inlines } => .Strikeout { inlines: ih_code_in(attr, inlines) },
+            .Superscript { inlines } => .Superscript { inlines: ih_code_in(attr, inlines) },
+            .Subscript { inlines } => .Subscript { inlines: ih_code_in(attr, inlines) },
+            .SmallCaps { inlines } => .SmallCaps { inlines: ih_code_in(attr, inlines) },
+            .Quoted { content } => .Quoted { content: Pair { first: content.first, second: ih_code_in(attr, content.second) } },
+            .Span { content } => .Span { content: Pair { first: content.first.clone(), second: ih_code_in(attr, content.second) } },
+            .Link { content } => .Link { content: Triple { first: content.first.clone(), second: ih_code_in(attr, content.second), third: content.third.clone() } },
+            .Image { content } => .Image { content: Triple { first: content.first.clone(), second: ih_code_in(attr, content.second), third: content.third.clone() } },
+            _ => inline.clone(),
+        }
+        if formatted is .Str { .. } || formatted is .Space || formatted is .SoftBreak || formatted is .Quoted { .. } {
+            run.push(move formatted)
+            continue
+        }
+        if !run.is_empty() { out.push(.Code { content: Pair { first: attr.clone(), second: stringified(run) } }) }
+        run.clear()
+        out.push(move formatted)
+    }
+    if !run.is_empty() { out.push(.Code { content: Pair { first: attr.clone(), second: stringified(run) } }) }
+    out
+}
+
+priv fn ih_code_in(attr: Attr, inlines: Inlines) -> Inlines {
+    Inlines { items: ih_code(attr, inlines.items) }
 }

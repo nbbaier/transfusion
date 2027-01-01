@@ -33,18 +33,21 @@ test "HTML text outside a paragraph is plain unless a paragraph is beside it" {
 
 test "HTML inlines join as Pandoc's builder joins them" {
     let items: Vec<Inline> = []
-    ih_text("a ", mut items)
+    ih_text("a ", true, mut items)
     ih_push(mut items, .SoftBreak)
-    ih_text(" b", mut items)
-    ih_text("c", mut items)
+    ih_text(" b", true, mut items)
+    ih_text("c", true, mut items)
     ih_push(mut items, .LineBreak)
     ih_push(mut items, .Space)
     ih_push(mut items, .LineBreak)
     assert items == [.Str { text: "a" }, .SoftBreak, .Str { text: "bc" }, .LineBreak, .LineBreak]
     let emphasis: Vec<Inline> = []
-    ih_wrapped(.Emph, [.Space, .Str { text: "x" }], mut emphasis)
-    ih_wrapped(.Emph, [.Str { text: "y" }, .Space], mut emphasis)
-    ih_wrapped(.Strong, [.Space], mut emphasis)
+    let first: Vec<Inline> = [.Space, .Str { text: "x" }]
+    let second: Vec<Inline> = [.Str { text: "y" }, .Space]
+    let third: Vec<Inline> = [.Space]
+    ih_wrapped(first, mut emphasis, .Emph { inlines: ih_inner(first) })
+    ih_wrapped(second, mut emphasis, .Emph { inlines: ih_inner(second) })
+    ih_wrapped(third, mut emphasis, .Strong { inlines: ih_inner(third) })
     assert emphasis == [
         .Space,
         .Emph { inlines: Inlines { items: [.Str { text: "x" }, .Str { text: "y" }] } },
@@ -70,4 +73,54 @@ test "HTML that is cut short or deeply nested is read" {
     for _ in 0..20000 { deep.push("<em><b><h1><p><x>") }
     deep.push("deep")
     assert encode(read_html(deep)).contains("\"deep\"")
+}
+
+test "read HTML links, images and code" {
+    let doc = read_html("<p><a href=\"a b\" title=\"T\" id=\"i\" class=\"c\"> go </a><img src=\"i.png\" alt=\"a b\" width=\"3\"><code class=\"x\">a <b>b</b></code></p>")
+    let link: Inline = .Link { content: Triple {
+        first: Attr { identifier: "i", classes: ["c"], attributes: [] },
+        second: Inlines { items: [.Str { text: "go" }] },
+        third: Pair { first: "a%20b", second: "T" },
+    } }
+    let image: Inline = .Image { content: Triple {
+        first: Attr { identifier: "", classes: [], attributes: [Pair { first: "width", second: "3" }] },
+        second: Inlines { items: [.Str { text: "a" }, .Space, .Str { text: "b" }] },
+        third: Pair { first: "i.png", second: "" },
+    } }
+    let attr = Attr { identifier: "", classes: ["x"], attributes: [] }
+    let code: Inline = .Code { content: Pair { first: attr.clone(), second: "a " } }
+    let bold: Inline = .Strong { inlines: Inlines { items: [.Code { content: Pair { first: move attr, second: "b" } }] } }
+    let expected: Vec<Block> = [.Para { inlines: Inlines { items: [move link, .Space, move image, move code, move bold] } }]
+    assert doc.blocks == expected
+}
+
+test "read HTML code blocks and divisions" {
+    let doc = read_html("<pre id=\"p\" class=\"a\"><code class=\"language-b\">x &lt; y<br>z\n</code></pre><section id=\"s\"><h2 id=\"s\">T</h2>text</section>")
+    let code: Block = .CodeBlock { content: Pair { first: Attr { identifier: "p", classes: ["a"], attributes: [] }, second: "x < y\nz" } }
+    let heading: Block = .Header { heading: Triple { first: 2, second: no_attr(), third: Inlines { items: [.Str { text: "T" }] } } }
+    let section: Block = .Div { division: Pair {
+        first: Attr { identifier: "s", classes: ["section"], attributes: [] },
+        second: Blocks { items: [move heading, .Plain { inlines: Inlines { items: [.Str { text: "text" }] } }] },
+    } }
+    assert doc.blocks == [move code, move section]
+}
+
+test "read the main element and HTML metadata" {
+    let doc = read_html("<html lang=en><head><title> My  title </title><meta name=author content=A><meta name=author content=\"B C\"></head><body><p>out</p><main><p>in</p></main>")
+    let expected: Vec<Block> = [.Para { inlines: Inlines { items: [.Str { text: "in" }] } }]
+    assert doc.blocks == expected
+    let title: MetaValue = .MetaInlines { inlines: Inlines { items: [.Str { text: "My" }, .Space, .Str { text: "title" }] } }
+    assert doc.meta.lookup("title") == .Some(move title)
+    let .Some(.MetaList { list }) = doc.meta.lookup("author") else { fail std.NotFound {} }
+    assert list.items.len() == 2
+    let lang: MetaValue = .MetaInlines { inlines: Inlines { items: [.Str { text: "en" }] } }
+    assert doc.meta.lookup("lang") == .Some(move lang)
+}
+
+test "read style properties as Pandoc does" {
+    assert rh_style("color: red; font-variant : small-caps ;", ["font-variant"]) == .Some("small-caps")
+    assert rh_style("width:1px;height:2px", ["height", "width"]) == .Some("2px")
+    assert rh_style("font-variant:small-caps; broken", ["font-variant"]) == .None
+    assert rh_style("", ["width"]) == .None
+    assert rh_escaped_uri("a b|é\u{a0}c") == "a%20b%7Cé%C2%A0c"
 }
