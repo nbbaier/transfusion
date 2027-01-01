@@ -4,7 +4,7 @@ namespace transfusion
 /// writer does without a template, line wrapping or syntax highlighting.
 /// Raw LaTeX passes through.
 pub fn render_latex(doc: Document) -> str {
-    render_latex_with(doc, WriterOptions { wrap: .None, columns: 0 })
+    render_latex_with(doc, WriterOptions { mathjax: MATHJAX_URL, wrap: .None, columns: 0 })
 }
 
 /// Like `render_latex`, with Pandoc's line wrapping.

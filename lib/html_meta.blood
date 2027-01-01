@@ -1,0 +1,299 @@
+namespace transfusion
+
+// The variables that Pandoc's HTML writer sets for a template, besides
+// the metadata and the body.
+
+priv fn meta_field(meta: Map<str, MetaValue>, name: str) -> Option<MetaValue> {
+    let keys = meta.keys_view()
+    let values = meta.values_view()
+    for i in 0..keys.len() {
+        if keys[i] == name { return .Some(values[i].clone()) }
+    }
+    .None
+}
+
+// A value that holds one run of inlines, as `docTitle` reads a title.
+priv fn meta_inlines(value: MetaValue) -> Option<Vec<Inline>> {
+    match value {
+        .MetaString { text } => .Some([.Str { text: text.clone() }]),
+        .MetaInlines { inlines } => .Some(inlines.items.clone()),
+        .MetaBlocks { blocks } => {
+            if blocks.len() != 1 { return .None }
+            match blocks[0] {
+                .Plain { inlines } | .Para { inlines } => .Some(inlines.items.clone()),
+                _ => .None,
+            }
+        }
+        _ => .None,
+    }
+}
+
+priv fn meta_text(meta: Map<str, MetaValue>, name: str) -> str {
+    match meta_field(meta, name) {
+        .Some(value) => stringified(meta_inlines(value) ?? []),
+        .None => "",
+    }
+}
+
+// The text of a field, as Pandoc's `lookupMetaString` reads it.
+priv fn meta_string(meta: Map<str, MetaValue>, name: str) -> str {
+    match meta_field(meta, name) {
+        .Some(.MetaString { text }) => text.clone(),
+        .Some(.MetaInlines { inlines }) => stringified(inlines.items),
+        .Some(.MetaBlocks { blocks }) => {
+            let text = ""
+            for block in blocks {
+                match block {
+                    .Plain { inlines } | .Para { inlines } => stringify(inlines.items, mut text),
+                    _ => (),
+                }
+            }
+            text
+        }
+        .Some(.MetaBool { value }) => if value { "True" } else { "False" },
+        _ => "",
+    }
+}
+
+// The authors as Pandoc's `docAuthors` orders them: within a list, the
+// inline values come before the block values and the strings.
+priv fn meta_authors(meta: Map<str, MetaValue>) -> Vec<str> {
+    let authors: Vec<str> = []
+    match meta_field(meta, "author") {
+        .Some(.MetaList { list }) => {
+            for item in list.items {
+                if item is .MetaInlines { inlines } { authors.push(stringified(inlines.items)) }
+            }
+            for item in list.items {
+                if item is .MetaBlocks { blocks } {
+                    if blocks.len() == 1 && blocks[0] is .Plain { inlines } { authors.push(stringified(inlines.items)) }
+                }
+            }
+            for item in list.items {
+                if item is .MetaBlocks { blocks } {
+                    if blocks.len() == 1 && blocks[0] is .Para { inlines } { authors.push(stringified(inlines.items)) }
+                }
+            }
+            for item in list.items {
+                if item is .MetaString { text } { authors.push(text.clone()) }
+            }
+        }
+        .Some(.MetaString { text }) => authors.push(text.clone()),
+        .Some(.MetaInlines { inlines }) => authors.push(stringified(inlines.items)),
+        _ => (),
+    }
+    authors
+}
+
+// Text for an attribute or the page title, as `escapeStringForXML` writes it.
+priv fn escape_xml(text: str) -> str {
+    let escaped = ""
+    for c in text.chars() {
+        match c {
+            '&' => escaped.push("&amp;"),
+            '<' => escaped.push("&lt;"),
+            '>' => escaped.push("&gt;"),
+            '"' => escaped.push("&quot;"),
+            _ => {
+                let legal = c == '\t' || c == '\n' || c == '\r' || (c >= 0x20 && c <= 0xD7FF)
+                    || (c >= 0xE000 && c <= 0xFFFD) || c >= 0x10000
+                if legal { std.text.push_scalar(mut escaped, c) }
+            }
+        }
+    }
+    escaped
+}
+
+priv const MONTHS: [str; 12] = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"]
+
+@derive(Copy)
+priv struct DateParts {
+    year: i64,
+    month: i64,
+    day: i64,
+}
+
+priv fn date_digits(text: str, mut at: u64, least: u64, most: u64) -> Option<i64> {
+    let start = at
+    let value: i64 = 0
+    while at < text.len() && at - start < most && text.byte(at) >= '0' && text.byte(at) <= '9' {
+        value = value * 10 + (text.byte(at) - '0').to_i64()
+        at += 1
+    }
+    if at - start < least { return .None }
+    .Some(value)
+}
+
+priv fn date_blank(byte: u8) -> bool {
+    byte == ' ' || byte == '\t' || byte == '\n' || byte == '\r'
+}
+
+// Read a date in one of the formats of Haskell's `parseTimeM`: `Y` a
+// four-digit year, `y` a two-digit one, `m` and `d` two digits, `e` one
+// or two, `b` a short month name and `B` a full one. A space stands for
+// one or more blanks. Any other character stands for itself.
+priv fn date_in_format(text: str, format: str) -> Option<DateParts> {
+    let date = DateParts { year: 0, month: 1, day: 1 }
+    let at: u64 = 0
+    for f in 0..format.len() {
+        let code = format.byte(f)
+        if code == 'Y' {
+            date.year = date_digits(text, mut at, 4, 4) ?? -1
+            if date.year < 0 { return .None }
+        } else if code == 'y' {
+            let short = date_digits(text, mut at, 2, 2) ?? -1
+            if short < 0 { return .None }
+            date.year = if short < 69 { 2000 + short } else { 1900 + short }
+        } else if code == 'm' {
+            date.month = date_digits(text, mut at, 2, 2) ?? -1
+            if date.month < 0 { return .None }
+        } else if code == 'd' || code == 'e' {
+            if code == 'e' {
+                while at < text.len() && date_blank(text.byte(at)) { at += 1 }
+            }
+            date.day = date_digits(text, mut at, if code == 'd' { 2 } else { 1 }, 2) ?? -1
+            if date.day < 0 { return .None }
+        } else if code == 'b' || code == 'B' {
+            let rest = std.text.lower(text[at..text.len()])
+            let found = for i in 0..MONTHS.len() {
+                let name = if code == 'b' { MONTHS[i][0..3].clone() } else { MONTHS[i].clone() }
+                if rest.starts_with(name) {
+                    date.month = i.to_i64() + 1
+                    at += name.len()
+                    break true
+                }
+            } else {
+                false
+            }
+            if !found { return .None }
+        } else if code == ' ' {
+            if at >= text.len() || !date_blank(text.byte(at)) { return .None }
+            while at < text.len() && date_blank(text.byte(at)) { at += 1 }
+        } else {
+            if at >= text.len() || text.byte(at) != code { return .None }
+            at += 1
+        }
+    }
+    if at != text.len() { return .None }
+    .Some(date)
+}
+
+priv fn days_in_month(year: i64, month: i64) -> i64 {
+    if month == 2 {
+        let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
+        return if leap { 29 } else { 28 }
+    }
+    if month == 4 || month == 6 || month == 9 || month == 11 { 30 } else { 31 }
+}
+
+priv fn two_digits(value: i64) -> str {
+    if value < 10 { "0$value" } else { "$value" }
+}
+
+// A date as `YYYY-MM-DD`, if it is written in one of the forms Pandoc's
+// `normalizeDate` knows and its year is from 1601 to 9999.
+priv fn normalized_date(text: str) -> Option<str> {
+    let trimmed = text.trim()
+    for format in ["m/d/y", "m/d/Y", "Y-m-d", "d b Y", "e B Y", "b. e, Y", "B e, Y", "Ymd", "Ym", "Y"] {
+        let .Some(date) = date_in_format(trimmed, format) else { continue }
+        if date.month < 1 || date.month > 12 || date.day < 1 || date.day > days_in_month(date.year, date.month) { continue }
+        if date.year < 1601 || date.year > 9999 { return .None }
+        return .Some("${date.year}-${two_digits(date.month)}-${two_digits(date.day)}")
+    }
+    .None
+}
+
+priv fn capitalized(text: str) -> str {
+    if text.is_empty() { return "" }
+    "${std.text.upper(text[0..1])}${std.text.lower(text[1..text.len()])}"
+}
+
+priv fn abstract_title_for(tag: str) -> Option<str> {
+    let line = "\n$tag\t"
+    if !ABSTRACT_TITLES.contains(line) { return .None }
+    let start = (ABSTRACT_TITLES.find(line) ?? 0) + line.len()
+    let end = ABSTRACT_TITLES.find_from("\n", start) ?? ABSTRACT_TITLES.len()
+    .Some(ABSTRACT_TITLES[start..end].clone())
+}
+
+// The word for an abstract in the document's language. Pandoc looks for
+// the whole tag, then the language with its script, then the language.
+// Without a language, or with a tag it cannot read, it uses English.
+priv fn abstract_title(lang: str) -> str {
+    let parts: Vec<str> = []
+    for part in lang.split("-") { parts.push(part.clone()) }
+    let language = if parts.is_empty() { "" } else { std.text.lower(parts[0]) }
+    let valid = language.len() >= 2 && language.len() <= 8
+    for c in language.chars() { valid = valid && c >= 'a' && c <= 'z' }
+    if !valid { return abstract_title_for("en") ?? "" }
+    let script = ""
+    let full = language.clone()
+    for i in 1..parts.len() {
+        let part = parts[i]
+        if i == 1 && part.len() == 4 {
+            script = capitalized(part)
+            full.push("-$script")
+        } else if part.len() == 2 || (part.len() == 3 && part.byte(0) >= '0' && part.byte(0) <= '9') {
+            full.push("-${std.text.upper(part)}")
+        } else {
+            full.push("-${std.text.lower(part)}")
+        }
+    }
+    let tags: Vec<str> = [move full]
+    if !script.is_empty() { tags.push("$language-$script") }
+    tags.push(language.clone())
+    for tag in tags {
+        if ABSTRACT_TITLES.contains("\n$tag\t") { return abstract_title_for(tag) ?? "" }
+    }
+    ""
+}
+
+/// The address that MathJax is loaded from unless another is given.
+pub const MATHJAX_URL: str = "https://cdn.jsdelivr.net/npm/mathjax@4/tex-chtml.js"
+
+// What the writer saw while it wrote the page.
+@derive(Copy)
+priv struct HtmlUse {
+    math: bool,
+    bibliography: bool,
+    entry_spacing: Option<i64>,
+}
+
+// The writer's variables. A field or variable of the same name wins.
+priv fn html_defaults(meta: Map<str, MetaValue>, used: HtmlUse, styled: bool, options: WriterOptions, marks: HtmlMarks) -> Filling {
+    let names: Vec<str> = []
+    let values: Vec<Filling> = []
+    if used.bibliography {
+        set_filling(mut names, mut values, "csl-css", .Bool { value: true })
+        if used.entry_spacing is .Some(spacing) {
+            set_filling(mut names, mut values, "csl-entry-spacing", .Simple { doc: literal("${spacing}em") })
+        }
+    }
+    if used.math {
+        let script = "<script defer=\"\" src=\"${escape_html(options.mathjax).replace("'", "&#39;")}\" type=\"text/javascript\"></script>"
+        set_filling(mut names, mut values, "math", .Simple { doc: html_layout(script, marks) })
+    }
+    set_filling(mut names, mut values, "abstract-title", .Simple { doc: literal(abstract_title(meta_string(meta, "lang"))) })
+    set_filling(mut names, mut values, "mathjax", .Bool { value: true })
+    let address = options.mathjax.clone()
+    if address.contains("?") { address = address[0..(address.find("?") ?? 0)].clone() }
+    set_filling(mut names, mut values, "mathjaxurl", .Simple { doc: literal(address) })
+    set_filling(mut names, mut values, "document-css", .Bool { value: !styled })
+    set_filling(mut names, mut values, "quotes", .Bool { value: false })
+    let authors: Vec<Filling> = []
+    for author in meta_authors(meta) { authors.push(.Simple { doc: literal(escape_xml(author)) }) }
+    set_filling(mut names, mut values, "author-meta", .List { items: move authors })
+    if normalized_date(escape_xml(meta_text(meta, "date"))) is .Some(date) {
+        set_filling(mut names, mut values, "date-meta", .Simple { doc: literal(date) })
+    }
+    set_filling(mut names, mut values, "description-meta", .Simple { doc: literal(escape_xml(meta_string(meta, "description"))) })
+    set_filling(mut names, mut values, "pagetitle", .Simple { doc: literal(escape_xml(meta_text(meta, "title"))) })
+    set_filling(mut names, mut values, "idprefix", .Simple { doc: literal("") })
+    set_filling(mut names, mut values, "slidy-url", .Simple { doc: literal("https://www.w3.org/Talks/Tools/Slidy2") })
+    set_filling(mut names, mut values, "slideous-url", .Simple { doc: literal("slideous") })
+    set_filling(mut names, mut values, "revealjs-url", .Simple { doc: literal("https://unpkg.com/reveal.js@^6") })
+    set_filling(mut names, mut values, "s5-url", .Simple { doc: literal("s5/default") })
+    set_filling(mut names, mut values, "table-caption-below", .Bool { value: false })
+    set_filling(mut names, mut values, "html5", .Bool { value: true })
+    .Map { names: move names, values: move values }
+}

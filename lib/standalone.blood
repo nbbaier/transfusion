@@ -19,7 +19,40 @@ pub fn render_html_page(doc: Document, template: Template, variables: TemplateVa
         }
         docs.push(html_value(page.meta[i], marks, content))
     }
-    filled_document(template, doc.meta, docs, variables, html_value(page.body, marks, !doc.blocks.is_empty()), options)
+    let styled = meta_field(doc.meta, "css").is_some()
+    let sources: Vec<str> = []
+    if variables is .Map { fields } {
+        for field in fields {
+            if field.name == "css" { styled = true }
+            if field.name != "sourcefile" { continue }
+            match field.value {
+                .Text { text } => sources.push(text.clone()),
+                .List { items } => {
+                    for item in items {
+                        if item is .Text { text } { sources.push(text.clone()) }
+                    }
+                }
+                _ => (),
+            }
+        }
+    }
+    let defaults = html_defaults(doc.meta, page.used, styled, options, marks)
+    // A page needs a title. Pandoc falls back on the first input's name.
+    let fallback = if !template_reads(template, "pagetitle") {
+        ""
+    } else if sources.is_empty() {
+        "Untitled"
+    } else {
+        base_name(sources[0])
+    }
+    filled_page(template, doc.meta, docs, variables, defaults, fallback, html_value(page.body, marks, !doc.blocks.is_empty()), options)
+}
+
+// A file's name without its directory and last extension.
+priv fn base_name(path: str) -> str {
+    let file = if path.contains("/") { path[(path.rfind("/") ?? 0) + 1..path.len()].clone() } else { path.clone() }
+    let dot = file.rfind(".") ?? 0
+    if dot > 0 { file[0..dot].clone() } else { file }
 }
 
 /// Fill a template with a LaTeX document, as `render_html_page` does for HTML.
@@ -138,6 +171,13 @@ priv fn meta_filling(value: MetaValue, docs: Vec<Vec<Piece>>, mut next: u64) -> 
 // metadata alone, and `body` is set unless a variable or field has the name.
 priv fn filled_document(template: Template, meta: Map<str, MetaValue>, docs: Vec<Vec<Piece>>,
     variables: TemplateValue, move body: Vec<Piece>, options: WriterOptions) -> str {
+    filled_page(template, meta, docs, variables, .Map { names: [], values: [] }, "", move body, options)
+}
+
+// `defaults` are the writer's own variables, which a variable or a field
+// of the same name replaces. `title` replaces an empty `pagetitle`.
+priv fn filled_page(template: Template, meta: Map<str, MetaValue>, docs: Vec<Vec<Piece>>, variables: TemplateValue,
+    defaults: Filling, title: str, move body: Vec<Piece>, options: WriterOptions) -> str {
     let next: u64 = 0
     let fields = meta_map_filling(meta, docs, mut next)
     let json = ""
@@ -153,6 +193,19 @@ priv fn filled_document(template: Template, meta: Map<str, MetaValue>, docs: Vec
         for i in 0..keys.len() {
             if !has_filling(names, keys[i]) { set_filling(mut names, mut values, keys[i], written[i].clone()) }
         }
+    }
+    if defaults is .Map { names: keys, values: written } {
+        for i in 0..keys.len() {
+            if !has_filling(names, keys[i]) { set_filling(mut names, mut values, keys[i], written[i].clone()) }
+        }
+    }
+    if !title.is_empty() {
+        let empty = true
+        for i in 0..names.len() {
+            if names[i] != "pagetitle" { continue }
+            if values[i] is .Simple { doc } { empty = render_layout(doc).is_empty() }
+        }
+        if empty { set_filling(mut names, mut values, "pagetitle", .Simple { doc: literal(title) }) }
     }
     if !has_filling(names, "body") { set_filling(mut names, mut values, "body", .Simple { doc: move body }) }
     render_layout_within(filled_template(template, .Map { names: move names, values: move values }), line_length(options))
