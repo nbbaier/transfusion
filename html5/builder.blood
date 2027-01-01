@@ -304,6 +304,9 @@ priv fn tb_pop(mut b: Builder) {
 
 /// Close elements up to and including the nearest open `name`.
 priv fn tb_pop_until(mut b: Builder, name: str) {
+    // At `MAX_DEPTH` the element may never have been opened. Closing it
+    // must not close everything else.
+    if !tb_on_stack(b, name) { return }
     while !b.open.is_empty() {
         let found = tb_is(b, tb_current(b), name)
         tb_pop(mut b)
@@ -312,6 +315,11 @@ priv fn tb_pop_until(mut b: Builder, name: str) {
 }
 
 priv fn tb_pop_until_any(mut b: Builder, names: [str]) {
+    let found = false
+    for id in b.open {
+        if tb_is_any(b, id, names) { found = true }
+    }
+    if !found { return }
     while !b.open.is_empty() {
         let found = tb_is_any(b, tb_current(b), names)
         tb_pop(mut b)
@@ -321,6 +329,13 @@ priv fn tb_pop_until_any(mut b: Builder, names: [str]) {
 
 /// Close elements until the current node is one of `names`.
 priv fn tb_clear_to(mut b: Builder, names: [str]) {
+    // At `MAX_DEPTH` the table or its part may never have been opened.
+    // Then nothing is closed, so that `body` stays open.
+    let found = false
+    for id in b.open {
+        if tb_is_any(b, id, names) && !tb_is(b, id, "html") { found = true }
+    }
+    if !found { return }
     while b.open.len() > 1 && !tb_is_any(b, tb_current(b), names) { tb_pop(mut b) }
 }
 
