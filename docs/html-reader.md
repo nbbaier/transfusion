@@ -113,8 +113,9 @@ line end before `</pre>` is removed.
 - An `id` on `li` is kept: on a span around the item's first plain
   block, or else on a division around the whole item.
 - Content in a list but outside any `li` joins the item before it.
-- A `dl` that does not alternate terms and definitions is not read as a
-  list. Its content stands where the list was.
+- A `dl` that does not alternate terms and definitions, or that holds
+  content outside them, is not read as a list. Its content stands where
+  the list was.
 
 ### Tables
 
@@ -139,8 +140,9 @@ line end before `</pre>` is removed.
   otherwise.
 - Pandoc reads a table from a caption, columns, a head, bodies and a
   foot, in that order, with the foot allowed before the bodies, and with
-  at least one row. Anything else, such as two captions, is not read as a
-  table. Its content stands where the table was.
+  at least one row. Anything else, such as two captions or text outside
+  the cells, is not read as a table. Its content stands where the table
+  was.
 
 ### Notes
 
@@ -266,6 +268,12 @@ For well-formed HTML the reader differs in these cases:
   element whose `type` or `epub:type` holds `titlepage`, with its
   content, even without its EPUB extension. Here it is read as any
   other element.
+- **Content of `dl` outside terms and definitions.** In
+  `<dl><dt>t</dt><dd>d</dd><p>after</p></dl>` Pandoc drops `after`. Here
+  no list is read and all the content is kept.
+- **`script` before the first list item.** Pandoc reads
+  `<ol><script>…</script><li>a</li></ol>` as an empty item and then `a`.
+  Here `script` and `style` there are no item.
 
 ## Test against Pandoc
 

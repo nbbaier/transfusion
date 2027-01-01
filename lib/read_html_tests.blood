@@ -201,6 +201,12 @@ test "read HTML table bodies, row headers and what is not a table" {
     // The foot is padded to two columns.
     assert table.foot.values.second[0].values.second.len() == 2
     assert doc.blocks[1] == .Plain { inlines: Inlines { items: [.Str { text: "c" }] } }
+    // Text outside the cells is kept by reading no table.
+    let loose = read_html("<table>Important<tr><td>x</td></tr></table>")
+    assert loose.blocks == [
+        .Plain { inlines: Inlines { items: [.Str { text: "Important" }] } },
+        .Plain { inlines: Inlines { items: [.Str { text: "x" }] } },
+    ]
 }
 
 test "read HTML figures" {

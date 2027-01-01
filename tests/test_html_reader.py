@@ -49,6 +49,10 @@ DIFFERENCES = {
     "<table><tr><td><table></table>x</td></tr></table>": "<table>\n<tbody>\n<tr>\n<td>x</td>\n</tr>\n</tbody>\n</table>\n",
     # Pandoc drops an element whose `type` holds "titlepage".
     '<section type="titlepage"><p>x</p></section>': '<section type="titlepage">\n<p>x</p>\n</section>\n',
+    # Pandoc drops content of `dl` outside its terms and definitions.
+    "<dl><dt>t</dt><dd>d</dd><p>after</p></dl>": "<p>t</p>\n<p>d</p>\n<p>after</p>\n",
+    # Pandoc reads an empty first item from `script` before the first `li`.
+    "<ol><script>setup()</script><li>First</li></ol>": "<ol>\n<li>First</li>\n</ol>\n",
     # Limitations: MathML without TeX, SVG, and the base address.
     "<p><math><mi>x</mi><mo>+</mo><mn>1</mn></math></p>": '<p><span class="math">x+1</span></p>\n',
     '<p>a <svg width="4" height="4"><circle r="2"/></svg> b</p>': "<p>a b</p>\n",

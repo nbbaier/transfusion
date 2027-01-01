@@ -111,8 +111,19 @@ priv fn rh_elements(tree: html5.Tree, parent: u64) -> Vec<u64> {
     elements
 }
 
+/// Whether text other than white space stands directly in an element.
+priv fn rh_has_text(tree: html5.Tree, parent: u64) -> bool {
+    for id in tree.nodes[parent].children {
+        if tree.nodes[id].kind is .Text && !rh_stripped(tree.nodes[id].text).is_empty() { return true }
+    }
+    false
+}
+
 priv fn rh_table_shape(tree: html5.Tree, id: u64) -> Option<HtmlTable> {
     let shape = HtmlTable { sections: [], columns: [], head_row: 0, head_kept: false }
+    // Text outside the cells and the caption makes it no table, so that
+    // the text is kept.
+    if rh_has_text(tree, id) { return .None }
     let parts = rh_elements(tree, id)
     let at: u64 = 0
     let rows: u64 = 0
@@ -128,6 +139,7 @@ priv fn rh_table_shape(tree: html5.Tree, id: u64) -> Option<HtmlTable> {
     while at < parts.len() && tree.is_element(parts[at], "colgroup") {
         if groups > 0 && (implied || tree.nodes[parts[at]].implied) { return .None }
         implied = tree.nodes[parts[at]].implied
+        if rh_has_text(tree, parts[at]) { return .None }
         for column in rh_elements(tree, parts[at]) {
             if !tree.is_element(column, "col") { return .None }
             shape.columns.push(column)
@@ -172,8 +184,9 @@ priv fn rh_table_shape(tree: html5.Tree, id: u64) -> Option<HtmlTable> {
 /// anything but rows of cells.
 priv fn rh_section_rows(tree: html5.Tree, id: u64) -> Option<u64> {
     let rows = rh_elements(tree, id)
+    if rh_has_text(tree, id) { return .None }
     for row in rows {
-        if !tree.is_element(row, "tr") || tree.nodes[row].implied { return .None }
+        if !tree.is_element(row, "tr") || tree.nodes[row].implied || rh_has_text(tree, row) { return .None }
         for cell in rh_elements(tree, row) {
             if !tree.is_element(cell, "td") && !tree.is_element(cell, "th") { return .None }
         }
@@ -254,8 +267,12 @@ priv fn rh_row_headers(rows: [Row], head_cells: [i64]) -> i64 {
     for i in 0..rows.len() {
         for j in 0..head_cells[i].to_u64() {
             let cell = rows[i].values.second[j]
-            for k in 0..rows.len() {
-                if k >= i && k.to_i64() < i.to_i64() + cell.row_span { columns[k] += cell.col_span }
+            // Only the rows the cell covers, so that a long table is read
+            // in time that grows with its length.
+            let k = i
+            while k < rows.len() && k.to_i64() < i.to_i64() + cell.row_span {
+                columns[k] += cell.col_span
+                k += 1
             }
         }
     }
