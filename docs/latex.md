@@ -68,9 +68,16 @@ pandoc -f json -t latex --syntax-highlighting=none
 
 - Code is never highlighted. Pandoc highlights by default, so pass
   `--syntax-highlighting=none` to compare.
-- A code block that contains `\end{verbatim}` ends its environment early
-  and the result does not compile. Pandoc switches to highlighted output
-  for such a block.
+- A code block that contains `\end{verbatim}` is refused: Transfusion
+  prints why, writes nothing and exits with 1. LaTeX would end the block
+  at that line. Pandoc switches to highlighted output for such a block,
+  which Transfusion does not write yet. Code in a note is refused for
+  `\end{Verbatim}` in the same way. `latex_problems` in Blood reports
+  these before `render_latex` is called.
+- A formula whose last line ends in a comment gets a line break before
+  its closing delimiter, so the comment does not swallow it. Pandoc does
+  the same but misses two cases, `x % a \%` and `x \\% c`, and its
+  output for them does not compile.
 - Only the default writer options exist. There is no Beamer output and no
   `--top-level-division`, `--listings`, `--natbib`, `--biblatex` or
   `--number-sections`.

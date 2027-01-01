@@ -209,17 +209,23 @@ priv fn latex_math(content: Pair<MathType, str>, mut state: Latex) -> Vec<Piece>
         doc.push(.Cr)
         return doc
     }
-    // A comment at the end would swallow the closing delimiter.
+    // A comment at the end would swallow the closing delimiter. Pandoc
+    // looks only at the last `%` and takes it for escaped after any
+    // backslash, so `x % \%` and `x \\% c` do not compile there. Read the
+    // last line forwards instead, where a backslash takes the next character.
     let body = tex.clone()
-    let at = tex.len()
-    while at > 0 {
-        let byte = tex.byte(at - 1)
-        if byte == '\n' { break }
+    let at = (tex.rfind("\n") ?? 0)
+    while at < tex.len() {
+        let byte = tex.byte(at)
+        if byte == '\\' {
+            at += 2
+            continue
+        }
         if byte == '%' {
-            if at < 2 || tex.byte(at - 2) != '\\' { body.push("\n") }
+            body.push("\n")
             break
         }
-        at -= 1
+        at += 1
     }
     let inline = content.first is .InlineMath
     if state.in_soul {

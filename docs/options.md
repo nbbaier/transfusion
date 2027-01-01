@@ -48,7 +48,7 @@ Each prints one message on standard error and writes no output.
 
 | Code | Failure |
 | --- | --- |
-| 1 | A file cannot be read or written |
+| 1 | A file cannot be read or written, or the document cannot be written as LaTeX that compiles |
 | 3 | A warning with `--fail-if-warnings` |
 | 5 | A template does not compile |
 | 6 | An unknown option, a missing value, or a Pandoc option that is not supported yet |

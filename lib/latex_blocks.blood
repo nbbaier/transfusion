@@ -26,6 +26,10 @@ priv fn latex_block(block: Block, mut state: Latex) -> Vec<Piece> {
         }
         .CodeBlock { content } => {
             let name = if state.in_note { "Verbatim" } else { "verbatim" }
+            // LaTeX ends the environment at the first such line, wherever it is.
+            if content.second.contains("\\end{$name}") {
+                state.problems.push("A code block contains \\end{$name}, which LaTeX reads as the end of the block.")
+            }
             let doc: Vec<Piece> = []
             if !content.first.identifier.is_empty() {
                 lay_text(mut doc, "${latex_anchor(content.first.identifier, state)}%")
