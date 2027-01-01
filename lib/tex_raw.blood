@@ -1,0 +1,423 @@
+namespace transfusion
+
+// How much of the source a TeX command or environment takes, as far as
+// that can be said without reading LaTeX in full. Nothing is expanded
+// here: the caller reads the stretch again with macros afterwards.
+
+priv fn is_tex_group_name(name: str) -> bool {
+    name == "bgroup" || name == "egroup" || name == "begingroup" || name == "endgroup"
+}
+
+// Environments that hold math, which may stand in a paragraph.
+priv fn is_tex_math_environment(name: str) -> bool {
+    let base = name.clone()
+    if name.ends_with("*") { base = name[0..name.len() - 1].clone() }
+    if name == "displaymath" || name == "math" || name == "subequations" { return true }
+    base == "equation" || base == "gather" || base == "multline" || base == "eqnarray" || base == "align" || base == "alignat" || base == "flalign" || base == "dmath" || base == "dgroup" || base == "darray"
+}
+
+priv fn is_tex_heading(name: str) -> bool {
+    match name {
+        "part" | "chapter" | "section" | "subsection" | "subsubsection" | "paragraph" | "subparagraph"
+            | "minisec" | "frametitle" | "framesubtitle" | "caption" => true,
+        _ => false,
+    }
+}
+
+// The commands named by a symbol that Pandoc's LaTeX reader knows as
+// part of a paragraph: accents, spaces and escaped characters.
+priv fn is_tex_inline_symbol(name: str) -> bool {
+    match name {
+        "\"" | "#" | "$$" | "%" | "&" | "'" | "(" | "," | "-" | "." | "/" | "=" | "@" | "[" | "\\" | "^" | "_" | "`" | "{" | "|" | "}" | "~" | " " => true,
+        _ => false,
+    }
+}
+
+priv fn is_tex_alphanumeric(name: str) -> bool {
+    for c in name.chars() {
+        if !(is_letter(c) || is_number(c)) { return false }
+    }
+    true
+}
+
+// `<…>` after a command, as beamer uses it.
+priv fn tex_overlay(mut t: Tex, source: [std.text.Char]) -> bool {
+    let mark = tex_mark(t)
+    if tex_symbol(mut t, source, "<") {
+        let text = ""
+        loop {
+            if tex_symbol(mut t, source, ">") {
+                let plain = true
+                for c in text.chars() {
+                    if !is_letter(c) { plain = false }
+                }
+                if !plain || text == "beamer" || text == "presentation" || text == "trans" || text == "handout" || text == "article" || text == "second" { return true }
+                break
+            }
+            let node = tex_peek(mut t, source)
+            if node == TEX_END { break }
+            let kind = tex_kind(t, node)
+            let piece = tex_string(t, node)
+            let fits = kind == TEX_WORD || kind == TEX_SPACES || (kind == TEX_SYMBOL && (piece == "-" || piece == "+" || piece == "@" || piece == "|" || piece == ":" || piece == ","))
+            if !fits { break }
+            text.push(piece)
+            let _ = tex_take(mut t, source)
+        }
+    }
+    tex_back(mut t, mark)
+    false
+}
+
+// `[…]` and the space after it.
+priv fn tex_option(mut t: Tex, source: [std.text.Char]) -> bool {
+    if tex_bracketed(mut t, source) is .None { return false }
+    tex_space(mut t, source)
+    true
+}
+
+priv fn tex_options(mut t: Tex, source: [std.text.Char]) {
+    loop {
+        if tex_overlay(mut t, source) { continue }
+        if tex_option(mut t, source) { continue }
+        break
+    }
+}
+
+priv fn is_tex_unit(text: str) -> bool {
+    text == "pt" || text == "pc" || text == "in" || text == "bp" || text == "cm" || text == "mm" || text == "dd" || text == "cc" || text == "sp" || text == "ex" || text == "em" || text == "mu" || text == "px"
+}
+
+// The next token if it is a word. It is read.
+priv fn tex_word(mut t: Tex, source: [std.text.Char]) -> Option<str> {
+    let node = tex_peek(mut t, source)
+    if node == TEX_END || tex_kind(t, node) != TEX_WORD { return .None }
+    let text = tex_string(t, node)
+    tex_take(mut t, source)
+    .Some(move text)
+}
+
+priv fn tex_unit_follows(mut t: Tex, source: [std.text.Char], unit: str) -> bool {
+    if !unit.is_empty() { return is_tex_unit(unit) }
+    tex_space(mut t, source)
+    let .Some(word) = tex_word(mut t, source) else { return false }
+    is_tex_unit(word)
+}
+
+// A length such as `=-1.5em` or `12 true pt`.
+priv fn tex_dimension(mut t: Tex, source: [std.text.Char]) -> bool {
+    let mark = tex_mark(t)
+    if tex_dimension_body(mut t, source) { return true }
+    tex_back(mut t, mark)
+    false
+}
+
+priv fn tex_dimension_body(mut t: Tex, source: [std.text.Char]) -> bool {
+    tex_space(mut t, source)
+    tex_symbol(mut t, source, "=")
+    let signs: u64 = 0
+    loop {
+        let here = tex_mark(t)
+        tex_space(mut t, source)
+        if tex_symbol(mut t, source, "-") || tex_symbol(mut t, source, "+") {
+            signs += 1
+            continue
+        }
+        tex_back(mut t, here)
+        break
+    }
+    if signs > 0 { tex_space(mut t, source) }
+    let number = ""
+    let node = tex_peek(mut t, source)
+    if node != TEX_END && tex_kind(t, node) == TEX_WORD {
+        let text = tex_string(t, node)
+        let letters = tex_chars(text)
+        let first: u32 = letters[0]
+        if first >= '0' && first <= '9' {
+            number = move text
+            tex_take(mut t, source)
+        }
+    }
+    let here = tex_mark(t)
+    if tex_symbol(mut t, source, ".") {
+        if tex_word(mut t, source) is .Some(word) {
+            number.push(".")
+            number.push(word)
+        } else {
+            tex_back(mut t, here)
+        }
+    }
+    let digits: u64 = 0
+    let rest = ""
+    for c in number.chars() {
+        if rest.is_empty() && ((c >= '0' && c <= '9') || c == '.') {
+            digits += 1
+        } else {
+            std.text.push_scalar(mut rest, c)
+        }
+    }
+    if digits == 0 { return false }
+    if rest.starts_with("true") { return tex_unit_follows(mut t, source, rest[4..rest.len()]) }
+    if !rest.is_empty() { return is_tex_unit(rest) }
+    let before = tex_mark(t)
+    tex_space(mut t, source)
+    let kept = false
+    if tex_word(mut t, source) is .Some(word) {
+        if word.starts_with("true") { kept = tex_unit_follows(mut t, source, word[4..word.len()]) }
+    }
+    if !kept { tex_back(mut t, before) }
+    true
+}
+
+priv fn is_tex_font_size(name: str) -> bool {
+    name == "tiny" || name == "scriptsize" || name == "footnotesize" || name == "small" || name == "normalsize" || name == "large" || name == "Large" || name == "LARGE" || name == "huge" || name == "Huge"
+}
+
+// The arguments of a command that is not known: options, a length, and
+// groups that follow without a space.
+priv fn tex_any_arguments(mut t: Tex, source: [std.text.Char], name: str) {
+    if is_tex_font_size(name) || name == "hfil" || name == "hfill" || name == "vfil" || name == "vfill" || name == "hfilneg" || name == "vfilneg" || name == "noindent" || name == "newpage" || name == "clearpage" { return }
+    tex_options(mut t, source)
+    if name == "pagebreak" { return }
+    tex_dimension(mut t, source)
+    while tex_group(mut t, source) is .Some(_) {}
+}
+
+// The arguments of a command that Pandoc's LaTeX reader knows, by its
+// entry in the table of commands.
+priv fn tex_known_arguments(mut t: Tex, source: [std.text.Char], name: str, shape: TexShape) -> bool {
+    if shape.arguments == TEX_NEVER { return false }
+    if name == "hskip" || name == "vskip" || name == "mskip" {
+        // A length, and what it may stretch and shrink by.
+        if !tex_dimension(mut t, source) { return false }
+        loop {
+            let mark = tex_mark(t)
+            tex_space(mut t, source)
+            if tex_word(mut t, source) is .Some(word) {
+                if (word == "plus" || word == "minus") && tex_dimension(mut t, source) { continue }
+            }
+            tex_back(mut t, mark)
+            break
+        }
+        return true
+    }
+    if name == "verb" || name == "Verb" {
+        // Verbatim text between two of the same symbol, on one line.
+        let first = tex_peek(mut t, source)
+        if first == TEX_END || tex_kind(t, first) != TEX_SYMBOL { return false }
+        let mark = tex_string(t, first)
+        tex_take(mut t, source)
+        loop {
+            let node = tex_take(mut t, source)
+            if node == TEX_END || tex_kind(t, node) == TEX_NEWLINE { return false }
+            if tex_kind(t, node) == TEX_SYMBOL && tex_string(t, node) == mark { return true }
+        }
+        return false
+    }
+    if shape.arguments == TEX_NONE { return true }
+    if shape.arguments == TEX_ANY {
+        tex_any_arguments(mut t, source, name)
+        return true
+    }
+    if shape.arguments == TEX_REST {
+        // Everything up to the end of the group or of the paragraph.
+        let depth: u64 = 0
+        loop {
+            let node = tex_peek(mut t, source)
+            if node == TEX_END { break }
+            let kind = tex_kind(t, node)
+            if kind == TEX_NEWLINE {
+                let here = tex_mark(t)
+                tex_take(mut t, source)
+                let blank = tex_blank_line(mut t, source) || tex_peek(mut t, source) == TEX_END
+                tex_back(mut t, here)
+                if blank { break }
+            } else if kind == TEX_SYMBOL {
+                let text = tex_string(t, node)
+                if text == "{" { depth += 1 }
+                if text == "}" {
+                    if depth == 0 { break }
+                    depth -= 1
+                }
+            }
+            if tex_take(mut t, source) == TEX_END { break }
+        }
+        return true
+    }
+    if shape.arguments == TEX_SOME {
+        tex_options(mut t, source)
+        let found: u64 = 0
+        while tex_group(mut t, source) is .Some(_) { found += 1 }
+        return found > 0
+    }
+    for _ in 0..shape.options {
+        if !tex_option(mut t, source) { break }
+    }
+    for _ in 0..shape.groups {
+        if shape.arguments == TEX_BRACED {
+            if tex_braced(mut t, source) is .Some(_) { continue }
+            return false
+        }
+        let mark = tex_mark(t)
+        tex_spaces(mut t, source)
+        if tex_group(mut t, source) is .Some(_) { continue }
+        // Without braces, the argument is one command or one character.
+        let node = tex_peek(mut t, source)
+        if node != TEX_END && tex_kind(t, node) == TEX_CTRL {
+            if tex_inline_command(mut t, source) { continue }
+        } else if tex_single(mut t, source) is .Some(_) {
+            continue
+        }
+        tex_back(mut t, mark)
+        return shape.lenient
+    }
+    true
+}
+
+// A command that can stand in a paragraph, at `t.at`.
+priv fn tex_inline_command(mut t: Tex, source: [std.text.Char]) -> bool {
+    // Commands within commands are followed only so deep.
+    if t.nesting > 200 { return false }
+    let mark = tex_mark(t)
+    t.nesting += 1
+    let found = tex_inline_body(mut t, source)
+    t.nesting -= 1
+    if !found { tex_back(mut t, mark) }
+    found
+}
+
+priv fn tex_inline_body(mut t: Tex, source: [std.text.Char]) -> bool {
+    let node = tex_peek(mut t, source)
+    if node == TEX_END || tex_kind(t, node) != TEX_CTRL { return false }
+    let name = tex_name(t, node)
+    if is_tex_definition(name) {
+        if tex_definition(mut t, source, false) { return true }
+    }
+    if name == "begin" {
+        tex_take(mut t, source)
+        let .Some(named) = tex_braced(mut t, source) else { return false }
+        let environment = tex_text(named)
+        if !is_tex_math_environment(environment) { return false }
+        tex_blank_line(mut t, source)
+        return tex_until_end(mut t, source, environment, false)
+    }
+    if name == "end" || name == "and" || is_tex_group_name(name) { return false }
+    tex_take(mut t, source)
+    if is_tex_alphanumeric(name) && tex_symbol(mut t, source, "*") { tex_space(mut t, source) }
+    tex_overlay(mut t, source)
+    let shape = tex_shape(name)
+    if shape.block && !shape.inline { return false }
+    tex_known_arguments(mut t, source, name, shape)
+}
+
+// Everything up to `\end{name}`. With `nested`, an environment of the
+// same name inside has its own end.
+priv fn tex_until_end(mut t: Tex, source: [std.text.Char], name: str, nested: bool) -> bool {
+    let depth: u64 = 1
+    loop {
+        let node = tex_peek(mut t, source)
+        if node == TEX_END { return false }
+        if tex_kind(t, node) == TEX_CTRL {
+            let command = tex_name(t, node)
+            if command == "end" || (nested && command == "begin") {
+                let mark = tex_mark(t)
+                tex_take(mut t, source)
+                tex_spaces(mut t, source)
+                if tex_braced(mut t, source) is .Some(named) {
+                    if tex_text(named) == name {
+                        if command == "begin" {
+                            depth += 1
+                        } else {
+                            depth -= 1
+                            if depth == 0 { return true }
+                        }
+                        continue
+                    }
+                }
+                tex_back(mut t, mark)
+            }
+        }
+        if tex_take(mut t, source) == TEX_END { return false }
+    }
+    false
+}
+
+// A command that is a block of its own, at `t.at`: one that Pandoc
+// knows as such, or an unknown one that stands alone before a blank
+// line, perhaps with more commands after it.
+priv fn tex_block_command(mut t: Tex, source: [std.text.Char]) -> bool {
+    if t.nesting > 200 { return false }
+    let mark = tex_mark(t)
+    t.nesting += 1
+    let found = tex_block_command_body(mut t, source)
+    t.nesting -= 1
+    if !found { tex_back(mut t, mark) }
+    found
+}
+
+priv fn tex_block_command_body(mut t: Tex, source: [std.text.Char]) -> bool {
+    let node = tex_peek(mut t, source)
+    if node == TEX_END || tex_kind(t, node) != TEX_CTRL { return false }
+    let name = tex_name(t, node)
+    if name == "begin" || name == "end" || is_tex_group_name(name) { return false }
+    // A command named by a symbol, such as `\\`, belongs in a paragraph.
+    if is_tex_inline_symbol(name) { return false }
+    tex_take(mut t, source)
+    if tex_symbol(mut t, source, "*") { tex_space(mut t, source) }
+    let shape = tex_shape(name)
+    if shape.block {
+        if !tex_known_arguments(mut t, source, name, shape) { return false }
+        if is_tex_heading(name) {
+            // A label after a heading or a caption belongs to it.
+            let mark = tex_mark(t)
+            tex_spaces(mut t, source)
+            if !(tex_control(mut t, source, "label") && tex_braced(mut t, source) is .Some(_)) { tex_back(mut t, mark) }
+        }
+        return true
+    }
+    if shape.inline { return false }
+    if !tex_known_arguments(mut t, source, name, shape) { return false }
+    loop {
+        let next = tex_peek(mut t, source)
+        if next == TEX_END || tex_kind(t, next) != TEX_CTRL || tex_name(t, next).starts_with("start") { break }
+        if !tex_block_command(mut t, source) { break }
+    }
+    let here = tex_mark(t)
+    let blank = tex_blank_line(mut t, source)
+    tex_back(mut t, here)
+    if blank { return true }
+    let next = tex_peek(mut t, source)
+    next != TEX_END && tex_kind(t, next) == TEX_CTRL && tex_name(t, next).starts_with("start")
+}
+
+// One block of raw TeX at `t.at`: a macro definition, a command that
+// loads a file or a package, an environment, or a block command.
+priv fn tex_block(mut t: Tex, source: [std.text.Char]) -> bool {
+    let mark = tex_mark(t)
+    if tex_block_body(mut t, source) { return true }
+    tex_back(mut t, mark)
+    false
+}
+
+priv fn tex_block_body(mut t: Tex, source: [std.text.Char]) -> bool {
+    let node = tex_peek(mut t, source)
+    if node == TEX_END || tex_kind(t, node) != TEX_CTRL { return false }
+    let name = tex_name(t, node)
+    if is_tex_definition(name) {
+        if tex_definition(mut t, source, false) { return true }
+    }
+    if name == "include" || name == "input" || name == "subfile" || name == "usepackage" {
+        let mark = tex_mark(t)
+        tex_take(mut t, source)
+        while tex_option(mut t, source) {}
+        if tex_braced(mut t, source) is .Some(_) { return true }
+        tex_back(mut t, mark)
+    }
+    if name == "begin" {
+        tex_take(mut t, source)
+        let .Some(named) = tex_braced(mut t, source) else { return false }
+        let environment = tex_text(named)
+        if is_tex_math_environment(environment) { return false }
+        return tex_until_end(mut t, source, environment, true)
+    }
+    tex_block_command(mut t, source)
+}

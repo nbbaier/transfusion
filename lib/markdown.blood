@@ -27,6 +27,8 @@ priv struct Markdown {
     // For each length of code span, a stretch of text that is known to
     // hold no closer, so that many lone backticks are not scanned many times.
     code_failed: Vec<Pair<u64, u64>>,
+    // The TeX reader, which holds the macros defined so far.
+    tex: Tex,
     // What is known of unclosed fences, for backticks and for tildes.
     fences: Vec<FenceScan>,
     // How many openers and texts within texts are being read, to bound
@@ -113,7 +115,7 @@ priv fn new_markdown(source: str) -> Markdown {
     let budget = chars.len() * 64 + 1000000
     Markdown {
         chars: move chars, at: 0, last_word_end: NOWHERE, allow_breaks: true,
-        identifiers: Map.new(), code_failed: [], fences: no_fences(), depth: 0, entities: Map.new(),
+        identifiers: Map.new(), code_failed: [], fences: no_fences(), tex: new_tex(), depth: 0, entities: Map.new(),
         allow_links: true, in_list: false, quote: 0, keys: Map.new(), heading_keys: Map.new(), pending: [],
         effort: 0, budget, base: 0, nesting: 0, chunk: 0, chunks: 0, failed: Map.new(),
     }
@@ -182,6 +184,7 @@ priv fn markdown_blocks(mut p: Markdown) -> Vec<Block> {
                 continue
             }
         }
+        if first == '\\' && raw_tex_block(mut p, mut blocks) { continue }
         if first == '>' {
             if block_quote(mut p) is .Some(quote) {
                 blocks.push(move quote)
@@ -212,7 +215,10 @@ priv fn markdown_paragraph(mut p: Markdown, mut blocks: Vec<Block>) {
     let content: Vec<Inline> = []
     while markdown_inline(mut p, mut content) {}
     if content.is_empty() { return }
-    let inlines = Inlines { items: trimmed_inlines(move content) }
+    let trimmed = trimmed_inlines(move content)
+    // Only spaces before a block of raw TeX.
+    if trimmed.is_empty() { return }
+    let inlines = Inlines { items: move trimmed }
     let after = p.at
     if peek(p, 0) == '\n' {
         p.at += 1

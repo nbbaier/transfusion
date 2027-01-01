@@ -64,3 +64,17 @@ test "read Pandoc Markdown fenced code" {
     assert doc.blocks[1] == .RawBlock { content: Pair { first: "html", second: "<b>" } }
     assert doc.blocks[2] == .Para { inlines: Inlines { items: [.RawInline { content: Pair { first: "tex", second: "y" } }] } }
 }
+
+test "read Pandoc Markdown math and raw TeX" {
+    let doc = read_markdown("\\newcommand{\\R}[1]{<#1>}\n\n$$a$$ $$$$\\R{b}$$$$ $$5 \\R{c} \\foo{d}e\n\n\\begin{x}\n*y*\n\\end{x}\n")
+    assert doc.blocks[0] == .RawBlock { content: Pair { first: "tex", second: "\\newcommand{\\R}[1]{<#1>}" } }
+    let inline: Inline = .Math { content: Pair { first: .InlineMath, second: "a" } }
+    let display: Inline = .Math { content: Pair { first: .DisplayMath, second: "<b>" } }
+    let expanded: Inline = .RawInline { content: Pair { first: "tex", second: "<c>" } }
+    let command: Inline = .RawInline { content: Pair { first: "tex", second: "\\foo{d}" } }
+    assert doc.blocks[1] == .Para { inlines: Inlines { items: [
+        move inline, .Space, move display, .Space, .Str { text: "$$5" }, .Space, move expanded, .Space, move command, .Str { text: "e" },
+    ] } }
+    assert doc.blocks[2] == .RawBlock { content: Pair { first: "tex", second: "\\begin{x}\n*y*\n\\end{x}" } }
+    assert doc.blocks.len() == 3
+}
