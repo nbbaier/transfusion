@@ -1,11 +1,40 @@
 namespace transfusion
 
-// The part of Pandoc's doclayout 0.6.1 that its LaTeX and Typst writers use
-// when lines are not wrapped. A document is a list of pieces. An empty list
+/// How a writer breaks lines, as Pandoc's `--wrap` does.
+@derive(Copy)
+pub enum Wrap {
+    /// Break lines at spaces to keep within `columns`.
+    Auto,
+    /// Write each paragraph on one line.
+    None,
+    /// Keep the line breaks of the source.
+    Preserve,
+}
+
+@derive(Copy)
+pub struct WriterOptions {
+    pub wrap: Wrap,
+    /// The line length for `Wrap.Auto`.
+    pub columns: u64,
+}
+
+/// Pandoc's defaults: lines wrap at 72 columns.
+pub fn writer_options() -> WriterOptions {
+    WriterOptions { wrap: .Auto, columns: 72 }
+}
+
+// The line length for doclayout, where zero is no limit.
+priv fn line_length(options: WriterOptions) -> u64 {
+    if options.wrap is .Auto { options.columns } else { 0 }
+}
+
+// The part of Pandoc's doclayout 0.6.1 that its writers and templates use.
+// A document is a list of pieces. An empty list
 // is doclayout's Empty, which the joining functions skip.
 priv enum Piece {
     Text { text: str },
-    // A space that is dropped at the start of a line.
+    // A space that is dropped at the start of a line and becomes a line
+    // break when the next word would pass the line length.
     Space,
     // A line break unless the line is already empty.
     Cr,
@@ -18,26 +47,6 @@ priv enum Piece {
     Flush { doc: Vec<Piece> },
     // Text that appears only at the start of a line.
     AfterBreak { text: str },
-}
-
-// Inclusive ranges of the characters that doclayout counts as taking no column.
-priv const ZERO_WIDTHS: [u32; 42] = [
-    0x0, 0x1f, 0x7f, 0x9f, 0xad, 0xad, 0x600, 0x605, 0x61c, 0x61c,
-    0x6dd, 0x6dd, 0x70f, 0x70f, 0x890, 0x896, 0x8e2, 0x8e2, 0x180e, 0x180e,
-    0x200b, 0x200f, 0x202a, 0x202e, 0x2060, 0x206f, 0xfeff, 0xff00, 0xfff9, 0xfffb,
-    0x110bd, 0x110bd, 0x110cd, 0x110cf, 0x13430, 0x1343f, 0x1bca0, 0x1cbff, 0x1d173, 0x1d17a,
-    0xe0001, 0xe00ff,
-]
-
-priv fn takes_columns(text: str) -> bool {
-    for c in text.chars() {
-        let zero = false
-        for i in 0..ZERO_WIDTHS.len() / 2 {
-            if c >= ZERO_WIDTHS[i * 2] && c <= ZERO_WIDTHS[i * 2 + 1] { zero = true }
-        }
-        if !zero { return true }
-    }
-    false
 }
 
 /// Text that may hold line breaks, like doclayout's `literal`.
@@ -172,36 +181,57 @@ priv fn unbreakable(move pieces: Vec<Piece>) -> Vec<Piece> {
 
 priv struct Layout {
     out: str,
-    // Whether the line holds anything that takes a column.
-    column: bool,
+    // The width of the line so far, with its prefix. Zero on an empty line.
+    column: u64,
     newlines: u64,
     prefix: str,
     use_prefix: bool,
+    // The line length that breakable spaces keep to. Zero for no limit.
+    width: u64,
 }
 
 priv fn render_layout(doc: Vec<Piece>) -> str {
-    let state = Layout { out: "", column: false, newlines: 2, prefix: "", use_prefix: true }
+    render_layout_within(doc, 0)
+}
+
+/// Like doclayout's `render` with a line length. Zero leaves lines unwrapped.
+priv fn render_layout_within(doc: Vec<Piece>, width: u64) -> str {
+    let state = Layout { out: "", column: 0, newlines: 2, prefix: "", use_prefix: true, width }
     render_pieces(doc, mut state)
     state.out
 }
 
 priv fn layout_newline(mut state: Layout) {
-    if !state.column && state.use_prefix && !state.prefix.is_empty() {
+    if state.column == 0 && state.use_prefix && !state.prefix.is_empty() {
         state.out.push(state.prefix.trim_end())
     }
     state.out.push("\n")
-    state.column = false
+    state.column = 0
     state.newlines += 1
 }
 
 priv fn layout_text(text: str, mut state: Layout) {
-    if !state.column && state.use_prefix && !state.prefix.is_empty() {
+    if state.column == 0 && state.use_prefix && !state.prefix.is_empty() {
         state.out.push(state.prefix)
-        state.column = true
+        state.column = text_width(state.prefix)
     }
     state.out.push(text)
-    if takes_columns(text) { state.column = true }
+    state.column += text_width(text)
     state.newlines = 0
+}
+
+// The width of what follows up to the next place a line can break, like
+// doclayout's `widthToBreak`.
+priv fn width_to_break(items: [Piece], from: u64) -> u64 {
+    let total: u64 = 0
+    for i in from..items.len() {
+        match items[i] {
+            .Text { text } => { total += text_width(text) }
+            .Space | .Cr | .NewLine | .Blank { .. } => return total,
+            _ => (),
+        }
+    }
+    total
 }
 
 // The pairs that doclayout's `normalize` joins into one piece.
@@ -272,10 +302,17 @@ priv fn render_pieces(pieces: Vec<Piece>, mut state: Layout) {
             _ => (),
         }
     }
-    for item in items {
+    for i in 0..items.len() {
+        let item = items[i]
         match item {
             .Text { text } => layout_text(text, mut state),
-            .Space => if state.column { layout_text(" ", mut state) },
+            .Space => {
+                if state.width > 0 && state.column + 1 + width_to_break(items, i + 1) > state.width {
+                    layout_newline(mut state)
+                } else if state.column > 0 {
+                    layout_text(" ", mut state)
+                }
+            }
             .Cr => if state.newlines == 0 { layout_newline(mut state) },
             .NewLine => layout_newline(mut state),
             .Blank { count } => {

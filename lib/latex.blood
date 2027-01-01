@@ -4,16 +4,23 @@ namespace transfusion
 /// writer does without a template, line wrapping or syntax highlighting.
 /// Raw LaTeX passes through.
 pub fn render_latex(doc: Document) -> str {
-    let state = new_latex()
+    render_latex_with(doc, WriterOptions { wrap: .None, columns: 0 })
+}
+
+/// Like `render_latex`, with Pandoc's line wrapping.
+pub fn render_latex_with(doc: Document, options: WriterOptions) -> str {
+    let state = new_latex(options)
     // Pandoc raises big notes through the whole document before anything else.
     let blocks = rewritten_blocks(doc.blocks, .BigNotesRaised)
     let body = latex_blocks(sectioned(blocks), mut state)
-    let text = render_layout(body)
+    let text = render_layout_within(body, line_length(options))
     if !text.ends_with("\n") { text.push("\n") }
     text
 }
 
 priv struct Latex {
+    // Whether a soft break stays a line break.
+    preserve: bool,
     in_note: bool,
     // Note texts are held back and written after the enclosing block.
     external_notes: bool,
@@ -33,8 +40,9 @@ priv struct Latex {
     list_depth: u64,
 }
 
-priv fn new_latex() -> Latex {
+priv fn new_latex(options: WriterOptions) -> Latex {
     Latex {
+        preserve: options.wrap is .Preserve,
         in_note: false,
         external_notes: false,
         notes: [],

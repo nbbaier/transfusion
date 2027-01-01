@@ -56,7 +56,7 @@ alignment pipes.
 | Partials | `$header()$`, `$author:person()$`, `$author:person()[, ]$` |
 | Pipes | `uppercase`, `lowercase`, `length`, `pairs`, `first`, `last`, `rest`, `allbutlast`, `reverse`, `chomp`, `nowrap`, `alpha`, `roman` |
 | Nesting | `$^$` indents the lines that follow to its column. A variable alone on an indented line is indented on every line |
-| Breakable spaces | `$~$` turns them on and off |
+| Breakable spaces | `$~$` turns them on and off. Lines then break at the line length |
 | Comments and escapes | `$-- comment`, `$$` for a dollar sign |
 
 A directive alone on its line leaves no blank line.
@@ -64,8 +64,8 @@ A directive alone on its line leaves no blank line.
 ## Differences from Pandoc
 
 - The `left`, `right` and `center` pipes are not supported. A template that
-  uses one fails with a message. They are planned with line wrapping in
-  [issue #53](https://github.com/nbbaier/transfusion/issues/53).
+  uses one fails with a message. See
+  [issue #59](https://github.com/nbbaier/transfusion/issues/59).
 - With a template, Pandoc writes HTML math as MathML unless you choose
   a method. Transfusion writes TeX in `math` spans, as Pandoc does with
   `--math-method=mathjax`.
@@ -73,7 +73,6 @@ A directive alone on its line leaves no blank line.
 - Writers do not yet set the variables that Pandoc's default templates
   read, such as `toc`, `lang` or `tables`. `pandoc-version` and `curdir`
   are not set.
-- Lines are not wrapped, as with Pandoc's `--wrap=none`.
 - A template that fails to compile reports the file, line and column and
   exits with 5, as in Pandoc. The wording differs.
 
@@ -82,7 +81,7 @@ A directive alone on its line leaves no blank line.
 ```blood
 let template = transfusion.compile_template("page.html", source)?
 let variables: transfusion.TemplateValue = .Map { fields: [] }
-let page = transfusion.render_html_page(doc, template, variables)
+let page = transfusion.render_html_page(doc, template, variables, transfusion.writer_options())
 ```
 
 `compile_template` needs `std.sys.Fs` to read partials and fails with a

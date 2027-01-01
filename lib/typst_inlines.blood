@@ -44,7 +44,8 @@ priv fn typst_styled(function: str, content: Inlines, mut state: Typst) -> Vec<P
 priv fn typst_inline(inline: Inline, mut state: Typst) -> Vec<Piece> {
     match inline {
         .Str { text } => escape_typst(text, state.term),
-        .Space | .SoftBreak => [.Space],
+        .Space => [.Space],
+        .SoftBreak => if state.preserve { [.Cr] } else { [.Space] },
         .LineBreak => [.Space, .Text { text: "\\" }, .Space],
         .Emph { inlines } => typst_styled("#emph", inlines, mut state),
         .Strong { inlines } => typst_styled("#strong", inlines, mut state),

@@ -4,8 +4,13 @@ namespace transfusion
 /// does without a template or line wrapping. Raw Typst passes through. Math
 /// keeps its TeX source in a raw element.
 pub fn render_typst(doc: Document) -> str {
-    let state = Typst { term: false }
-    let text = render_layout(typst_blocks(doc.blocks, mut state))
+    render_typst_with(doc, WriterOptions { wrap: .None, columns: 0 })
+}
+
+/// Like `render_typst`, with Pandoc's line wrapping.
+pub fn render_typst_with(doc: Document, options: WriterOptions) -> str {
+    let state = Typst { term: false, preserve: options.wrap is .Preserve }
+    let text = render_layout_within(typst_blocks(doc.blocks, mut state), line_length(options))
     if !text.ends_with("\n") { text.push("\n") }
     text
 }
@@ -14,6 +19,8 @@ pub fn render_typst(doc: Document) -> str {
 priv struct Typst {
     // A definition list's term, where a colon ends the term.
     term: bool,
+    // Whether a soft break stays a line break.
+    preserve: bool,
 }
 
 priv fn typst_blocks(blocks: [Block], mut state: Typst) -> Vec<Piece> {

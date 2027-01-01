@@ -58,6 +58,16 @@ each in HTML, LaTeX and Typst. The [template tests](../test_templates.py)
 use them without Pandoc. Run `python3 -B tests/template_fixtures.py` to
 regenerate the stored output. See [Templates](../../docs/templates.md).
 
+## Line wrapping
+
+<!-- Stored and live comparisons in tests/test_wrap.py -->
+The [wrap](wrap) directory holds one document with long lines and Pandoc
+3.15's output for it in each format with the default wrapping, two line
+lengths, `--wrap=preserve` and `--wrap=none`. The [wrap tests](../test_wrap.py)
+use them without Pandoc. Run `python3 -B tests/wrap_fixtures.py` to
+regenerate the stored output. The other stored fixtures are unwrapped, and
+their tests pass `--wrap=none`.
+
 ## Markdown sources
 
 <!-- Stored and live comparisons in tests/test_markdown.py -->

@@ -128,7 +128,7 @@ class HtmlFragment(unittest.TestCase):
         )
 
     def render_markdown(self, markdown):
-        return subprocess.check_output([FILTER, "-t", "html"], input=self.markdown_document(markdown)).decode()
+        return subprocess.check_output([FILTER, "-t", "html", "--wrap=none"], input=self.markdown_document(markdown)).decode()
 
     def test_note_ids_do_not_collide_with_document_ids(self):
         html = self.render_markdown(
@@ -183,7 +183,7 @@ class HtmlFragment(unittest.TestCase):
             self.assertEqual(html, expected.encode())
 
     def compare_document(self, document):
-        html = subprocess.check_output([FILTER, "-t", "html"], input=document)
+        html = subprocess.check_output([FILTER, "-t", "html", "--wrap=none"], input=document)
         reference = subprocess.check_output(
             ["pandoc", "-f", "json", "-t", "html5", "--wrap=none", "--math-method=mathjax"],
             input=document,

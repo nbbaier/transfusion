@@ -1,0 +1,28 @@
+# Changelog
+
+Changes that affect people who use Transfusion. The newest release is first.
+
+## Unreleased (v0.6)
+
+### Changed, and may break scripts
+
+- **Lines wrap at 72 columns.** `-t html`, `-t latex` and `-t typst` now
+  break lines as `pandoc` does by default. Pass `--wrap=none` for the
+  earlier output, with each paragraph on one line. `render_html`,
+  `render_latex` and `render_typst` in Blood still write unwrapped lines.
+- **Positional arguments are input files.** `transfusion a.md` reads the
+  file. With no options, one argument without a dot or slash is still the
+  format name Pandoc passes to a filter.
+- **Exit codes follow Pandoc.** A bad option exits with 6, an unknown
+  format with 21 or 22, and invalid JSON input with 64. Each was 1 before.
+  See [Command-line options](docs/options.md#exit-codes).
+- **Error messages changed.** Invalid JSON input prints one line that starts
+  with `JSON parse error`. A bad option points to `--help` and no longer
+  prints the usage line.
+
+### Added
+
+- `--template`, `-M` and `-V` fill Pandoc templates. See [Templates](docs/templates.md).
+- Input files, `-o`, and formats chosen by file extension.
+- `--wrap`, `--columns`, `--version`, `--help`, `--quiet`,
+  `--fail-if-warnings` and the format lists.

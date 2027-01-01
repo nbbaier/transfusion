@@ -118,6 +118,9 @@ Pandoc:
   A single argument without a dot or slash is taken as the format name
   Pandoc passes to a filter, so name such a file `./notes`.
 
+Lines wrap at 72 columns, as in Pandoc. `--wrap=none` writes each
+paragraph on one line, and `--columns` sets another length.
+
 `--version`, `--help`, `--quiet` and the format lists work as in Pandoc, and
 failures exit with Pandoc's codes. See [Command-line options](docs/options.md).
 
@@ -161,5 +164,6 @@ python3 -B -m unittest discover -s tests
 - [LaTeX output](docs/latex.md) lists the packages a fragment needs and the differences from Pandoc.
 - [Typst output](docs/typst.md) covers Typst markup and how math is written.
 - [Templates](docs/templates.md) covers `--template`, the template syntax and the variables.
+- [Changelog](CHANGELOG.md) records what changes between releases.
 - [Command-line options](docs/options.md) lists the Pandoc options that work, the exit codes and what is planned.
 - [Compatibility plan](docs/compatibility.md) describes how to test the filter and the HTML, LaTeX and Typst writers against Pandoc.

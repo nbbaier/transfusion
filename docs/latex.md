@@ -7,11 +7,13 @@ the document body, without running Pandoc.
 printf '# Tea\n\nA *hot* drink with a [menu](https://example.com).\n' | ./transfusion -f gfm -t latex
 ```
 
-In Blood, call `transfusion.render_latex(doc)`.
+In Blood, call `transfusion.render_latex(doc)` for unwrapped lines or
+`transfusion.render_latex_with(doc, transfusion.writer_options())` to wrap
+as the command line does.
 
 The output is a fragment. It has no preamble and no `document`
-environment, so you supply both. Lines stay unwrapped, as with Pandoc's
-`--wrap=none`. Metadata is written only through a [template](templates.md).
+environment, so you supply both. Lines wrap at 72 columns, as in Pandoc.
+`--wrap` and `--columns` change that. Metadata is written only through a [template](templates.md).
 
 Use trusted input. Raw `latex` and `tex` content passes through unchanged,
 and LaTeX can read files and run commands when shell escape is on. Link
@@ -61,7 +63,7 @@ macro definitions from [Pandoc's template](https://github.com/jgm/pandoc/blob/3.
 Output is otherwise the same, byte for byte, as this command.
 
 ```sh
-pandoc -f json -t latex --wrap=none --syntax-highlighting=none
+pandoc -f json -t latex --syntax-highlighting=none
 ```
 
 - Code is never highlighted. Pandoc highlights by default, so pass
