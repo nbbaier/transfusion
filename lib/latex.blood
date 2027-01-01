@@ -9,7 +9,15 @@ pub fn render_latex(doc: Document) -> str {
 
 /// Like `render_latex`, with Pandoc's line wrapping.
 pub fn render_latex_with(doc: Document, options: WriterOptions) -> str {
+    render_latex_given(doc, .Null, options)
+}
+
+/// Like `render_latex_with`, with the variables that change the body:
+/// `documentclass`, which decides whether there are chapters, and
+/// `csquotes`. Metadata fields of those names are read too.
+pub fn render_latex_given(doc: Document, variables: TemplateValue, options: WriterOptions) -> str {
     let state = new_latex(options)
+    let _ = latex_setup(doc.meta, variables, mut state)
     // Pandoc raises big notes through the whole document before anything else.
     let blocks = rewritten_blocks(doc.blocks, .BigNotesRaised)
     let body = latex_blocks(sectioned(blocks), mut state)
@@ -33,9 +41,30 @@ pub fn latex_problems(doc: Document) -> Vec<str> {
     state.problems.clone()
 }
 
+// What the body used, which decides the packages a template loads.
+@derive(Copy)
+priv struct LatexUse {
+    verbatim_in_note: bool,
+    tables: bool,
+    multirow: bool,
+    cancel: bool,
+    strikeout: bool,
+    url: bool,
+    graphics: bool,
+    subfigure: bool,
+    svg: bool,
+    csl_refs: bool,
+    zwnj: bool,
+}
+
 priv struct Latex {
     // What would stop the output from compiling.
     problems: Vec<str>,
+    used: LatexUse,
+    // Whether a level-one heading is a chapter, as in a book.
+    chapters: bool,
+    // Whether quotations are written for the csquotes package.
+    csquotes: bool,
     // Whether a soft break stays a line break.
     preserve: bool,
     in_note: bool,
@@ -60,6 +89,12 @@ priv struct Latex {
 priv fn new_latex(options: WriterOptions) -> Latex {
     Latex {
         problems: [],
+        used: LatexUse {
+            verbatim_in_note: false, tables: false, multirow: false, cancel: false, strikeout: false, url: false,
+            graphics: false, subfigure: false, svg: false, csl_refs: false, zwnj: false,
+        },
+        chapters: false,
+        csquotes: false,
         preserve: options.wrap is .Preserve,
         in_note: false,
         external_notes: false,
@@ -211,8 +246,46 @@ priv fn held_notes(mut state: Latex) -> Vec<Piece> {
 }
 
 /// The anchor for an identifier, like Pandoc's `hypertarget`.
-priv fn latex_anchor(identifier: str, state: Latex) -> str {
+priv fn latex_anchor(identifier: str, mut state: Latex) -> str {
     if identifier.is_empty() { return "" }
-    let label = latex_label(identifier)
+    let label = state_label(identifier, mut state)
     if state.in_heading { "\\protect\\hypertarget{$label}{}" } else { "\\protect\\phantomsection\\label{$label}" }
+}
+
+// Pandoc loads a package when any escaped text holds a zero-width non-joiner.
+priv fn state_escaped(text: str, context: LatexText, mut state: Latex) -> str {
+    if text.contains("\u{200c}") { state.used.zwnj = true }
+    escape_latex(text, context)
+}
+
+priv fn state_label(identifier: str, mut state: Latex) -> str {
+    if identifier.contains("\u{200c}") { state.used.zwnj = true }
+    latex_label(identifier)
+}
+
+priv fn state_label_command(identifier: str, mut state: Latex) -> str {
+    if identifier.contains("\u{200c}") { state.used.zwnj = true }
+    label_command(identifier)
+}
+
+// Whether math needs the cancel package, as Pandoc's `needsCancel` reads it.
+priv fn needs_cancel(tex: str) -> bool {
+    let at: u64 = 0
+    while at < tex.len() {
+        if tex.byte(at) != '\\' {
+            at += 1
+            continue
+        }
+        let end = at + 1
+        // A byte above ASCII is taken for part of a letter.
+        while end < tex.len() {
+            let byte = tex.byte(end)
+            if !((byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z') || byte >= 128) { break }
+            end += 1
+        }
+        let name = tex[at + 1..end]
+        if name == "cancel" || name == "xcancel" || name == "bcancel" { return true }
+        at = end
+    }
+    false
 }

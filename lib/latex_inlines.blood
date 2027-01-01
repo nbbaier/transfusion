@@ -60,6 +60,7 @@ priv fn latex_command(name: str, content: Inlines, mut state: Latex) -> Vec<Piec
 priv fn soul_command(name: str, content: Inlines, mut state: Latex) -> Vec<Piece> {
     let old = state.in_soul
     state.in_soul = true
+    state.used.strikeout = true
     let doc = latex_command(name, content, mut state)
     state.in_soul = old
     doc
@@ -73,7 +74,7 @@ priv fn latex_inline(inline: Inline, mut state: Latex) -> Vec<Piece> {
     match inline {
         .Str { text } => {
             state.empty_line = false
-            literal(escape_latex(text, .Words))
+            literal(state_escaped(text, .Words, mut state))
         }
         .Space => [.Space],
         .SoftBreak => if state.preserve { [.Cr] } else { [.Space] },
@@ -99,7 +100,7 @@ priv fn latex_inline(inline: Inline, mut state: Latex) -> Vec<Piece> {
             doc
         }
         .Code { content } => {
-            let code = escape_latex(content.second, .Verbatim).replace(" ", "\\ ")
+            let code = state_escaped(content.second, .Verbatim, mut state).replace(" ", "\\ ")
             let doc = literal("\\texttt{$code}")
             if state.in_soul {
                 enclosed("\\mbox{", move doc, "}")
@@ -124,6 +125,9 @@ priv fn latex_inline(inline: Inline, mut state: Latex) -> Vec<Piece> {
 priv fn latex_quoted(content: Pair<QuoteType, Inlines>, mut state: Latex) -> Vec<Piece> {
     let items = content.second.items
     let single = content.first is .SingleQuote
+    if state.csquotes {
+        return enclosed(if single { "\\enquote*{" } else { "\\enquote{" }, latex_inlines(content.second, mut state), "}")
+    }
     let doc = literal(if single { "`" } else { "``" })
     if quote_at_edge(items, true) { lay_text(mut doc, "\\,") }
     lay(mut doc, latex_inlines(content.second, mut state))
@@ -169,7 +173,7 @@ priv fn latex_span(content: Pair<Attr, Inlines>, mut state: Latex) -> Vec<Piece>
     let doc: Vec<Piece> = []
     if attr.classes.contains("csl-right-inline") { lay_text(mut doc, "%") }
     if block { doc.push(.Cr) }
-    lay_text(mut doc, latex_anchor(attr.identifier, state))
+    lay_text(mut doc, latex_anchor(attr.identifier, mut state))
     let open = ""
     let close = ""
     for command in commands {
@@ -203,6 +207,7 @@ priv fn is_math_environment(tex: str) -> bool {
 priv fn latex_math(content: Pair<MathType, str>, mut state: Latex) -> Vec<Piece> {
     state.empty_line = false
     let tex = content.second
+    if needs_cancel(tex) { state.used.cancel = true }
     if is_math_environment(tex) {
         let doc: Vec<Piece> = [.Cr]
         lay_text(mut doc, std.text.trim_bytes(tex) { byte => is_math_space(byte) })
@@ -244,27 +249,31 @@ priv fn is_ascii(text: str) -> bool {
 
 priv fn latex_link(content: Triple<Attr, Inlines, Pair<str, str>>, mut state: Latex) -> Vec<Piece> {
     let target = content.third.first
-    let doc = literal(latex_anchor(content.first.identifier, state))
+    let doc = literal(latex_anchor(content.first.identifier, mut state))
     if target.starts_with("#") {
-        let label = latex_label(target[1..target.len()])
+        let label = state_label(target[1..target.len()], mut state)
         let text = latex_inlines(content.second, mut state)
         let open = if state.in_cite && target.starts_with("#ref-") { "\\citeproc{$label}{" } else { "\\hyperref[$label]{" }
         lay(mut doc, enclosed(open, move text, "}"))
         return doc
     }
-    let url = escape_latex(escape_uri(target), .Url)
     if single_word(content.second.items) is .Some(word) {
         if is_ascii(word) && percent_decoded(word) == percent_decoded(target) {
+            state.used.url = true
+            let url = state_escaped(escape_uri(target), .Url, mut state)
             lay(mut doc, boxed_in_soul(literal("\\url{$url}"), state))
             return doc
         }
         if target.starts_with("mailto:") && percent_decoded(word) == percent_decoded(target[7..target.len()]) {
+            state.used.url = true
+            let url = state_escaped(escape_uri(target), .Url, mut state)
             let text = latex_inlines(content.second, mut state)
             lay(mut doc, boxed_in_soul(enclosed("\\href{$url}{\\nolinkurl{", move text, "}}"), state))
             return doc
         }
     }
     let text = latex_inlines(content.second, mut state)
+    let url = state_escaped(escape_uri(target), .Url, mut state)
     lay(mut doc, boxed_in_soul(enclosed("\\href{$url}{", move text, "}"), state))
     doc
 }
@@ -284,6 +293,8 @@ priv fn latex_image(content: Triple<Attr, Inlines, Pair<str, str>>, mut state: L
     if source.starts_with("data:") { return [] }
     state.empty_line = false
     let vector = source.ends_with(".svg") || source.ends_with(".SVG")
+    state.used.graphics = true
+    if vector { state.used.svg = true }
     let width = latex_dimension(attr, "width", "\\linewidth")
     let height = latex_dimension(attr, "height", "\\textheight")
     let options: Vec<Vec<Piece>> = []
@@ -302,8 +313,8 @@ priv fn latex_image(content: Triple<Attr, Inlines, Pair<str, str>>, mut state: L
     if attribute_value(attr, "trim") is .Some(trim) { options.push(literal("trim=$trim")) }
     if !vector {
         let alt: Option<str> = match attribute_value(attr, "alt") {
-            .Some(text) => .Some(escape_latex(text, .Words)),
-            .None => if content.second.items.is_empty() { .None } else { .Some(escape_latex(stringified(content.second.items), .Words)) },
+            .Some(text) => .Some(state_escaped(text, .Words, mut state)),
+            .None => if content.second.items.is_empty() { .None } else { .Some(state_escaped(stringified(content.second.items), .Words, mut state)) },
         }
         if alt is .Some(text) {
             let words = literal("alt={")
@@ -318,7 +329,7 @@ priv fn latex_image(content: Triple<Attr, Inlines, Pair<str, str>>, mut state: L
         }
     }
     if attribute_value(attr, "clip").is_some() { options.push(literal("clip")) }
-    let path = escape_latex(if is_uri(source) { source.clone() } else { percent_decoded(source) }, .Url)
+    let path = state_escaped(if is_uri(source) { source.clone() } else { percent_decoded(source) }, .Url, mut state)
     let bounded = width.is_none() && height.is_none()
     let doc = literal(if state.in_heading { "\\protect" } else { "" })
     if bounded { lay_text(mut doc, "\\pandocbounded{") }

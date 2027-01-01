@@ -1,0 +1,401 @@
+namespace transfusion
+
+// The variables that Pandoc's LaTeX writer sets for a template, besides
+// the metadata and the body.
+
+priv const CHAPTER_CLASSES: str = " memoir book report scrreprt scrreport scrbook extreport extbook tufte-book ctexrep ctexbook elegantbook "
+priv const FRONTMATTER_CLASSES: str = " memoir book scrbook extbook tufte-book ctexbook elegantbook "
+
+// Babel languages whose definition file works with every engine.
+priv const LDF_LANGUAGES: str = " magyar croatian ngerman germanb german austrian ngermanb naustrian nswissgerman swissgerman italian greek azerbaijani american newzealand UKenglish USenglish australian british canadian english bahasa slovak finnish occitan swedish brazil portuguese portuges brazilian spanish norwegian norsk nynorsk bulgarian breton belarusian piedmontese esperanto lithuanian ukraineb scottishgaelic scottish dutch afrikaans czech serbian latvian catalan basque albanian irish serbianc interlingua bosnian friulan romanian icelandic classiclatin ecclesiasticlatin medievallatin latin georgian macedonian welsh vietnamese romansh danish lsorbian usorbian polish-compat polish estonian french frenchb canadien acadian francais turkish hindi northernsami samin russianb galician slovene "
+
+priv const PDF_STANDARDS: str = " a-1b a-2a a-2b a-2u a-3a a-3b a-3u a-4 a-4e a-4f x-4 x-4p x-5g x-5n x-5pg x-6 x-6n x-6p ua-1 ua-2 "
+priv const PDF_TAGGED_STANDARDS: str = " a-2a a-3a ua-1 ua-2 "
+priv const PDF_VERSIONS: str = " 1.4 1.5 1.6 1.7 2.0 "
+
+// The text of every inline in a value, as Pandoc's `stringify` reads
+// metadata. A string or a boolean holds no inlines.
+priv fn meta_stringified(value: MetaValue, mut text: str) {
+    match value {
+        .MetaBool { .. } | .MetaString { .. } => (),
+        .MetaInlines { inlines } => stringify(inlines.items, mut text),
+        .MetaBlocks { blocks } => stringify(blocks_as_inlines(blocks), mut text),
+        .MetaList { list } => {
+            for item in list.items { meta_stringified(item, mut text) }
+        }
+        .MetaMap { fields } => {
+            for field in fields.values_view() { meta_stringified(field, mut text) }
+        }
+    }
+}
+
+priv fn filling_field(filling: Filling, name: str) -> Option<Filling> {
+    if filling is .Map { names, values } {
+        for i in 0..names.len() {
+            if names[i] == name { return .Some(values[i].clone()) }
+        }
+    }
+    .None
+}
+
+// What a template would read for a name: a variable, or else a field.
+priv fn context_field(variables: Filling, fields: Filling, name: str) -> Option<Filling> {
+    match filling_field(variables, name) {
+        .Some(value) => .Some(value),
+        .None => filling_field(fields, name),
+    }
+}
+
+priv fn context_text(variables: Filling, fields: Filling, name: str) -> Option<str> {
+    match context_field(variables, fields, name) {
+        .Some(.Simple { doc }) => .Some(render_layout(doc)),
+        _ => .None,
+    }
+}
+
+// A value as a list of texts: a list of plain values, or one of them.
+priv fn context_texts(variables: Filling, fields: Filling, name: str) -> Option<Vec<str>> {
+    match context_field(variables, fields, name) {
+        .Some(.Simple { doc }) => .Some([render_layout(doc)]),
+        .Some(.List { items }) => {
+            let texts: Vec<str> = []
+            for item in items {
+                let .Simple { doc } = item else { return .None }
+                texts.push(render_layout(doc))
+            }
+            .Some(texts)
+        }
+        _ => .None,
+    }
+}
+
+// The document class and whether quotations use csquotes. Pandoc reads
+// both before it writes the body, with or without a template.
+priv fn latex_setup(meta: Map<str, MetaValue>, variables: TemplateValue, mut state: Latex) -> str {
+    let set = template_filling(variables)
+    let class = match filling_field(set, "documentclass") {
+        .Some(.Simple { doc }) => render_layout(doc),
+        _ => match meta_field(meta, "documentclass") {
+            .Some(value) => {
+                let text = ""
+                meta_stringified(value, mut text)
+                text
+            }
+            .None => "article",
+        },
+    }
+    if CHAPTER_CLASSES.contains(" $class ") { state.chapters = true }
+    state.csquotes = match filling_field(set, "csquotes") {
+        .Some(.Bool { value }) => value,
+        .Some(.Simple { doc }) => render_layout(doc) != "false",
+        _ => match meta_field(meta, "csquotes") {
+            // Pandoc takes `csquotes: false` for true and then writes
+            // `\enquote` without loading the package.
+            .Some(.MetaBool { value }) => value,
+            .Some(value) => {
+                let text = ""
+                meta_stringified(value, mut text)
+                text != "false"
+            }
+            .None => false,
+        },
+    }
+    class
+}
+
+priv fn add_words(text: str, mut found: Vec<str>) {
+    for word in split_words(text) {
+        if !found.contains(word) { found.push(word.clone()) }
+    }
+}
+
+// The values of an attribute on every division, and on every span inside
+// a paragraph or heading, as Pandoc's `query (extract key)` finds them.
+// `spans` is whether a paragraph or heading encloses these blocks.
+priv fn keyed_in_blocks(blocks: [Block], key: str, spans: bool, mut found: Vec<str>) {
+    for block in blocks {
+        match block {
+            .Plain { inlines } | .Para { inlines } => keyed_in_inlines(inlines.items, key, true, mut found),
+            .Header { heading } => {
+                // Pandoc overlooks a heading's own language, and then writes
+                // `otherlanguage` for its section without loading Babel.
+                if key == "lang" {
+                    if attribute_value(heading.second, key) is .Some(text) { add_words(text, mut found) }
+                }
+                keyed_in_inlines(heading.third.items, key, true, mut found)
+            }
+            .LineBlock { lines } => {
+                for line in lines { keyed_in_inlines(line.items, key, spans, mut found) }
+            }
+            .BlockQuote { blocks: inner } => keyed_in_blocks(inner.items, key, spans, mut found),
+            .Div { division } => {
+                if attribute_value(division.first, key) is .Some(text) { add_words(text, mut found) }
+                keyed_in_blocks(division.second.items, key, spans, mut found)
+            }
+            .BulletList { items } => {
+                for item in items { keyed_in_blocks(item.items, key, spans, mut found) }
+            }
+            .OrderedList { list } => {
+                for item in list.second { keyed_in_blocks(item.items, key, spans, mut found) }
+            }
+            .DefinitionList { entries } => {
+                for entry in entries {
+                    keyed_in_inlines(entry.first.items, key, spans, mut found)
+                    for item in entry.second { keyed_in_blocks(item.items, key, spans, mut found) }
+                }
+            }
+            .Figure { figure } => {
+                keyed_in_caption(figure.second, key, spans, mut found)
+                keyed_in_blocks(figure.third.items, key, spans, mut found)
+            }
+            .Table { table } => {
+                keyed_in_caption(table.caption, key, spans, mut found)
+                keyed_in_rows(table.head.values.second, key, spans, mut found)
+                for body in table.bodies {
+                    keyed_in_rows(body.head, key, spans, mut found)
+                    keyed_in_rows(body.rows, key, spans, mut found)
+                }
+                keyed_in_rows(table.foot.values.second, key, spans, mut found)
+            }
+            _ => (),
+        }
+    }
+}
+
+priv fn keyed_in_caption(caption: Caption, key: str, spans: bool, mut found: Vec<str>) {
+    if caption.values.first is .Some(short) { keyed_in_inlines(short.items, key, spans, mut found) }
+    keyed_in_blocks(caption.values.second.items, key, spans, mut found)
+}
+
+priv fn keyed_in_rows(rows: [Row], key: str, spans: bool, mut found: Vec<str>) {
+    for row in rows {
+        for cell in row.values.second { keyed_in_blocks(cell.blocks.items, key, spans, mut found) }
+    }
+}
+
+priv fn keyed_in_inlines(items: [Inline], key: str, spans: bool, mut found: Vec<str>) {
+    for inline in items {
+        match inline {
+            .Span { content } => {
+                if spans {
+                    if attribute_value(content.first, key) is .Some(text) { add_words(text, mut found) }
+                }
+                keyed_in_inlines(content.second.items, key, spans, mut found)
+            }
+            .Note { blocks } => keyed_in_blocks(blocks, key, spans, mut found),
+            .Emph { inlines } | .Strong { inlines } | .Underline { inlines } | .Strikeout { inlines }
+            | .Superscript { inlines } | .Subscript { inlines } | .SmallCaps { inlines } => keyed_in_inlines(inlines.items, key, spans, mut found),
+            .Quoted { content } => keyed_in_inlines(content.second.items, key, spans, mut found),
+            .Link { content } => keyed_in_inlines(content.second.items, key, spans, mut found),
+            .Image { content } => keyed_in_inlines(content.second.items, key, spans, mut found),
+            .Cite { content } => {
+                for citation in content.first {
+                    keyed_in_inlines(citation.prefix.items, key, spans, mut found)
+                    keyed_in_inlines(citation.suffix.items, key, spans, mut found)
+                }
+                keyed_in_inlines(content.second.items, key, spans, mut found)
+            }
+            _ => (),
+        }
+    }
+}
+
+// The language that Pandoc's `getLang` reads: a variable, or a field that
+// holds one word.
+priv fn stated_language(meta: Map<str, MetaValue>, variables: Filling) -> Option<str> {
+    if filling_field(variables, "lang") is .Some(.Simple { doc }) { return .Some(render_layout(doc)) }
+    let items: Vec<Inline> = match meta_field(meta, "lang") {
+        .Some(.MetaString { text }) => return .Some(text.clone()),
+        .Some(.MetaInlines { inlines }) => inlines.items.clone(),
+        .Some(.MetaBlocks { blocks }) => {
+            if blocks.len() != 1 { return .None }
+            match blocks[0] {
+                .Plain { inlines } | .Para { inlines } => inlines.items.clone(),
+                _ => return .None,
+            }
+        }
+        _ => return .None,
+    }
+    if items.len() != 1 { return .None }
+    match items[0] {
+        .Str { text } => .Some(text.clone()),
+        _ => .None,
+    }
+}
+
+priv fn simple(text: str) -> Filling {
+    .Simple { doc: literal(text) }
+}
+
+priv fn pdf_standard(name: str) -> str {
+    let lower = std.text.ascii_lower_str(name)
+    if !lower.starts_with("pdf") { return lower }
+    let at: u64 = 3
+    while at < lower.len() && (lower.byte(at) == '-' || lower.byte(at) == '/') { at += 1 }
+    lower[at..lower.len()].clone()
+}
+
+priv fn pdf_version(name: str) -> str {
+    if name == "2" { "2.0" } else { name.clone() }
+}
+
+// The values that replace what the document set, like Pandoc's `resetField`.
+priv fn latex_overrides(variables: Filling, fields: Filling) -> Filling {
+    let names: Vec<str> = []
+    let values: Vec<Filling> = []
+    // An escaped underscore would not name the file.
+    if context_texts(variables, fields, "bibliography") is .Some(files) {
+        let items: Vec<Filling> = []
+        for file in files { items.push(simple(file.replace("\\_", "_"))) }
+        set_filling(mut names, mut values, "bibliography", .List { items: move items })
+    }
+    // LaTeX wants `a4`, not `A4`.
+    if context_text(variables, fields, "papersize") is .Some(size) {
+        let digits = size.len() > 1 && size.byte(0) == 'A'
+        for i in 1..size.len() { digits = digits && size.byte(i) >= '0' && size.byte(i) <= '9' }
+        if digits { set_filling(mut names, mut values, "papersize", simple("a${size[1..size.len()]}")) }
+    }
+    if context_texts(variables, fields, "pdfstandard") is .Some(stated) {
+        let standards: Vec<Filling> = []
+        let version: Option<str> = .None
+        let required: Option<str> = .None
+        let tagging = false
+        for entry in stated {
+            let name = pdf_standard(entry)
+            if PDF_VERSIONS.contains(" ${pdf_version(name)} ") {
+                if version.is_none() { version = .Some(pdf_version(name)) }
+            } else if PDF_STANDARDS.contains(" $name ") {
+                standards.push(simple(name))
+                tagging = tagging || PDF_TAGGED_STANDARDS.contains(" $name ")
+                if required.is_none() {
+                    if name == "a-1b" {
+                        required = .Some("1.4")
+                    } else if name.starts_with("a-2") || name.starts_with("a-3") {
+                        required = .Some("1.7")
+                    }
+                }
+            }
+        }
+        if version.is_none() { version = required }
+        if !standards.is_empty() || version.is_some() {
+            let chosen: Filling = match version {
+                .Some(text) => simple(text),
+                .None => .Null,
+            }
+            set_filling(mut names, mut values, "pdfstandard", .Map {
+                names: ["standards", "version", "tagging"],
+                values: [.List { items: move standards }, move chosen, .Bool { value: tagging }],
+            })
+        }
+    }
+    .Map { names: move names, values: move values }
+}
+
+// The writer's variables. A field or variable of the same name wins.
+priv fn latex_defaults(doc: Document, class: str, state: Latex, variables: Filling, fields: Filling) -> Filling {
+    let meta = doc.meta
+    let used = state.used
+    let names: Vec<str> = []
+    let values: Vec<Filling> = []
+    for name in ["toc", "lof", "lot"] { set_filling(mut names, mut values, name, .Bool { value: false }) }
+    set_filling(mut names, mut values, "toc-depth", simple(if state.chapters { "2" } else { "3" }))
+    let title = escape_latex(meta_text(meta, "title"), .Words).replace(",", "{,}")
+    set_filling(mut names, mut values, "title-meta", simple(title))
+    let subtitle = match meta_field(meta, "subtitle") {
+        .Some(.MetaString { text }) => text.clone(),
+        .Some(.MetaInlines { inlines }) => stringified(inlines.items),
+        .Some(.MetaBlocks { blocks }) => {
+            match blocks.len() {
+                1 => match blocks[0] {
+                    .Plain { inlines } | .Para { inlines } => stringified(inlines.items),
+                    _ => "",
+                },
+                _ => "",
+            }
+        }
+        _ => "",
+    }
+    set_filling(mut names, mut values, "subtitle-meta", simple(escape_latex(subtitle, .Words)))
+    let authors = ""
+    for author in meta_authors(meta) {
+        if !authors.is_empty() { authors.push("; ") }
+        authors.push(escape_latex(author, .Words))
+    }
+    set_filling(mut names, mut values, "author-meta", simple(authors))
+    set_filling(mut names, mut values, "documentclass", simple(class))
+    set_filling(mut names, mut values, "verbatim-in-note", .Bool { value: used.verbatim_in_note })
+    set_filling(mut names, mut values, "tables", .Bool { value: used.tables })
+    set_filling(mut names, mut values, "deferred-notes", .Bool { value: state.note_count > 0 })
+    set_filling(mut names, mut values, "multirow", .Bool { value: used.multirow })
+    set_filling(mut names, mut values, "cancel", .Bool { value: used.cancel })
+    set_filling(mut names, mut values, "strikeout", .Bool { value: used.strikeout })
+    set_filling(mut names, mut values, "url", .Bool { value: used.url })
+    set_filling(mut names, mut values, "numbersections", .Bool { value: false })
+    set_filling(mut names, mut values, "lhs", .Bool { value: false })
+    set_filling(mut names, mut values, "graphics", .Bool { value: used.graphics })
+    set_filling(mut names, mut values, "subfigure", .Bool { value: used.subfigure })
+    set_filling(mut names, mut values, "svg", .Bool { value: used.svg })
+    set_filling(mut names, mut values, "has-chapters", .Bool { value: state.chapters })
+    set_filling(mut names, mut values, "has-frontmatter", .Bool { value: FRONTMATTER_CLASSES.contains(" $class ") })
+    set_filling(mut names, mut values, "listings", .Bool { value: false })
+    set_filling(mut names, mut values, "zero-width-non-joiner", .Bool { value: used.zwnj })
+    set_filling(mut names, mut values, "beamer", .Bool { value: false })
+    let colored = false
+    for name in ["citecolor", "urlcolor", "linkcolor", "toccolor", "filecolor"] {
+        colored = colored || context_text(variables, fields, name).is_some()
+    }
+    set_filling(mut names, mut values, "colorlinks", .Bool { value: colored })
+    let directions: Vec<str> = []
+    keyed_in_blocks(doc.blocks, "dir", false, mut directions)
+    if !directions.is_empty() { set_filling(mut names, mut values, "dir", simple("ltr")) }
+    set_filling(mut names, mut values, "section-titles", .Bool { value: true })
+    set_filling(mut names, mut values, "csl-refs", .Bool { value: used.csl_refs })
+    let geometry = ""
+    for side in [Pair { first: "lmargin", second: "margin-left" }, Pair { first: "rmargin", second: "margin-right" },
+        Pair { first: "tmargin", second: "margin-top" }, Pair { first: "bmargin", second: "margin-bottom" }] {
+        if context_text(variables, fields, side.second) is .Some(size) {
+            if !geometry.is_empty() { geometry.push(",") }
+            geometry.push("${side.first}=$size")
+        }
+    }
+    set_filling(mut names, mut values, "geometry", simple(geometry))
+    // Babel needs a main language as soon as any part names its own.
+    let tags: Vec<str> = []
+    keyed_in_blocks(doc.blocks, "lang", false, mut tags)
+    let spoken: Vec<str> = []
+    for tag in tags {
+        if language_tag(tag).is_some() { spoken.push(tag.clone()) }
+    }
+    let main: Option<str> = match stated_language(meta, variables) {
+        .Some(tag) => if language_tag(tag).is_some() { .Some(tag) } else { .None },
+        .None => if spoken.is_empty() { .None } else { .Some("en") },
+    }
+    let babel: Option<str> = match main {
+        .Some(tag) => babel_language(tag),
+        .None => .None,
+    }
+    if main is .Some(tag) { set_filling(mut names, mut values, "lang", simple(tag)) }
+    if babel is .Some(name) {
+        set_filling(mut names, mut values, "babel-lang", simple(name))
+        if !LDF_LANGUAGES.contains(" $name ") { set_filling(mut names, mut values, "babeloptions", simple("provide=*")) }
+    }
+    let others: Vec<Filling> = []
+    let seen: Vec<str> = []
+    for tag in spoken {
+        let .Some(name) = babel_language(tag) else { continue }
+        if babel is .Some(chosen) {
+            if chosen == name { continue }
+        }
+        if seen.contains(name) { continue }
+        seen.push(name.clone())
+        if LDF_LANGUAGES.contains(" $name ") { others.push(simple(name)) }
+    }
+    set_filling(mut names, mut values, "babel-otherlangs", .List { items: move others })
+    let direction = match context_field(variables, fields, "dir") {
+        .Some(.Simple { doc: written }) => render_layout(written),
+        .Some(_) => "",
+        .None => if directions.is_empty() { "" } else { "ltr" },
+    }
+    set_filling(mut names, mut values, "latex-dir-rtl", .Bool { value: direction == "rtl" })
+    .Map { names: move names, values: move values }
+}

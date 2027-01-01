@@ -31,8 +31,9 @@ priv fn latex_figure(figure: Triple<Attr, Caption, Blocks>, mut state: Latex) ->
     state.external_notes = true
     let parts = latex_caption(figure.second, mut state)
     state.external_notes = outside
-    let caption = caption_command(parts, label_command(figure.first.identifier))
+    let caption = caption_command(parts, state_label_command(figure.first.identifier, mut state))
     let nested_figure = state.in_figure
+    if nested_figure { state.used.subfigure = true }
     state.in_figure = true
     let body = figure.third.items
     let contents: Vec<Piece> = []
@@ -165,6 +166,7 @@ priv fn latex_cell(placed: GridCell, header: bool, shape: LatexTable, mut state:
         }
     }
     if placed.height != 1 {
+        state.used.multirow = true
         let command = match first.first {
             .AlignCenter => "\\centering\\arraybackslash ",
             .AlignRight => "\\raggedright\\arraybackslash ",
@@ -229,6 +231,7 @@ priv fn latex_table(table: Table, mut state: Latex) -> Vec<Piece> {
     let outside = state.external_notes
     state.external_notes = true
     let doc = latex_table_body(table, mut state)
+    state.used.tables = true
     state.external_notes = outside
     lay_below(mut doc, held_notes(mut state))
     doc
@@ -244,7 +247,7 @@ priv fn latex_table_body(table: Table, mut state: Latex) -> Vec<Piece> {
     let captioned = table.caption.values.first.is_some() || !table.caption.values.second.items.is_empty()
     if captioned || !(unnumbered || attr.identifier.is_empty()) {
         let parts = latex_caption(table.caption, mut state)
-        let label = label_command(attr.identifier)
+        let label = state_label_command(attr.identifier, mut state)
         if !parts.first.is_empty() || !label.is_empty() {
             caption = caption_command(parts, label)
         }

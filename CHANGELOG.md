@@ -32,6 +32,13 @@ Changes that affect people who use Transfusion. The newest release is first.
 
 ### Added
 
+- `-s -t latex` writes a LaTeX document that is ready to compile, from
+  Pandoc's default template. The writer reports the packages the body
+  needs. `documentclass`, `classoption`, `geometry`, `fontsize`, `lang`
+  and the other template variables work as in Pandoc.
+  See [Standalone documents](docs/latex.md#standalone-documents).
+- `tools/compile_latex.py` compiles the LaTeX for every fixture with
+  pdflatex and lualatex.
 - `-s` writes a standalone HTML page from Pandoc's default template, with
   `-c`, `-T`, `-H`, `-B`, `-A`, `--math-method=mathjax[:URL]` and `-D`.
   See [Standalone pages](docs/templates.md#standalone-pages).
