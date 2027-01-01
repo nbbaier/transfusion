@@ -44,7 +44,8 @@ attributes and inlines. It can collect information or edit levels in place.
 
 <!-- Readers in lib/commonmark*.blood, options in cli/main.blood -->
 Choose formats with `-f` (`--from`) and `-t` (`--to`), as in Pandoc. Both
-default to `json`. Transfusion reads `json`, `commonmark` and `gfm` and
+default to `json`. Transfusion reads `json`, `commonmark`, `gfm` and part
+of Pandoc's `markdown`, and
 writes `json`, `html`, `latex` and `typst`. None of the commands below runs Pandoc.
 
 ```sh
@@ -60,6 +61,10 @@ In Blood, call `transfusion.read_commonmark(source)` or
 and [GFM support](docs/gfm.md) for the supported syntax, limitations and
 differences from Pandoc. Use trusted input because raw HTML and link
 targets pass through unchanged.
+
+`-f markdown` reads Pandoc's own Markdown. It is being built and reads
+paragraphs, headings with attributes, emphasis and code spans so far. See
+[Pandoc Markdown support](docs/markdown.md).
 
 ## Render HTML fragments
 
@@ -113,7 +118,8 @@ Pandoc:
 
 - Markdown files (`.md`, `.markdown`, `.txt` and Pandoc's other Markdown
   extensions) are read as `gfm`. Pandoc reads them as its own Markdown,
-  which is planned for v0.7. An unknown extension also falls back to `gfm`.
+  which `-f markdown` reads only in part so far. An unknown extension also
+  falls back to `gfm`.
 - With no file arguments and no options, Transfusion stays a JSON filter.
   A single argument without a dot or slash is taken as the format name
   Pandoc passes to a filter, so name such a file `./notes`.
@@ -176,6 +182,7 @@ python3 -B -m unittest discover -s tests
 - [Roadmap](docs/roadmap.md) lists released milestones and the formats planned next.
 - [CommonMark support](docs/commonmark.md) lists the syntax the reader accepts.
 - [GFM support](docs/gfm.md) covers tables, task lists and the other GitHub extensions.
+- [Pandoc Markdown support](docs/markdown.md) lists what `-f markdown` reads so far.
 - [LaTeX output](docs/latex.md) lists the packages a fragment needs and the differences from Pandoc.
 - [Typst output](docs/typst.md) covers Typst markup and how math is written.
 - [Templates](docs/templates.md) covers `--template`, the template syntax and the variables.

@@ -1,0 +1,401 @@
+namespace transfusion
+
+// Read one inline and add it to `out`. Fails at the end of a paragraph.
+priv fn markdown_inline(mut p: Markdown, mut out: Vec<Inline>) -> bool {
+    let c = peek(p, 0)
+    if c == NO_CHAR { return false }
+    if is_blank_char(c) {
+        markdown_space(mut p, mut out)
+        return true
+    }
+    if c == '\n' { return line_ending(mut p, mut out) }
+    if c == '`' {
+        if code_span(mut p) is .Some(code) {
+            add_inline(mut out, move code)
+            return true
+        }
+    } else if c == '*' || c == '_' {
+        if emphasis(mut p, c) is .Some(items) {
+            add_inlines(mut out, move items)
+            return true
+        }
+    } else if c == '\\' {
+        if peek(p, 1) == '\n' {
+            // The line ending is read next, and joins this break.
+            p.at += 1
+            add_inline(mut out, .LineBreak)
+            return true
+        }
+        if escaped_char(mut p) is .Some(escaped) {
+            let text = ""
+            std.text.push_scalar(mut text, if escaped == ' ' { std.text.Char(0xa0) } else { escaped })
+            add_inline(mut out, .Str { text: move text })
+            return true
+        }
+    } else if c == '&' {
+        if character_reference(mut p) is .Some(decoded) {
+            add_inline(mut out, .Str { text: move decoded })
+            return true
+        }
+    }
+    if markdown_word(mut p, mut out) { return true }
+    // Any other character stands for itself.
+    let text = ""
+    std.text.push_scalar(mut text, std.text.Char(c))
+    p.at += 1
+    add_inline(mut out, .Str { text: move text })
+    true
+}
+
+// A run of letters and digits. A full stop joins it unless another follows.
+priv fn markdown_word(mut p: Markdown, mut out: Vec<Inline>) -> bool {
+    let start = p.at
+    loop {
+        let c = peek(p, 0)
+        if c == NO_CHAR { break }
+        if is_alphanumeric(c) {
+            p.at += 1
+        } else if c == '.' && peek(p, 1) != '.' {
+            p.at += 1
+        } else {
+            break
+        }
+    }
+    if p.at == start { return false }
+    p.last_word_end = p.at
+    add_inline(mut out, .Str { text: template_text(p.chars[start..p.at]) })
+    true
+}
+
+// Spaces are one space. Two or more before a line ending are a line break.
+priv fn markdown_space(mut p: Markdown, mut out: Vec<Inline>) {
+    let start = p.at
+    skip_spaces(mut p)
+    if p.at - start > 1 {
+        let ending: Vec<Inline> = []
+        if line_ending(mut p, mut ending) {
+            add_inline(mut out, .LineBreak)
+            return
+        }
+    }
+    add_inline(mut out, .Space)
+}
+
+// A line ending inside a paragraph. It fails before a blank line, where
+// the paragraph ends.
+priv fn line_ending(mut p: Markdown, mut out: Vec<Inline>) -> bool {
+    if peek(p, 0) != '\n' || !p.allow_breaks { return false }
+    p.at += 1
+    if at_blank_line(p) {
+        p.at -= 1
+        return false
+    }
+    if p.at >= p.chars.len() { return true }
+    skip_spaces(mut p)
+    add_inline(mut out, .SoftBreak)
+    true
+}
+
+// A backslash before any character that is not a letter or a digit.
+priv fn escaped_char(mut p: Markdown) -> Option<std.text.Char> {
+    if peek(p, 0) != '\\' { return .None }
+    let c = peek(p, 1)
+    if c == NO_CHAR || c == '\n' || is_alphanumeric(c) { return .None }
+    p.at += 2
+    .Some(std.text.Char(c))
+}
+
+// `&name;`, `&#123;` or `&#x7b;`.
+priv fn character_reference(mut p: Markdown) -> Option<str> {
+    if peek(p, 0) != '&' { return .None }
+    let end = p.at + 1
+    while end < p.chars.len() && p.chars[end] != ';' {
+        let c = p.chars[end]
+        if c == ' ' || c == '\n' || c == '\t' { return .None }
+        end += 1
+    }
+    if end >= p.chars.len() || end == p.at + 1 { return .None }
+    let name = template_text(p.chars[p.at + 1..end])
+    let .Some(decoded) = decoded_entity(mut p, name) else { return .None }
+    p.at = end + 1
+    .Some(move decoded)
+}
+
+// What an entity name stands for, without its `&` and `;`.
+priv fn decoded_entity(mut p: Markdown, name: str) -> Option<str> {
+    if name.starts_with("#") {
+        let hex = name.starts_with("#x") || name.starts_with("#X")
+        let digits = name[(if hex { 2 } else { 1 })..name.len()]
+        if digits.is_empty() { return .None }
+        let value: u32 = 0
+        for c in digits.chars() {
+            let digit: u32 = if c >= '0' && c <= '9' {
+                c - '0'
+            } else if hex && c >= 'a' && c <= 'f' {
+                c - 'a' + 10
+            } else if hex && c >= 'A' && c <= 'F' {
+                c - 'A' + 10
+            } else {
+                return .None
+            }
+            // Keep a long number from overflowing. It is invalid anyway.
+            if value < 0x1000000 { value = value * (if hex { 16 } else { 10 }) + digit }
+        }
+        let invalid = value == 0 || value > 0x10ffff || (value >= 0xd800 && value <= 0xdfff)
+        let text = ""
+        std.text.push_scalar(mut text, std.text.Char(if invalid { 0xfffd } else { value }))
+        return .Some(move text)
+    }
+    if p.entities.is_empty() { p.entities = entity_map() }
+    match p.entities.lookup(name) {
+        .Some(text) => .Some(text.clone()),
+        .None => .None,
+    }
+}
+
+// Code between runs of backticks of the same length.
+priv fn code_span(mut p: Markdown) -> Option<Inline> {
+    let start = p.at
+    let ticks: u64 = 0
+    while peek(p, ticks) == '`' { ticks += 1 }
+    // An earlier search that began at or before this point found no closer
+    // this long.
+    if ticks < p.code_failed.len() && p.code_failed[ticks].first <= start && p.code_failed[ticks].second > start { return .None }
+    p.at += ticks
+    skip_spaces(mut p)
+    let text = ""
+    loop {
+        // Spaces before the closing backticks are dropped.
+        let here = p.at
+        skip_spaces(mut p)
+        let run: u64 = 0
+        while peek(p, run) == '`' { run += 1 }
+        if run == ticks {
+            p.at += run
+            break
+        }
+        p.at = here
+        let c = peek(p, 0)
+        if c == '`' {
+            for _ in 0..run { text.push("`") }
+            // `run` was counted after the spaces, and there were none.
+            p.at += run
+        } else if c == '\n' {
+            p.at += 1
+            if at_blank_line(p) || p.at >= p.chars.len() {
+                while p.code_failed.len() <= ticks { p.code_failed.push(Pair { first: 0, second: 0 }) }
+                p.code_failed[ticks] = Pair { first: start, second: p.at }
+                p.at = start
+                return .None
+            }
+            text.push(" ")
+        } else if c == NO_CHAR {
+            p.at = start
+            return .None
+        } else {
+            let from = p.at
+            while peek(p, 0) != '`' && peek(p, 0) != '\n' && peek(p, 0) != NO_CHAR { p.at += 1 }
+            text.push(template_text(p.chars[from..p.at]))
+        }
+    }
+    .Some(.Code { content: Pair { first: no_attr(), second: trimmed_code(text) } })
+}
+
+// Without spaces and line endings at either end. Other white space, such
+// as a form feed, stays.
+priv fn trimmed_code(text: str) -> str {
+    let start: u64 = 0
+    let end = text.len()
+    while start < end && (text[start..end].starts_with(" ") || text[start..end].starts_with("\n")) { start += 1 }
+    while end > start && (text[start..end].ends_with(" ") || text[start..end].ends_with("\n")) { end -= 1 }
+    text[start..end].clone()
+}
+
+// Emphasis and strong emphasis, as Pandoc's `enclosure` reads them. The
+// text is read once: an opener with no closer becomes plain text in front
+// of what was read.
+priv fn emphasis(mut p: Markdown, mark: u32) -> Option<Vec<Inline>> {
+    // An underscore right after a word is part of the word.
+    if mark == '_' && p.last_word_end == p.at { return .None }
+    let count: u64 = 0
+    while peek(p, count) == mark { count += 1 }
+    p.at += count
+    let result: Vec<Inline> = [.Str { text: marks(mark, count) }]
+    if is_blank_char(peek(p, 0)) {
+        markdown_space(mut p, mut result)
+        return .Some(move result)
+    }
+    if count > 3 || p.depth >= MARKDOWN_DEPTH { return .Some(move result) }
+    p.depth += 1
+    let items = if count == 3 {
+        emphasis_three(mut p, mark)
+    } else if count == 2 {
+        emphasis_two(mut p, mark, [])
+    } else {
+        emphasis_one(mut p, mark, [])
+    }
+    p.depth -= 1
+    .Some(move items)
+}
+
+priv fn marks(mark: u32, count: u64) -> str {
+    let text = ""
+    for _ in 0..count { std.text.push_scalar(mut text, std.text.Char(mark)) }
+    text
+}
+
+// Whether `count` marks here can close emphasis. An underscore cannot
+// close before a letter or a digit.
+priv fn at_closer(p: Markdown, mark: u32, count: u64, offset: u64) -> bool {
+    for i in 0..count {
+        if peek(p, offset + i) != mark { return false }
+    }
+    if mark == '*' { return true }
+    let next = peek(p, offset + count)
+    next == NO_CHAR || !is_alphanumeric(next)
+}
+
+priv fn close_emphasis(mut p: Markdown, mark: u32, count: u64) -> bool {
+    if !at_closer(p, mark, count, 0) { return false }
+    p.at += count
+    p.last_word_end = p.at
+    true
+}
+
+// After one mark: read to the next single mark and emphasize.
+priv fn emphasis_one(mut p: Markdown, mark: u32, move prefix: Vec<Inline>) -> Vec<Inline> {
+    let content: Vec<Inline> = []
+    loop {
+        if !at_closer(p, mark, 1, 0) {
+            if !markdown_inline(mut p, mut content) { break }
+        } else if peek(p, 1) == mark && !at_closer(p, mark, 1, 2) && p.depth < MARKDOWN_DEPTH {
+            // Two marks open strong emphasis inside.
+            p.at += 2
+            p.depth += 1
+            add_inlines(mut content, emphasis_two(mut p, mark, []))
+            p.depth -= 1
+        } else {
+            break
+        }
+    }
+    add_inlines(mut prefix, move content)
+    if close_emphasis(mut p, mark, 1) { return [.Emph { inlines: Inlines { items: move prefix } }] }
+    let result: Vec<Inline> = [.Str { text: marks(mark, 1) }]
+    add_inlines(mut result, move prefix)
+    result
+}
+
+// After two marks: read to the next two marks and make it strong.
+priv fn emphasis_two(mut p: Markdown, mark: u32, move prefix: Vec<Inline>) -> Vec<Inline> {
+    let content: Vec<Inline> = []
+    while !at_closer(p, mark, 2, 0) && markdown_inline(mut p, mut content) {}
+    add_inlines(mut prefix, move content)
+    if close_emphasis(mut p, mark, 2) { return [.Strong { inlines: Inlines { items: move prefix } }] }
+    let result: Vec<Inline> = [.Str { text: marks(mark, 2) }]
+    add_inlines(mut result, move prefix)
+    result
+}
+
+// After three marks: what closes first decides which emphasis is inside.
+priv fn emphasis_three(mut p: Markdown, mark: u32) -> Vec<Inline> {
+    let content: Vec<Inline> = []
+    while !at_closer(p, mark, 1, 0) && markdown_inline(mut p, mut content) {}
+    if close_emphasis(mut p, mark, 3) {
+        let inner: Vec<Inline> = [.Emph { inlines: Inlines { items: move content } }]
+        return [.Strong { inlines: Inlines { items: move inner } }]
+    }
+    if close_emphasis(mut p, mark, 2) {
+        return emphasis_one(mut p, mark, [.Strong { inlines: Inlines { items: move content } }])
+    }
+    if close_emphasis(mut p, mark, 1) {
+        return emphasis_two(mut p, mark, [.Emph { inlines: Inlines { items: move content } }])
+    }
+    let result: Vec<Inline> = [.Str { text: marks(mark, 3) }]
+    add_inlines(mut result, move content)
+    result
+}
+
+// Join two runs of inlines as Pandoc's builder does: neighbouring text
+// merges, and a space next to a break disappears into it.
+priv fn add_inlines(mut out: Vec<Inline>, move items: Vec<Inline>) {
+    let first = true
+    for item in items {
+        if first {
+            add_inline(mut out, item.clone())
+            first = false
+        } else {
+            out.push(item.clone())
+        }
+    }
+}
+
+priv fn add_inline(mut out: Vec<Inline>, move item: Inline) {
+    if out.is_empty() {
+        out.push(move item)
+        return
+    }
+    let last = out.pop() ?? .Space
+    match last {
+        .Str { text } => if item is .Str { text: more } {
+            out.push(.Str { text: "$text$more" })
+            return
+        },
+        .Space => match item {
+            .Space | .SoftBreak | .LineBreak => {
+                out.push(move item)
+                return
+            }
+            _ => (),
+        },
+        .SoftBreak => match item {
+            .Space | .SoftBreak => {
+                out.push(.SoftBreak)
+                return
+            }
+            .LineBreak => {
+                out.push(.LineBreak)
+                return
+            }
+            _ => (),
+        },
+        .LineBreak => match item {
+            .Space | .SoftBreak => {
+                out.push(.LineBreak)
+                return
+            }
+            _ => (),
+        },
+        .Emph { inlines } => if item is .Emph { inlines: more } {
+            out.push(.Emph { inlines: joined_inlines(inlines, more) })
+            return
+        },
+        .Strong { inlines } => if item is .Strong { inlines: more } {
+            out.push(.Strong { inlines: joined_inlines(inlines, more) })
+            return
+        },
+        _ => (),
+    }
+    out.push(move last)
+    out.push(move item)
+}
+
+priv fn joined_inlines(first: Inlines, second: Inlines) -> Inlines {
+    let items = first.items.clone()
+    for item in second.items { items.push(item.clone()) }
+    Inlines { items: move items }
+}
+
+// Without the spaces and soft breaks at either end. A hard break stays.
+priv fn trimmed_inlines(move items: Vec<Inline>) -> Vec<Inline> {
+    let start: u64 = 0
+    while start < items.len() && is_break(items[start]) { start += 1 }
+    let end = items.len()
+    while end > start && is_break(items[end - 1]) { end -= 1 }
+    let kept: Vec<Inline> = []
+    for i in start..end { kept.push(items[i].clone()) }
+    kept
+}
+
+priv fn is_break(item: Inline) -> bool {
+    item is .Space || item is .SoftBreak
+}

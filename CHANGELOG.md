@@ -2,6 +2,16 @@
 
 Changes that affect people who use Transfusion. The newest release is first.
 
+## Unreleased (v0.7)
+
+### Added
+
+- `-f markdown` reads the first part of Pandoc's Markdown: paragraphs,
+  headings with identifiers and attributes, emphasis, code spans, escapes,
+  character references, line breaks and horizontal rules. Other syntax is
+  read as plain text for now, and `.md` files are still read as `gfm`.
+  See [Pandoc Markdown support](docs/markdown.md).
+
 ## Unreleased (v0.6)
 
 ### Changed, and may break scripts

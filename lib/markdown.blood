@@ -1,0 +1,466 @@
+namespace transfusion
+
+/// Read Pandoc's Markdown, as `pandoc -f markdown` does. This is a port of
+/// Pandoc's own reader and does not use the `md` package, because Pandoc's
+/// Markdown is a different grammar from CommonMark.
+///
+/// Tabs are expanded to four-column stops first, as the `pandoc` command does.
+pub fn read_markdown(source: str) -> Document {
+    let p = new_markdown(source)
+    let blocks = markdown_blocks(mut p)
+    Document { version: [1, 24], meta: Map.new(), blocks: move blocks }
+}
+
+// The parser's position and what it has seen. Each parsing function
+// either succeeds and moves `at`, or fails and leaves `at` where it was.
+priv struct Markdown {
+    chars: Vec<std.text.Char>,
+    at: u64,
+    // Where the latest word or closing emphasis ended. An underscore there
+    // is inside a word and cannot open emphasis.
+    last_word_end: u64,
+    // Whether a line ending continues the inlines. It ends a heading.
+    allow_breaks: bool,
+    // The heading identifiers in use.
+    identifiers: Map<str, bool>,
+    // For each length of code span, a stretch of text that is known to
+    // hold no closer, so that many lone backticks are not scanned many times.
+    code_failed: Vec<Pair<u64, u64>>,
+    // How many emphasis openers are being read, to bound recursion.
+    depth: u64,
+    // The named character references, filled when the first one is read.
+    entities: Map<str, str>,
+}
+
+// More nested emphasis than this is read as text.
+priv const MARKDOWN_DEPTH: u64 = 200
+
+// The value `peek` gives past the end. It is no character.
+priv const NO_CHAR: u32 = 0x110000
+
+priv fn new_markdown(source: str) -> Markdown {
+    let chars: Vec<std.text.Char> = []
+    let column: u64 = 0
+    for c in source.chars() {
+        if c == '\r' { continue }
+        if c == '\t' {
+            let width = 4 - column % 4
+            for _ in 0..width { chars.push(std.text.Char(0x20)) }
+            column += width
+            continue
+        }
+        column = if c == '\n' { 0 } else { column + 1 }
+        chars.push(c)
+    }
+    // Pandoc makes sure the input ends with blank lines.
+    let ending: u64 = 0
+    while ending < 3 && ending < chars.len() && chars[chars.len() - 1 - ending] == '\n' { ending += 1 }
+    for _ in ending..3 { chars.push(std.text.Char(0x0a)) }
+    Markdown {
+        chars: move chars, at: 0, last_word_end: NO_CHAR.to_u64(), allow_breaks: true,
+        identifiers: Map.new(), code_failed: [], depth: 0, entities: Map.new(),
+    }
+}
+
+priv fn peek(p: Markdown, offset: u64) -> u32 {
+    if p.at + offset < p.chars.len() { p.chars[p.at + offset] } else { NO_CHAR }
+}
+
+priv fn is_blank_char(c: u32) -> bool {
+    c == ' ' || c == '\t'
+}
+
+priv fn skip_spaces(mut p: Markdown) {
+    while is_blank_char(peek(p, 0)) { p.at += 1 }
+}
+
+// The rest of the line is blank. Consumes it with its line ending.
+priv fn blank_line(mut p: Markdown) -> bool {
+    let i = p.at
+    while i < p.chars.len() && is_blank_char(p.chars[i]) { i += 1 }
+    if i >= p.chars.len() || p.chars[i] != '\n' { return false }
+    p.at = i + 1
+    true
+}
+
+priv fn at_blank_line(p: Markdown) -> bool {
+    let i = p.at
+    while i < p.chars.len() && is_blank_char(p.chars[i]) { i += 1 }
+    i < p.chars.len() && p.chars[i] == '\n'
+}
+
+// One blank line or more.
+priv fn blank_lines(mut p: Markdown) -> bool {
+    if !blank_line(mut p) { return false }
+    while blank_line(mut p) {}
+    true
+}
+
+priv fn markdown_blocks(mut p: Markdown) -> Vec<Block> {
+    let blocks: Vec<Block> = []
+    while p.at < p.chars.len() {
+        let start = p.at
+        if blank_lines(mut p) { continue }
+        if setext_heading(mut p, mut blocks) || atx_heading(mut p, mut blocks) { continue }
+        if markdown_rule(mut p) {
+            blocks.push(.HorizontalRule)
+            continue
+        }
+        markdown_paragraph(mut p, mut blocks)
+        // Nothing reads this character. Pandoc would stop with an error.
+        if p.at == start { p.at += 1 }
+    }
+    blocks
+}
+
+// Inlines up to a blank line are a paragraph. Inlines that stop for
+// another reason are a plain block.
+priv fn markdown_paragraph(mut p: Markdown, mut blocks: Vec<Block>) {
+    let content: Vec<Inline> = []
+    while markdown_inline(mut p, mut content) {}
+    if content.is_empty() { return }
+    let inlines = Inlines { items: trimmed_inlines(move content) }
+    let after = p.at
+    if peek(p, 0) == '\n' {
+        p.at += 1
+        if blank_lines(mut p) {
+            blocks.push(.Para { inlines: move inlines })
+            return
+        }
+        p.at = after
+    }
+    blocks.push(.Plain { inlines: move inlines })
+}
+
+// Three or more of `*`, `-` or `_`, with spaces anywhere, alone on a line.
+priv fn markdown_rule(mut p: Markdown) -> bool {
+    let start = p.at
+    skip_spaces(mut p)
+    let mark = peek(p, 0)
+    if mark != '*' && mark != '-' && mark != '_' {
+        p.at = start
+        return false
+    }
+    let count: u64 = 0
+    while peek(p, 0) == mark || is_blank_char(peek(p, 0)) {
+        if peek(p, 0) == mark { count += 1 }
+        p.at += 1
+    }
+    if count < 3 || peek(p, 0) != '\n' {
+        p.at = start
+        return false
+    }
+    p.at += 1
+    blank_lines(mut p)
+    true
+}
+
+// `# Heading`, with optional closing marks and attributes.
+priv fn atx_heading(mut p: Markdown, mut blocks: Vec<Block>) -> bool {
+    let start = p.at
+    let level: i64 = 0
+    while peek(p, 0) == '#' {
+        level += 1
+        p.at += 1
+    }
+    // `#.` and `#)` start a list. Any other text must follow a space.
+    let next = peek(p, 0)
+    if level == 0 || !(is_blank_char(next) || next == '\n' || next == NO_CHAR) {
+        p.at = start
+        return false
+    }
+    skip_spaces(mut p)
+    let content: Vec<Inline> = []
+    let allowed = p.allow_breaks
+    p.allow_breaks = false
+    loop {
+        let here = p.at
+        let closing = atx_closing(mut p)
+        p.at = here
+        if closing is .Some(_) { break }
+        if !markdown_inline(mut p, mut content) { break }
+    }
+    p.allow_breaks = allowed
+    let .Some(attr) = atx_closing(mut p) else {
+        p.at = start
+        return false
+    }
+    push_heading(mut p, mut blocks, level, move attr, move content)
+    true
+}
+
+// The end of an ATX heading: closing marks, then attributes, then the end
+// of the line and any blank lines.
+priv fn atx_closing(mut p: Markdown) -> Option<Attr> {
+    let start = p.at
+    while peek(p, 0) == '#' { p.at += 1 }
+    skip_spaces(mut p)
+    let attr = markdown_attributes(mut p) ?? no_attr()
+    if !blank_lines(mut p) {
+        p.at = start
+        return .None
+    }
+    .Some(move attr)
+}
+
+// A line of text with a line of `=` or `-` under it.
+priv fn setext_heading(mut p: Markdown, mut blocks: Vec<Block>) -> bool {
+    let start = p.at
+    // Look at the next line before reading any inlines.
+    while peek(p, 0) != '\n' && peek(p, 0) != NO_CHAR { p.at += 1 }
+    p.at += 1
+    let underlined = setext_underline(mut p) > 0
+    p.at = start
+    if !underlined { return false }
+    skip_spaces(mut p)
+    let content: Vec<Inline> = []
+    let allowed = p.allow_breaks
+    p.allow_breaks = false
+    loop {
+        let here = p.at
+        let ending = setext_end(mut p)
+        p.at = here
+        if ending is .Some(_) { break }
+        if !markdown_inline(mut p, mut content) { break }
+    }
+    p.allow_breaks = allowed
+    let .Some(attr) = setext_end(mut p) else {
+        p.at = start
+        return false
+    }
+    let level = setext_underline(mut p)
+    if level == 0 {
+        p.at = start
+        return false
+    }
+    push_heading(mut p, mut blocks, level, move attr, move content)
+    true
+}
+
+priv fn setext_end(mut p: Markdown) -> Option<Attr> {
+    let start = p.at
+    let attr = markdown_attributes(mut p) ?? no_attr()
+    if !blank_lines(mut p) {
+        p.at = start
+        return .None
+    }
+    .Some(move attr)
+}
+
+// The level an underline gives, or zero when this line is not one.
+priv fn setext_underline(mut p: Markdown) -> i64 {
+    let start = p.at
+    let mark = peek(p, 0)
+    if mark != '=' && mark != '-' { return 0 }
+    while peek(p, 0) == mark { p.at += 1 }
+    if !blank_lines(mut p) {
+        p.at = start
+        return 0
+    }
+    if mark == '=' { 1 } else { 2 }
+}
+
+// A heading without an identifier gets one from its text, as Pandoc's
+// `registerHeader` gives it.
+priv fn push_heading(mut p: Markdown, mut blocks: Vec<Block>, level: i64, move attr: Attr, move content: Vec<Inline>) {
+    let items = trimmed_inlines(move content)
+    if attr.identifier.is_empty() {
+        let base = markdown_identifier(stringified(items))
+        if base.is_empty() { base = "section" }
+        let identifier = base.clone()
+        let number: u64 = 1
+        while p.identifiers.contains_str(identifier) && number <= 60000 {
+            identifier = "$base-$number"
+            number += 1
+        }
+        // Past 60,000 repeats Pandoc reuses the plain identifier.
+        if p.identifiers.contains_str(identifier) { identifier = move base }
+        attr.identifier = move identifier
+    }
+    p.identifiers.insert(attr.identifier.clone(), true)
+    blocks.push(.Header { heading: Triple { first: level, second: move attr, third: Inlines { items: move items } } })
+}
+
+// Pandoc's `textToIdentifier`: lower case, punctuation other than `_`, `-`
+// and `.` removed, white space turned to single hyphens, and everything
+// before the first letter dropped.
+priv fn markdown_identifier(text: str) -> str {
+    let result = ""
+    let pending = false
+    for c in std.text.lower(text).chars() {
+        if is_space_character(c) {
+            pending = true
+        } else if is_letter(c) || is_number(c) || c == '_' || c == '-' || c == '.' {
+            if result.is_empty() && !is_letter(c) { continue }
+            if pending && !result.is_empty() { result.push("-") }
+            pending = false
+            std.text.push_scalar(mut result, c)
+        }
+    }
+    result
+}
+
+// `{#id .class key=value}`. A `-` stands for the class `unnumbered`.
+priv fn markdown_attributes(mut p: Markdown) -> Option<Attr> {
+    let start = p.at
+    if peek(p, 0) != '{' { return .None }
+    p.at += 1
+    let attr = no_attr()
+    if !attribute_space(mut p) {
+        p.at = start
+        return .None
+    }
+    loop {
+        if !markdown_attribute(mut p, mut attr) { break }
+        if !attribute_space(mut p) {
+            p.at = start
+            return .None
+        }
+    }
+    if peek(p, 0) != '}' {
+        p.at = start
+        return .None
+    }
+    p.at += 1
+    .Some(move attr)
+}
+
+// Spaces with at most one line ending among them.
+priv fn attribute_space(mut p: Markdown) -> bool {
+    let start = p.at
+    skip_spaces(mut p)
+    if peek(p, 0) == '\n' { p.at += 1 }
+    skip_spaces(mut p)
+    if peek(p, 0) == '\n' {
+        p.at = start
+        return false
+    }
+    true
+}
+
+priv fn is_name_char(c: u32) -> bool {
+    c != NO_CHAR && (is_alphanumeric(c) || c == '-' || c == '_' || c == ':' || c == '.')
+}
+
+// A letter, then letters, digits and `-_:.`.
+priv fn markdown_attribute_name(mut p: Markdown) -> Option<str> {
+    let first = peek(p, 0)
+    if !is_letter_code(first) { return .None }
+    let start = p.at
+    p.at += 1
+    while is_name_char(peek(p, 0)) { p.at += 1 }
+    .Some(template_text(p.chars[start..p.at]))
+}
+
+priv fn markdown_attribute(mut p: Markdown, mut attr: Attr) -> bool {
+    let start = p.at
+    let c = peek(p, 0)
+    if c == '#' {
+        p.at += 1
+        let from = p.at
+        while is_name_char(peek(p, 0)) { p.at += 1 }
+        if p.at > from {
+            attr.identifier = template_text(p.chars[from..p.at])
+            return true
+        }
+    } else if c == '.' {
+        p.at += 1
+        if markdown_attribute_name(mut p) is .Some(name) {
+            attr.classes.push(move name)
+            return true
+        }
+    } else if c == '-' {
+        p.at += 1
+        attr.classes.push("unnumbered")
+        return true
+    } else if markdown_attribute_name(mut p) is .Some(key) {
+        if peek(p, 0) == '=' {
+            p.at += 1
+            let value = attribute_value_text(mut p)
+            if key == "id" {
+                attr.identifier = move value
+            } else if key == "class" {
+                for word in value.split_whitespace() { attr.classes.push(word.clone()) }
+            } else {
+                attr.attributes.push(Pair { first: move key, second: move value })
+            }
+            return true
+        }
+    }
+    p.at = start
+    false
+}
+
+// A quoted value, or a bare one that ends at a space or the brace.
+priv fn attribute_value_text(mut p: Markdown) -> str {
+    let quote = peek(p, 0)
+    if quote == '"' || quote == '\'' {
+        let start = p.at
+        p.at += 1
+        // Pandoc does not accept a space right after the quote.
+        let first = peek(p, 0)
+        if first != NO_CHAR && !is_space_code(first) {
+            let value = ""
+            let found = false
+            while p.at < p.chars.len() {
+                if peek(p, 0) == quote && !value.is_empty() {
+                    p.at += 1
+                    found = true
+                    break
+                }
+                if !literal_char(mut p, mut value) { break }
+            }
+            if found { return value }
+        }
+        p.at = start
+        if peek(p, 1) == quote {
+            p.at += 2
+            return ""
+        }
+    }
+    let value = ""
+    loop {
+        let c = peek(p, 0)
+        if c == NO_CHAR || c == ' ' || c == '\t' || c == '\n' || c == '}' { break }
+        if c == '\\' {
+            if escaped_char(mut p) is .Some(escaped) {
+                std.text.push_scalar(mut value, escaped)
+                continue
+            }
+        }
+        std.text.push_scalar(mut value, std.text.Char(c))
+        p.at += 1
+    }
+    value
+}
+
+// Pandoc's `litChar`: an escaped character, a character reference, or any
+// character. A line ending counts as a space unless a blank line follows.
+priv fn literal_char(mut p: Markdown, mut text: str) -> bool {
+    let c = peek(p, 0)
+    if c == NO_CHAR { return false }
+    if c == '\\' {
+        if escaped_char(mut p) is .Some(escaped) {
+            std.text.push_scalar(mut text, escaped)
+            return true
+        }
+    }
+    if c == '&' {
+        if character_reference(mut p) is .Some(decoded) {
+            text.push(decoded)
+            return true
+        }
+    }
+    if c == '\n' {
+        p.at += 1
+        if at_blank_line(p) {
+            p.at -= 1
+            return false
+        }
+        text.push(" ")
+        return true
+    }
+    std.text.push_scalar(mut text, std.text.Char(c))
+    p.at += 1
+    true
+}
