@@ -1,0 +1,7 @@
+/// `html5`: an HTML tokenizer that follows the WHATWG tokenization rules.
+/// Pure Blood: no dependencies, no I/O, no FFI.
+Package {
+    name: "html5"
+    caps: []
+    test_caps: [.Fs]
+}
