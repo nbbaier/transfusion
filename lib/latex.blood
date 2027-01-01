@@ -22,7 +22,7 @@ pub fn render_latex_with(doc: Document, options: WriterOptions) -> str {
 /// entry is a sentence for the person who wrote the document. Check this
 /// before `render_latex`, which writes the document all the same.
 pub fn latex_problems(doc: Document) -> Vec<str> {
-    let state = new_latex(WriterOptions { wrap: .None, columns: 0 })
+    let state = new_latex(WriterOptions { mathjax: MATHJAX_URL, wrap: .None, columns: 0 })
     for leaf in meta_leaves(doc.meta) {
         match leaf {
             .Inlines { items } => { let _ = latex_inline_items(items, mut state) }
