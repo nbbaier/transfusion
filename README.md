@@ -95,6 +95,29 @@ packages and macros your document must load. [Typst output](docs/typst.md)
 explains why math stays TeX source for now. Use trusted input because raw
 LaTeX and Typst pass through unchanged.
 
+## Convert files
+
+<!-- File arguments and format inference in cli/main.blood -->
+Name input files and an output file as in Pandoc. Several inputs are read
+in order as one document, and `-` is standard input.
+
+```sh
+./transfusion intro.md menu.md -o menu.html
+./transfusion menu.md -o menu.tex
+./transfusion menu.md -t typst
+```
+
+Without `-f` or `-t`, the file extension chooses the format, and files
+are converted to HTML when nothing else says. Two things differ from
+Pandoc:
+
+- Markdown files (`.md`, `.markdown`, `.txt` and Pandoc's other Markdown
+  extensions) are read as `gfm`. Pandoc reads them as its own Markdown,
+  which is planned for v0.7. An unknown extension also falls back to `gfm`.
+- With no file arguments and no options, Transfusion stays a JSON filter.
+  A single argument without a dot or slash is taken as the format name
+  Pandoc passes to a filter, so name such a file `./notes`.
+
 ## Fill a template
 
 <!-- Template engine in lib/template*.blood and lib/standalone.blood -->

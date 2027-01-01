@@ -37,7 +37,7 @@ partial names, and raw content in the document passes through unchanged.
 | `-V KEY=VALUE` (`--variable`) | A variable that is used as written and wins over metadata of the same name. A repeated key makes a list |
 | `body` | The document body, unless a variable or field has that name |
 | `meta-json` | The metadata as JSON |
-| `sourcefile`, `outputfile` | `-`, because input and output are standard streams |
+| `sourcefile`, `outputfile` | The input files as a list and the output file, or `-` for standard streams |
 
 `KEY:VALUE` works like `KEY=VALUE`. A key alone is set to `true`.
 

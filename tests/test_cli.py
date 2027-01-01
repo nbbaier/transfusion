@@ -99,9 +99,8 @@ class Options(unittest.TestCase):
             (["-f", "html"], b"Unknown input format: html"),
             (["-t", "commonmark"], b"Unknown output format: commonmark"),
             (["--to="], b"Unknown output format: "),
-            (["-t"], b"Missing format after -t"),
-            (["-t", "html", "html"], b"Unexpected argument: html"),
-            (["html", "latex"], b"Unexpected argument: latex"),
+            (["-t"], b"Missing value after -t"),
+            (["-o"], b"Missing value after -o"),
         ]:
             with self.subTest(args=args):
                 result = self.run_cli(*args)
