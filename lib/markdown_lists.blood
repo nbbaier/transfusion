@@ -1,0 +1,639 @@
+namespace transfusion
+
+// Read `text` as blocks of their own, as Pandoc reads the text of a list
+// item or a block quote.
+priv fn blocks_from(mut p: Markdown, text: Vec<std.text.Char>) -> Vec<Block> {
+    let at = p.at
+    let base = p.base
+    let chunk = p.chunk
+    let word = p.last_word_end
+    let memo = std.mem.take(mut p.code_failed)
+    p.base = p.chars.len()
+    for c in text { p.chars.push(c) }
+    p.at = p.base
+    p.chunks += 1
+    p.chunk = p.chunks
+    p.nesting += 1
+    p.depth += 1
+    p.last_word_end = NOWHERE
+    let blocks = markdown_blocks(mut p)
+    p.chars.truncate(p.base)
+    p.at = at
+    p.base = base
+    p.chunk = chunk
+    p.nesting -= 1
+    p.depth -= 1
+    p.code_failed = move memo
+    p.last_word_end = word
+    blocks
+}
+
+// Whether `count` spaces are here.
+priv fn has_spaces(p: Markdown, count: u64) -> bool {
+    for i in 0..count {
+        if peek(p, i) != ' ' { return false }
+    }
+    true
+}
+
+// Move the rest of the line, with its line ending, to `text`. Fails on a
+// last line that has no line ending.
+priv fn take_line(mut p: Markdown, mut text: Vec<std.text.Char>) -> bool {
+    let end = p.at
+    while end < p.chars.len() && p.chars[end] != '\n' { end += 1 }
+    if end >= p.chars.len() { return false }
+    for i in p.at..end + 1 { text.push(p.chars[i]) }
+    p.at = end + 1
+    true
+}
+
+// Up to three spaces that do not make the line an indented one.
+priv fn margin(mut p: Markdown) -> bool {
+    let count: u64 = 0
+    while count < 3 && peek(p, count) == ' ' { count += 1 }
+    if peek(p, count) == ' ' { return false }
+    p.at += count
+    true
+}
+
+// After a list marker: a space or the end of the line, then up to three
+// more spaces unless even more follow, which are then left as indentation.
+priv fn after_marker(mut p: Markdown) -> bool {
+    if peek(p, 0) == ' ' {
+        p.at += 1
+    } else if peek(p, 0) != '\n' {
+        return false
+    }
+    let more: u64 = 0
+    while more < 3 && peek(p, more) == ' ' { more += 1 }
+    if peek(p, more) != ' ' { p.at += more }
+    true
+}
+
+// `-`, `*` or `+` as a list marker. A horizontal rule is not one.
+priv fn bullet_start(mut p: Markdown) -> bool {
+    let start = p.at
+    if margin(mut p) {
+        let c = peek(p, 0)
+        if c == '-' || c == '*' || c == '+' {
+            let here = p.at
+            let rule = markdown_rule(mut p)
+            p.at = here + 1
+            if !rule && after_marker(mut p) { return true }
+        }
+    }
+    p.at = start
+    false
+}
+
+// `:` or `~`, which start a definition.
+priv fn definition_start(mut p: Markdown) -> bool {
+    let start = p.at
+    if margin(mut p) {
+        let c = peek(p, 0)
+        if c == ':' || c == '~' {
+            p.at += 1
+            if after_marker(mut p) { return true }
+        }
+    }
+    p.at = start
+    false
+}
+
+// The number, style and delimiter of an ordered list marker.
+@derive(Copy)
+priv struct Marker {
+    number: i64,
+    style: ListNumberStyle,
+    delim: ListNumberDelim,
+}
+
+// An ordered list marker with the spaces after it. With `expected`, the
+// marker of a list that has begun: it must keep the style and delimiter,
+// though `#` can stand for any number.
+priv fn ordered_start(mut p: Markdown, expected: Option<Marker>) -> Option<Marker> {
+    let start = p.at
+    if margin(mut p) {
+        // `p. 5` is a page number.
+        let page = peek(p, 0) == 'p' && peek(p, 1) == '.' && is_blank_char(peek(p, 2)) && is_digit(peek(p, 3))
+        if !page {
+            let found = if expected is .Some(list) { expected_marker(mut p, list) } else { any_marker(mut p) }
+            if found is .Some(marker) {
+                let space = peek(p, 0) == ' '
+                if after_marker_checked(mut p, marker, space) { return .Some(marker) }
+            }
+        }
+    }
+    p.at = start
+    .None
+}
+
+// A capital letter and a period may be an initial, as in "B. Russell",
+// so two spaces must follow it.
+priv fn after_marker_checked(mut p: Markdown, marker: Marker, space: bool) -> bool {
+    let here = p.at
+    if !after_marker(mut p) { return false }
+    let initial = marker.delim == .Period && (marker.style == .UpperAlpha || (marker.style == .UpperRoman && is_roman_unit(marker.number)))
+    if initial && space {
+        let next = peek_at(p, here + 1)
+        if next != ' ' && next != '\n' { return false }
+    }
+    true
+}
+
+priv fn peek_at(p: Markdown, at: u64) -> u32 {
+    if at < p.chars.len() { p.chars[at] } else { NO_CHAR }
+}
+
+priv fn is_roman_unit(number: i64) -> bool {
+    number == 1 || number == 5 || number == 10 || number == 50 || number == 100 || number == 500 || number == 1000
+}
+
+priv fn is_digit(c: u32) -> bool {
+    c >= '0' && c <= '9'
+}
+
+priv fn is_lower_letter(c: u32) -> bool {
+    c >= 'a' && c <= 'z'
+}
+
+priv fn is_upper_letter(c: u32) -> bool {
+    c >= 'A' && c <= 'Z'
+}
+
+// The delimiter after a number, when one is here.
+priv fn marker_delim(mut p: Markdown, style: ListNumberStyle, open: bool) -> Option<ListNumberDelim> {
+    let c = peek(p, 0)
+    if c == '.' {
+        p.at += 1
+        return .Some(if style == .DefaultStyle { .DefaultDelim } else { .Period })
+    }
+    if c == ')' {
+        p.at += 1
+        return .Some(if open { .TwoParens } else { .OneParen })
+    }
+    .None
+}
+
+// Any ordered list marker: `1.`, `a)`, `(iv)`, `#.` and so on. A single
+// letter is a letter, except `i` and `I`, which are the number one.
+priv fn any_marker(mut p: Markdown) -> Option<Marker> {
+    let start = p.at
+    let open = peek(p, 0) == '('
+    if open { p.at += 1 }
+    let from = p.at
+    let c = peek(p, 0)
+    let tries: u64 = if c == '@' || c == '#' { 1 } else if is_digit(c) { 2 } else if is_lower_letter(c) || is_upper_letter(c) { 3 } else { 0 }
+    for attempt in 0..tries {
+        p.at = from
+        let number: Option<Pair<i64, ListNumberStyle>> = .None
+        if c == '@' {
+            number = example_number(mut p)
+        } else if c == '#' {
+            p.at += 1
+            number = .Some(Pair { first: 1, second: .DefaultStyle })
+        } else if is_digit(c) {
+            number = if attempt == 0 { example_number(mut p) } else { decimal_number(mut p) }
+        } else if attempt == 0 {
+            if c == 'i' || c == 'I' {
+                p.at += 1
+                number = .Some(Pair { first: 1, second: if c == 'i' { .LowerRoman } else { .UpperRoman } })
+            }
+        } else if attempt == 1 {
+            p.at += 1
+            let style: ListNumberStyle = if is_lower_letter(c) { .LowerAlpha } else { .UpperAlpha }
+            let first: u32 = if is_lower_letter(c) { 'a' } else { 'A' }
+            number = .Some(Pair { first: (c - first + 1).to_i64(), second: style })
+        } else if roman_number(mut p, is_upper_letter(c)) is .Some(value) {
+            number = .Some(Pair { first: value, second: if is_lower_letter(c) { .LowerRoman } else { .UpperRoman } })
+        }
+        if number is .Some(found) {
+            if marker_delim(mut p, found.second, open) is .Some(delim) {
+                return .Some(Marker { number: found.first, style: found.second, delim })
+            }
+        }
+    }
+    p.at = start
+    .None
+}
+
+// The marker of a further item in a list of a known style.
+priv fn expected_marker(mut p: Markdown, list: Marker) -> Option<Marker> {
+    let start = p.at
+    if list.delim == .TwoParens {
+        if peek(p, 0) != '(' { return .None }
+        p.at += 1
+    }
+    let number: Option<i64> = .None
+    let c = peek(p, 0)
+    if c == '#' {
+        p.at += 1
+        number = .Some(1)
+    } else {
+        match list.style {
+            .DefaultStyle | .Decimal => if decimal_number(mut p) is .Some(found) { number = .Some(found.first) },
+            .Example => if example_number(mut p) is .Some(found) { number = .Some(found.first) },
+            .UpperRoman => number = roman_number(mut p, true),
+            .LowerRoman => number = roman_number(mut p, false),
+            .UpperAlpha => if is_upper_letter(c) {
+                p.at += 1
+                number = .Some((c - 'A' + 1).to_i64())
+            },
+            .LowerAlpha => if is_lower_letter(c) {
+                p.at += 1
+                number = .Some((c - 'a' + 1).to_i64())
+            },
+        }
+    }
+    let closing: u32 = if list.delim == .DefaultDelim || list.delim == .Period { '.' } else { ')' }
+    if number is .Some(value) {
+        if peek(p, 0) == closing {
+            p.at += 1
+            return .Some(Marker { number: value, style: list.style, delim: list.delim })
+        }
+    }
+    p.at = start
+    .None
+}
+
+// Digits. A number too large for 64 bits wraps around, as in Pandoc.
+priv fn decimal_number(mut p: Markdown) -> Option<Pair<i64, ListNumberStyle>> {
+    if !is_digit(peek(p, 0)) { return .None }
+    let value: u64 = 0
+    while is_digit(peek(p, 0)) {
+        value = value.wrapping_mul(10).wrapping_add((peek(p, 0) - '0').to_u64())
+        p.at += 1
+    }
+    let half: u64 = 0x8000000000000000
+    let number: i64 = if value < half { value.to_i64() } else { (value - half).to_i64() - 0x4000000000000000 - 0x4000000000000000 }
+    .Some(Pair { first: number, second: .Decimal })
+}
+
+// `@` or `@label`, with an optional number before it: an example list
+// marker. Its number is given when the list is built.
+priv fn example_number(mut p: Markdown) -> Option<Pair<i64, ListNumberStyle>> {
+    let start = p.at
+    while is_digit(peek(p, 0)) { p.at += 1 }
+    if peek(p, 0) != '@' {
+        p.at = start
+        return .None
+    }
+    p.at += 1
+    loop {
+        let c = peek(p, 0)
+        let next = peek(p, 1)
+        if c != NO_CHAR && is_alphanumeric(c) {
+            p.at += 1
+        } else if (c == '_' || c == '-') && next != NO_CHAR && is_alphanumeric(next) {
+            p.at += 2
+        } else {
+            break
+        }
+    }
+    .Some(Pair { first: 1, second: .Example })
+}
+
+// A roman numeral, read greedily from the thousands down.
+priv fn roman_number(mut p: Markdown, upper: bool) -> Option<i64> {
+    let start = p.at
+    let shift: u32 = if upper { 0 } else { 32 }
+    let one: u32 = 'I' + shift
+    let five: u32 = 'V' + shift
+    let ten: u32 = 'X' + shift
+    let fifty: u32 = 'L' + shift
+    let hundred: u32 = 'C' + shift
+    let five_hundred: u32 = 'D' + shift
+    let thousand: u32 = 'M' + shift
+    let total: i64 = 0
+    while peek(p, 0) == thousand {
+        total += 1000
+        p.at += 1
+    }
+    total += roman_pair(mut p, hundred, thousand, 900)
+    total += roman_one(mut p, five_hundred, 500)
+    total += roman_pair(mut p, hundred, five_hundred, 400)
+    while peek(p, 0) == hundred {
+        total += 100
+        p.at += 1
+    }
+    total += roman_pair(mut p, ten, hundred, 90)
+    total += roman_one(mut p, fifty, 50)
+    total += roman_pair(mut p, ten, fifty, 40)
+    while peek(p, 0) == ten {
+        total += 10
+        p.at += 1
+    }
+    total += roman_pair(mut p, one, ten, 9)
+    total += roman_one(mut p, five, 5)
+    total += roman_pair(mut p, one, five, 4)
+    while peek(p, 0) == one {
+        total += 1
+        p.at += 1
+    }
+    if total == 0 {
+        p.at = start
+        return .None
+    }
+    .Some(total)
+}
+
+priv fn roman_pair(mut p: Markdown, first: u32, second: u32, value: i64) -> i64 {
+    if peek(p, 0) != first || peek(p, 1) != second { return 0 }
+    p.at += 2
+    value
+}
+
+priv fn roman_one(mut p: Markdown, letter: u32, value: i64) -> i64 {
+    if peek(p, 0) != letter { return 0 }
+    p.at += 1
+    value
+}
+
+// Whether a list item or a definition starts here. Nothing is read.
+priv fn at_list_start(mut p: Markdown) -> bool {
+    let at = p.at
+    let found = bullet_start(mut p) || ordered_start(mut p, .None) is .Some(_) || definition_start(mut p)
+    p.at = at
+    found
+}
+
+// One list item: the marker, the lines that belong to the item, and
+// those lines read as blocks. A line belongs to the item when it is
+// indented by the marker's width, or when it just goes on with a
+// paragraph and does not start a list item itself.
+priv fn list_item(mut p: Markdown, expected: Option<Marker>) -> Option<Vec<Block>> {
+    let start = p.at
+    if expected is .Some(_) {
+        if ordered_start(mut p, expected) is .None { return .None }
+    } else if !bullet_start(mut p) {
+        return .None
+    }
+    let indent = p.at - start
+    let text: Vec<std.text.Char> = []
+    if !take_line(mut p, mut text) {
+        p.at = start
+        return .None
+    }
+    // The rest of the first paragraph.
+    loop {
+        if at_list_start(mut p) || at_blank_line(p) { break }
+        let here = p.at
+        let indented = has_spaces(p, indent)
+        if indented {
+            p.at += indent
+            skip_spaces(mut p)
+            let nested = at_list_start(mut p)
+            p.at = here
+            if nested { break }
+            p.at += indent
+        }
+        if !take_line(mut p, mut text) {
+            p.at = here
+            break
+        }
+    }
+    while blank_line(mut p) { text.push(std.text.Char(0x0a)) }
+    // Further blocks of the item, each run starting with an indented line.
+    loop {
+        let here = p.at
+        if at_blank_line(p) || !has_spaces(p, indent) { break }
+        p.at += indent
+        if !take_line(mut p, mut text) {
+            p.at = here
+            break
+        }
+        loop {
+            let line = p.at
+            if at_blank_line(p) { break }
+            if has_spaces(p, indent) {
+                p.at += indent
+            } else if at_list_start(mut p) {
+                break
+            }
+            if !take_line(mut p, mut text) {
+                p.at = line
+                break
+            }
+        }
+        while blank_line(mut p) { text.push(std.text.Char(0x0a)) }
+    }
+    let outer = p.in_list
+    p.in_list = true
+    let blocks = blocks_from(mut p, text)
+    p.in_list = outer
+    .Some(move blocks)
+}
+
+// A list with `-`, `*` or `+` markers. They may be mixed.
+priv fn bullet_list(mut p: Markdown) -> Option<Block> {
+    if p.depth >= MARKDOWN_DEPTH { return .None }
+    let items: Vec<Blocks> = []
+    loop {
+        let .Some(item) = list_item(mut p, .None) else { break }
+        items.push(Blocks { items: move item })
+    }
+    if items.is_empty() { return .None }
+    .Some(.BulletList { items: move items })
+}
+
+// A numbered list. The first marker gives the start number, the style
+// and the delimiter, and the other items must keep the last two. Inside
+// a list item a list must start at one.
+priv fn ordered_list(mut p: Markdown) -> Option<Block> {
+    if p.depth >= MARKDOWN_DEPTH { return .None }
+    let start = p.at
+    let .Some(first) = ordered_start(mut p, .None) else { return .None }
+    p.at = start
+    if (p.in_list && first.number != 1) || first.style == .Example { return .None }
+    let items: Vec<Blocks> = []
+    loop {
+        let .Some(item) = list_item(mut p, .Some(first)) else { break }
+        items.push(Blocks { items: move item })
+    }
+    if items.is_empty() {
+        p.at = start
+        return .None
+    }
+    let attributes = ListAttributes { values: Triple { first: first.number, second: first.style, third: first.delim } }
+    .Some(.OrderedList { list: Pair { first: attributes, second: move items } })
+}
+
+// `>` with an optional space, as the start of a quoted line.
+priv fn quote_start(mut p: Markdown) -> bool {
+    let start = p.at
+    if margin(mut p) && peek(p, 0) == '>' {
+        p.at += 1
+        if peek(p, 0) == ' ' { p.at += 1 }
+        return true
+    }
+    p.at = start
+    false
+}
+
+// Lines that start with `>`, and the lines that go on with their
+// paragraphs, read as blocks without the marks.
+priv fn block_quote(mut p: Markdown) -> Option<Block> {
+    if p.depth >= MARKDOWN_DEPTH { return .None }
+    let start = p.at
+    if !quote_start(mut p) { return .None }
+    let text: Vec<std.text.Char> = []
+    loop {
+        // One marked line, with the unmarked lines that follow it.
+        loop {
+            while peek(p, 0) != '\n' && peek(p, 0) != NO_CHAR {
+                text.push(std.text.Char(peek(p, 0)))
+                p.at += 1
+            }
+            let here = p.at
+            let unused: Vec<Inline> = []
+            let goes_on = line_ending(mut p, mut unused)
+            if goes_on {
+                let mark = p.at
+                let marked = quote_start(mut p)
+                p.at = mark
+                if !marked {
+                    text.push(std.text.Char(0x0a))
+                    continue
+                }
+            }
+            p.at = here
+            break
+        }
+        let here = p.at
+        if peek(p, 0) == '\n' {
+            p.at += 1
+            if quote_start(mut p) {
+                text.push(std.text.Char(0x0a))
+                continue
+            }
+        }
+        p.at = here
+        break
+    }
+    if peek(p, 0) == '\n' {
+        p.at += 1
+    } else if p.at < p.chars.len() {
+        p.at = start
+        return .None
+    }
+    blank_lines(mut p)
+    text.push(std.text.Char(0x0a))
+    text.push(std.text.Char(0x0a))
+    let blocks = blocks_from(mut p, text)
+    .Some(.BlockQuote { blocks: Blocks { items: move blocks } })
+}
+
+// Lines indented by four spaces are code. Blank lines between them
+// belong to it.
+priv fn indented_code(mut p: Markdown) -> Option<Block> {
+    let text: Vec<std.text.Char> = []
+    loop {
+        let here = p.at
+        let blanks: u64 = 0
+        // A line of spaces that is long enough is a line of code.
+        if !has_spaces(p, 4) {
+            while blank_line(mut p) { blanks += 1 }
+        }
+        if !has_spaces(p, 4) || (blanks > 0 && text.is_empty()) {
+            p.at = here
+            break
+        }
+        let line: Vec<std.text.Char> = []
+        p.at += 4
+        if !take_line(mut p, mut line) {
+            p.at = here
+            break
+        }
+        for _ in 0..blanks { text.push(std.text.Char(0x0a)) }
+        for c in line { text.push(c) }
+    }
+    if text.is_empty() { return .None }
+    blank_lines(mut p)
+    let end = text.len()
+    while end > 0 && text[end - 1] == '\n' { end -= 1 }
+    .Some(.CodeBlock { content: Pair { first: no_attr(), second: template_text(text[0..end]) } })
+}
+
+// `[ ]` and `[x]` at the start of an item are check boxes.
+priv fn with_check_box(move blocks: Vec<Block>) -> Vec<Block> {
+    let out: Vec<Block> = []
+    for i in 0..blocks.len() {
+        let block = blocks[i]
+        if i == 0 {
+            if block is .Plain { inlines } {
+                out.push(.Plain { inlines: Inlines { items: check_box(inlines.items) } })
+                continue
+            }
+            if block is .Para { inlines } {
+                out.push(.Para { inlines: Inlines { items: check_box(inlines.items) } })
+                continue
+            }
+        }
+        out.push(block.clone())
+    }
+    out
+}
+
+priv fn check_box(items: [Inline]) -> Vec<Inline> {
+    let taken: u64 = 0
+    let box = ""
+    if items.len() >= 3 && is_word(items[0], "[") && items[1] is .Space && is_word(items[2], "]") {
+        taken = 3
+        box = "\u{2610}"
+    } else if items.len() >= 1 && is_word(items[0], "[ ]") {
+        taken = 1
+        box = "\u{2610}"
+    } else if items.len() >= 1 && (is_word(items[0], "[x]") || is_word(items[0], "[X]")) {
+        taken = 1
+        box = "\u{2612}"
+    }
+    // The box must be the whole text or be followed by a space.
+    if taken > 0 && items.len() > taken && !(items[taken] is .Space) { taken = 0 }
+    let out: Vec<Inline> = []
+    if taken > 0 { out.push(.Str { text: move box }) }
+    for i in taken..items.len() { out.push(items[i].clone()) }
+    out
+}
+
+priv fn is_word(item: Inline, text: str) -> bool {
+    if item is .Str { text: found } { return found == text }
+    false
+}
+
+// Pandoc's `compactify`: a list is tight when no item holds a
+// paragraph, apart from one that ends the last item. In any other list
+// every item's plain text becomes a paragraph.
+priv fn compact_items(move items: Vec<Blocks>) -> Vec<Blocks> {
+    if items.is_empty() { return items }
+    let paragraphs: u64 = 0
+    for item in items {
+        for block in item.items {
+            if block is .Para { inlines: _ } { paragraphs += 1 }
+        }
+    }
+    if paragraphs == 0 { return items }
+    let last = items[items.len() - 1].items
+    let out: Vec<Blocks> = []
+    if paragraphs == 1 && !last.is_empty() {
+        if last[last.len() - 1] is .Para { inlines } {
+            for i in 0..items.len() - 1 { out.push(items[i].clone()) }
+            let blocks: Vec<Block> = []
+            for i in 0..last.len() - 1 { blocks.push(last[i].clone()) }
+            blocks.push(.Plain { inlines: inlines.clone() })
+            out.push(Blocks { items: move blocks })
+            return out
+        }
+    }
+    for item in items {
+        let blocks: Vec<Block> = []
+        for block in item.items {
+            if block is .Plain { inlines } {
+                blocks.push(.Para { inlines: inlines.clone() })
+            } else {
+                blocks.push(block.clone())
+            }
+        }
+        out.push(Blocks { items: move blocks })
+    }
+    out
+}

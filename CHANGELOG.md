@@ -15,6 +15,9 @@ Changes that affect people who use Transfusion. The newest release is first.
   definitions, links to headings by their text, autolinks, figures,
   bracketed spans, attributes on links, images and code, strikeout,
   superscript and subscript, and smart punctuation.
+- `-f markdown` reads bullet lists, ordered lists with their start
+  number, style and delimiter, check boxes, block quotes and indented
+  code, with Pandoc's rules for indentation and for tight and loose lists.
 
 ## Unreleased (v0.6)
 

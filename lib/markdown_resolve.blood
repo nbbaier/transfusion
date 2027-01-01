@@ -11,10 +11,20 @@ priv fn resolved_blocks(p: Markdown, move blocks: Vec<Block>) -> Vec<Block> {
             .Header { heading } => out.push(.Header {
                 heading: Triple { first: heading.first, second: heading.second.clone(), third: Inlines { items: resolved_text(p, heading.third.items) } },
             }),
+            .BlockQuote { blocks: inner } => out.push(.BlockQuote { blocks: Blocks { items: resolved_blocks(p, inner.items.clone()) } }),
+            .BulletList { items } => out.push(.BulletList { items: resolved_items(p, items) }),
+            .OrderedList { list } => out.push(.OrderedList { list: Pair { first: list.first, second: resolved_items(p, list.second) } }),
             _ => out.push(block.clone()),
         }
     }
     out
+}
+
+// A list's items, with check boxes, and tight or loose as a whole.
+priv fn resolved_items(p: Markdown, items: [Blocks]) -> Vec<Blocks> {
+    let out: Vec<Blocks> = []
+    for item in items { out.push(Blocks { items: with_check_box(resolved_blocks(p, item.items.clone())) }) }
+    compact_items(move out)
 }
 
 priv fn resolved_text(p: Markdown, items: [Inline]) -> Vec<Inline> {

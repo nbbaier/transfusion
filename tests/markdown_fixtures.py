@@ -22,8 +22,7 @@ UNBUILT = (
     "raw_tex", "raw_html", "tex_math_dollars", "latex_macros", "fenced_code_blocks",
     "fenced_code_attributes", "backtick_code_blocks", "raw_attribute",
     "markdown_in_html_blocks", "native_divs", "fenced_divs", "native_spans",
-    "fancy_lists", "startnum", "definition_lists", "example_lists", "blank_before_blockquote",
-    "task_lists", "line_blocks",
+    "definition_lists", "example_lists", "line_blocks",
 )
 
 # The format name that makes Pandoc read what Transfusion reads today.

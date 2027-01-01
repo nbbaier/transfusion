@@ -134,7 +134,7 @@ priv fn markdown_space(mut p: Markdown, mut out: Vec<Inline>) {
 priv fn line_ending(mut p: Markdown, mut out: Vec<Inline>) -> bool {
     if peek(p, 0) != '\n' || !p.allow_breaks { return false }
     p.at += 1
-    if at_blank_line(p) {
+    if at_blank_line(p) || (p.in_list && at_list_start(mut p)) {
         p.at -= 1
         return false
     }
@@ -230,6 +230,10 @@ priv fn code_span(mut p: Markdown) -> Option<Inline> {
             p.at += run
         } else if c == '\n' {
             p.at += 1
+            if p.in_list && at_list_start(mut p) {
+                p.at = start
+                return .None
+            }
             if at_blank_line(p) || p.at >= p.chars.len() {
                 while p.code_failed.len() <= ticks { p.code_failed.push(Pair { first: 0, second: 0 }) }
                 p.code_failed[ticks] = Pair { first: start, second: p.at }
