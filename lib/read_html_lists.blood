@@ -63,7 +63,10 @@ priv fn rh_item(mut current: HtmlBlocks, identifier: Option<str>) -> Blocks {
         if !blocks.is_empty() && blocks[0] is .Plain { inlines } {
             blocks[0] = .Plain { inlines: Inlines { items: [.Span { content: Pair { first: move attr, second: inlines.clone() } }] } }
         } else {
-            blocks = [.Div { division: Pair { first: move attr, second: Blocks { items: move blocks } } }]
+            // The item's blocks are settled first, so that an identifier
+            // does not change which of them are paragraphs.
+            let inner = rh_fix_plains(blocks, true)
+            blocks = [.Div { division: Pair { first: move attr, second: Blocks { items: move inner } } }]
         }
     }
     Blocks { items: rh_fix_plains(blocks, true) }
