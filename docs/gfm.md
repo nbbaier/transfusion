@@ -174,7 +174,7 @@ items and other definitions, lines that go on with a note, references
 in code, links and tables, and notes in notes. To add a case, add its
 source to the file and run `python3 -B tests/footnote_fixtures.py`.
 
-Metadata has a fixture too and 65 short
+Metadata has a fixture too and 67 short
 [cases](../tests/fixtures/gfm/metadata-cases.json), stored with the
 metadata and blocks that Pandoc reads, or with its exit code where it
 refuses the YAML. Rebuild them with
