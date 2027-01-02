@@ -14,7 +14,9 @@ pub fn read_markdown(source: str) -> Document fails { MacroLoop, BadMetadata } {
 
 /// Read Pandoc's Markdown as [[read_markdown]] does, with options.
 pub fn read_markdown_with(source: str, options: MarkdownOptions) -> Document fails { MacroLoop, BadMetadata } {
-    let p = new_markdown(source)
+    // Pandoc drops a byte-order mark at the start of the text.
+    let text = if source.starts_with("\u{feff}") { source[3..source.len()].clone() } else { source.clone() }
+    let p = new_markdown(text)
     p.columns = options.columns
     p.x = extensions_without(options.disabled)
     title_block(mut p)

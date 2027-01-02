@@ -308,3 +308,9 @@ test "a macro that expands to itself is a failure" {
     assert name == "a"
     assert doc.blocks.is_empty()
 }
+
+test "drop a byte-order mark at the start of Markdown" {
+    let marked = read_markdown("\u{feff}# a\n")?
+    let plain = read_markdown("# a\n")?
+    assert marked.blocks == plain.blocks
+}
