@@ -1,1 +1,1 @@
-Package { name: "transfusion", deps: [Dep { name: "md", source: .Blood }, Dep { name: "html5" }] }
+Package { name: "transfusion", deps: [Dep { name: "md", source: .Blood }, Dep { name: "yaml", source: .Blood }, Dep { name: "html5" }] }

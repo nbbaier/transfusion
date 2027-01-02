@@ -23,7 +23,9 @@ list when a difference is added or fixed.
   [GFM differences](gfm.md#differences-from-pandoc).
 - **Pandoc Markdown** (`-f markdown`) is being built and reads part of
   the grammar. What it reads nests at most 200 deep, and text that would
-  take Pandoc very long to read is cut short. See
+  take Pandoc very long to read is cut short. Errors in YAML metadata
+  are worded differently, and a few odd YAML inputs are read
+  differently. See
   [Pandoc Markdown differences](markdown.md#differences-from-pandoc).
 - **Markdown files** are read as `gfm`, not Pandoc's Markdown, which is
   planned for v0.7. See [Convert files](../README.md#convert-files).

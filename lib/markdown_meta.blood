@@ -1,0 +1,554 @@
+namespace transfusion
+
+/// Metadata in YAML that could not be read. `line` and `column` count
+/// from one, in the text that was read.
+pub struct BadMetadata {
+    pub line: u64,
+    pub column: u64,
+    pub message: str,
+}
+
+// A metadata value as it is read. Its text waits for the end of the
+// document, where references, notes and citations are resolved.
+priv enum ReadMeta {
+    Flag { value: bool },
+    Text { text: str },
+    // Text read as blocks. `inline` is for a value on one line, which
+    // becomes inlines.
+    Blocks { blocks: Vec<Block>, inline: bool },
+    Inlines { items: Vec<Inline> },
+    List { items: Vec<ReadMeta> },
+    Fields { names: Vec<str>, values: Vec<ReadMeta> },
+}
+
+// The index after the line ending, if only spaces come before it.
+// The end of the text counts as a line ending where `last` allows.
+priv fn rest_blank(p: Markdown, from: u64, last: bool) -> u64 {
+    let at = from
+    while at < p.chars.len() && is_blank_char(p.chars[at]) { at += 1 }
+    if at >= p.chars.len() { return if last { at } else { NOWHERE } }
+    if p.chars[at] == '\n' { at + 1 } else { NOWHERE }
+}
+
+// The line of the text that `at` is on, counted from one.
+priv fn yaml_line(p: Markdown, at: u64) -> u64 {
+    let line: u64 = 1
+    for i in p.base..at { if i < p.chars.len() && p.chars[i] == '\n' { line += 1 } }
+    line
+}
+
+// Read a block of YAML between `---` and `---` or `...`, as Pandoc's
+// `yamlMetaBlock` does. Its fields are added to the document's metadata.
+priv fn yaml_block(mut p: Markdown) -> bool {
+    if !p.yaml_error.message.is_empty() { return false }
+    let start = p.at
+    if peek(p, 0) != '-' || peek(p, 1) != '-' || peek(p, 2) != '-' { return false }
+    let at = rest_blank(p, start + 3, false)
+    // A blank line after it makes `---` a rule.
+    if at == NOWHERE || rest_blank(p, at, true) != NOWHERE { return false }
+    let raw = "---\n"
+    let end = NOWHERE
+    while at < p.chars.len() {
+        let c = p.chars[at]
+        if (c == '-' || c == '.') && peek_at(p, at + 1) == c && peek_at(p, at + 2) == c {
+            end = rest_blank(p, at + 3, true)
+            if end != NOWHERE { break }
+        }
+        let from = at
+        while at < p.chars.len() && p.chars[at] != '\n' { at += 1 }
+        raw.push(template_text(p.chars[from..at]))
+        raw.push("\n")
+        at += 1
+    }
+    if end == NOWHERE { return false }
+    raw.push("...\n")
+    if !yaml_metadata(mut p, raw, start) { return false }
+    if !p.yaml_error.message.is_empty() {
+        p.at = p.chars.len()
+        return true
+    }
+    p.at = end
+    blank_lines(mut p)
+    true
+}
+
+// Add the fields of the YAML in `raw` to the document's metadata. Fails
+// when it is not a mapping. What is wrong in it is noted as an error.
+// `start` is where the YAML stands in the text.
+priv fn yaml_metadata(mut p: Markdown, raw: str, start: u64) -> bool {
+    p.effort += raw.len()
+    let line = start
+    // Pandoc refuses a key that comes twice in one mapping, and an alias
+    // that names nothing.
+    let options = yaml.Options.default()
+    options.allow_duplicate_keys = false
+    options.validate_aliases = true
+    let doc = yaml.parse_all_with(raw, options) catch {
+        yaml.Error { line: bad, col, msg, .. } => {
+            p.yaml_error = BadMetadata { line: yaml_line(p, line) + bad - 1, column: col, message: msg.clone() }
+            return true
+        }
+    }
+    if doc.doc_count() == 0 { return true }
+    // Pandoc takes the first document, which has to be a mapping. A
+    // document with nothing in it sets nothing.
+    let root = doc.doc_root(0)
+    if root is .Some(found) { root = doc.resolve(found) }
+    let .Some(id) = root else { return doc.doc_count() == 1 }
+    let number = ""
+    let meaning = yaml_meaning(doc, id, mut number)
+    if meaning == 6 {
+        p.yaml_error = BadMetadata { line: yaml_line(p, line), column: 1, message: "a tag does not fit its value" }
+        return true
+    }
+    if doc.kind(id) is .Map {
+        let _ = yaml_fields(mut p, doc, id, true, line)
+        return true
+    }
+    meaning == 0 && doc.doc_count() == 1
+}
+
+/// Read the YAML of a metadata file, as Pandoc's `--metadata-file` does.
+/// Its strings are read as Pandoc Markdown.
+pub fn read_metadata(source: str) -> Map<str, MetaValue> fails { BadMetadata } {
+    let p = new_markdown("")
+    p.at = p.chars.len()
+    if !yaml_metadata(mut p, source, 0) { fail BadMetadata { line: 1, column: 1, message: "expected YAML object" } }
+    if !p.yaml_error.message.is_empty() { fail std.mem.replace(mut p.yaml_error, BadMetadata { line: 0, column: 0, message: "" }) }
+    resolve_notes(mut p)
+    let names = std.mem.take(mut p.meta_names)
+    let values = std.mem.take(mut p.meta_values)
+    resolved_meta(p, move names, move values)
+}
+
+// The fields of a mapping. At the top they go to the document's metadata.
+// Fails, with the error noted, when a key is not a scalar.
+priv fn yaml_fields(mut p: Markdown, doc: yaml.Doc, id: yaml.NodeId, top: bool, line: u64) -> bool {
+    let names: Vec<str> = []
+    let values: Vec<ReadMeta> = []
+    let key = doc.first_child(id)
+    while key is .Some(at) {
+        let named = doc.resolve(at) ?? at
+        let value = doc.next_child(id, at)
+        let .Some(held) = value else { break }
+        if !(doc.kind(named) is .Scalar) {
+            p.yaml_error = BadMetadata { line: yaml_line(p, line), column: 1, message: "expected a scalar key" }
+            return false
+        }
+        let name = doc.as_str(named) ?? ""
+        // Pandoc leaves out a field whose name ends with an underscore.
+        if !name.ends_with("_") {
+            let read = yaml_value(mut p, doc, held, line)
+            if !p.yaml_error.message.is_empty() { return false }
+            names.push(move name)
+            values.push(move read)
+        }
+        key = doc.next_child(id, held)
+    }
+    if top {
+        for name in move names { p.meta_names.push(move name) }
+        for value in move values { p.meta_values.push(move value) }
+    } else {
+        p.meta_held = .Fields { names: move names, values: move values }
+    }
+    true
+}
+
+priv fn yaml_value(mut p: Markdown, doc: yaml.Doc, at: yaml.NodeId, line: u64) -> ReadMeta {
+    // An alias can repeat a large value many times over, and can name
+    // a value that holds the alias itself.
+    p.effort += 1
+    if p.effort > p.budget {
+        p.yaml_error = BadMetadata { line: yaml_line(p, line), column: 1, message: "aliases repeat too much" }
+        return .Text { text: "" }
+    }
+    let .Some(id) = doc.resolve(at) else { return .Text { text: "" } }
+    if p.meta_open.len() >= MARKDOWN_DEPTH || p.meta_open.contains(id.idx) {
+        p.yaml_error = BadMetadata { line: yaml_line(p, line), column: 1, message: "an alias refers to a value that contains it, or values nest too deep" }
+        return .Text { text: "" }
+    }
+    p.meta_open.push(id.idx)
+    let read = yaml_node(mut p, doc, id, line)
+    p.meta_open.truncate(p.meta_open.len() - 1)
+    read
+}
+
+priv fn yaml_node(mut p: Markdown, doc: yaml.Doc, id: yaml.NodeId, line: u64) -> ReadMeta {
+    let number = ""
+    let meaning = yaml_meaning(doc, id, mut number)
+    if meaning == 6 {
+        p.yaml_error = BadMetadata { line: yaml_line(p, line), column: 1, message: "a tag does not fit its value" }
+        return .Text { text: "" }
+    }
+    if meaning == 0 { return .Text { text: "" } }
+    if meaning == 1 || meaning == 2 { return .Flag { value: meaning == 1 } }
+    if meaning == 3 { return yaml_text(mut p, number) }
+    if meaning == 4 { return yaml_text(mut p, doc.as_str(id) ?? "") }
+    if doc.kind(id) is .Map {
+        if !yaml_fields(mut p, doc, id, false, line) { return .Text { text: "" } }
+        return std.mem.replace(mut p.meta_held, .Text { text: "" })
+    }
+    let items: Vec<ReadMeta> = []
+    let child = doc.first_child(id)
+    while child is .Some(item) {
+        items.push(yaml_value(mut p, doc, item, line))
+        child = doc.next_child(id, item)
+    }
+    .List { items: move items }
+}
+
+// The name of a tag of YAML's core schema on this node, `?` for another
+// tag, or nothing.
+priv fn yaml_tag(doc: yaml.Doc, id: yaml.NodeId) -> str {
+    let .Some(tag) = doc.tag(id) else { return "" }
+    let name = std.text.from_utf8_lossy(tag)
+    for core in ["null", "bool", "int", "float", "str", "seq", "map"] {
+        if name == "!!$core" || name == "tag:yaml.org,2002:$core" || name == "!<tag:yaml.org,2002:$core>" { return core.clone() }
+    }
+    "?"
+}
+
+// What a node is: 0 for null, 1 for true, 2 for false, 3 for a number,
+// whose text goes to `number`, 4 for text, 5 for a mapping or a sequence,
+// and 6 where its tag does not fit it.
+priv fn yaml_meaning(doc: yaml.Doc, id: yaml.NodeId, mut number: str) -> u8 {
+    let tag = yaml_tag(doc, id)
+    let kind = doc.kind(id)
+    if kind is .Map { return if tag == "" || tag == "?" || tag == "map" { 5 } else { 6 } }
+    if kind is .Seq { return if tag == "" || tag == "?" || tag == "seq" { 5 } else { 6 } }
+    let text = doc.as_str(id) ?? ""
+    // A tag says what the scalar is. Without one, only plain text can be
+    // something other than a string.
+    let plain = tag.is_empty() && doc.scalar_style(id) is .Plain
+    let wrong = false
+    if tag == "null" || plain {
+        if text.is_empty() || text == "~" || text == "null" || text == "Null" || text == "NULL" { return 0 }
+        wrong = !plain
+    }
+    if tag == "bool" || plain {
+        if text == "true" || text == "True" || text == "TRUE" { return 1 }
+        if text == "false" || text == "False" || text == "FALSE" { return 2 }
+        wrong = !plain
+    }
+    if tag == "int" || tag == "float" || plain {
+        let whole = !text.contains(".") && (text.starts_with("0x") || !text.contains("e") && !text.contains("E"))
+        // Pandoc has no value for "not a number".
+        if tag != "int" && (text == ".nan" || text == ".NaN" || text == ".NAN") { return 0 }
+        if tag != "int" || whole {
+            if yaml_number(text) is .Some(shown) {
+                number.push(shown)
+                return 3
+            }
+        }
+        wrong = !plain
+    }
+    if wrong || tag == "seq" || tag == "map" { 6 } else { 4 }
+}
+
+// Read the text of a value as Markdown, as Pandoc's `normalizeMetaValue`
+// does: text that ends with a line ending is blocks, other text inlines.
+priv fn yaml_text(mut p: Markdown, text: str) -> ReadMeta {
+    let chars: Vec<std.text.Char> = []
+    for c in text.chars() {
+        if c == '\r' { continue }
+        if c == '\t' {
+            for _ in 0..4 { chars.push(std.text.Char(0x20)) }
+        } else {
+            chars.push(c)
+        }
+    }
+    let end = chars.len()
+    while end > 0 && chars[end - 1] == ' ' { end -= 1 }
+    if end > 0 && chars[end - 1] == '\n' {
+        chars.push(std.text.Char(0x0a))
+        chars.push(std.text.Char(0x0a))
+        return .Blocks { blocks: blocks_from(mut p, chars), inline: false }
+    }
+    let from: u64 = 0
+    while from < chars.len() && (chars[from] == ' ' || chars[from] == '\n') { from += 1 }
+    let rest: Vec<std.text.Char> = []
+    for i in from..chars.len() { rest.push(chars[i]) }
+    .Blocks { blocks: blocks_from(mut p, rest), inline: true }
+}
+
+priv fn is_digit_char(c: u32) -> bool {
+    c >= '0' && c <= '9'
+}
+
+// A number of YAML's core schema as Pandoc writes it: a whole number
+// that fits 64 bits in full, any other as Haskell shows it.
+priv fn yaml_number(text: str) -> Option<str> {
+    let chars: Vec<std.text.Char> = []
+    for c in text.chars() { chars.push(c) }
+    let n = chars.len()
+    if n == 0 { return .None }
+    if n > 2 && chars[0] == '0' && (chars[1] == 'x' || chars[1] == 'o') {
+        let base: u64 = if chars[1] == 'x' { 16 } else { 8 }
+        let digits: Vec<u64> = [0]
+        for i in 2..n {
+            let c = chars[i]
+            let value: u64 = if is_digit_char(c) {
+                c.to_u64() - 48
+            } else if c >= 'a' && c <= 'f' {
+                c.to_u64() - 87
+            } else if c >= 'A' && c <= 'F' {
+                c.to_u64() - 55
+            } else {
+                16
+            }
+            if value >= base { return .None }
+            // `digits` is the number so far in base ten, lowest first.
+            let carry = value
+            for j in 0..digits.len() {
+                let total = digits[j] * base + carry
+                digits[j] = total % 10
+                carry = total / 10
+            }
+            while carry > 0 {
+                digits.push(carry % 10)
+                carry = carry / 10
+            }
+        }
+        let written = ""
+        for j in 0..digits.len() { written.push("${digits[digits.len() - 1 - j]}") }
+        return .Some(shown_number(false, written, 0))
+    }
+    let i: u64 = 0
+    let negative = chars[0] == '-'
+    if chars[0] == '-' || chars[0] == '+' { i += 1 }
+    let rest = template_text(chars[i..n])
+    if rest == ".inf" || rest == ".Inf" || rest == ".INF" { return .Some(if negative { "-inf" } else { "+inf" }) }
+    let digits = ""
+    let scale: i64 = 0
+    let whole = i
+    while i < n && is_digit_char(chars[i]) {
+        digits.push(template_text(chars[i..i + 1]))
+        i += 1
+    }
+    let some = i > whole
+    if i < n && chars[i] == '.' {
+        i += 1
+        let part = i
+        while i < n && is_digit_char(chars[i]) {
+            digits.push(template_text(chars[i..i + 1]))
+            scale -= 1
+            i += 1
+        }
+        if !some && i == part { return .None }
+    } else if !some {
+        return .None
+    }
+    if i < n && (chars[i] == 'e' || chars[i] == 'E') {
+        i += 1
+        let down = i < n && chars[i] == '-'
+        if i < n && (chars[i] == '-' || chars[i] == '+') { i += 1 }
+        let from = i
+        let exponent: i64 = 0
+        while i < n && is_digit_char(chars[i]) {
+            if exponent < 1000000000000 { exponent = exponent * 10 + (chars[i].to_i64() - 48) }
+            i += 1
+        }
+        if i == from { return .None }
+        scale += if down { 0 - exponent } else { exponent }
+    }
+    if i != n { return .None }
+    .Some(shown_number(negative, digits, scale))
+}
+
+// The number `digits` times ten to the `scale`.
+priv fn shown_number(negative: bool, digits: str, given: i64) -> str {
+    let scale = given
+    let all: Vec<std.text.Char> = []
+    for c in digits.chars() { if !all.is_empty() || c != '0' { all.push(c) } }
+    while !all.is_empty() && all[all.len() - 1] == '0' {
+        all.truncate(all.len() - 1)
+        scale += 1
+    }
+    if all.is_empty() { return "0" }
+    let sign = if negative { "-" } else { "" }
+    let count = all.len().to_i64()
+    let text = template_text(all[0..all.len()])
+    if scale >= 0 && count + scale <= 19 {
+        let written = text.clone()
+        for _ in 0..scale { written.push("0") }
+        let most = if negative { "9223372036854775808" } else { "9223372036854775807" }
+        if written.len() < 19 || written <= most { return "$sign$written" }
+    }
+    // Haskell's `show` for a `Scientific`.
+    let point = count + scale
+    if point < 0 || point > 7 {
+        let first = template_text(all[0..1])
+        let rest = if all.len() > 1 { template_text(all[1..all.len()]) } else { "0" }
+        return "$sign$first.${rest}e${point - 1}"
+    }
+    if point == 0 { return "${sign}0.$text" }
+    let before = ""
+    let after = ""
+    for i in 0..all.len() {
+        if i.to_i64() < point { before.push(template_text(all[i..i + 1])) } else { after.push(template_text(all[i..i + 1])) }
+    }
+    for _ in count..point { before.push("0") }
+    if after.is_empty() { after = "0" }
+    "$sign$before.$after"
+}
+
+// Read Pandoc's title block: up to three lines that start with `%`, for
+// the title, the authors and the date.
+priv fn title_block(mut p: Markdown) {
+    if peek(p, 0) != '%' { return }
+    let title = title_line(mut p)
+    let items = trimmed_inlines(inlines_from(mut p, title, true))
+    if !items.is_empty() {
+        p.meta_names.push("title")
+        p.meta_values.push(.Inlines { items: move items })
+    }
+    if peek(p, 0) == '%' {
+        let text = title_line(mut p)
+        p.split = true
+        let last = inlines_from(mut p, text, true)
+        let parts = std.mem.take(mut p.parts)
+        parts.push(move last)
+        let authors: Vec<ReadMeta> = []
+        for part in move parts { authors.push(.Inlines { items: trimmed_inlines(move part) }) }
+        p.meta_names.push("author")
+        p.meta_values.push(.List { items: move authors })
+    }
+    if peek(p, 0) == '%' {
+        let date = title_line(mut p)
+        let written = trimmed_inlines(inlines_from(mut p, date, true))
+        if !written.is_empty() {
+            p.meta_names.push("date")
+            p.meta_values.push(.Inlines { items: move written })
+        }
+    }
+    while blank_line(mut p) {}
+}
+
+// One line of the title block with the lines that continue it, which
+// start with a space. Spaces around the whole are dropped.
+priv fn title_line(mut p: Markdown) -> Vec<std.text.Char> {
+    let text: Vec<std.text.Char> = []
+    p.at += 1
+    loop {
+        skip_spaces(mut p)
+        while p.at < p.chars.len() && p.chars[p.at] != '\n' {
+            text.push(p.chars[p.at])
+            p.at += 1
+        }
+        text.push(std.text.Char(0x0a))
+        p.at += 1
+        if !is_blank_char(peek(p, 0)) || at_blank_line(p) { break }
+    }
+    while !text.is_empty() && (text[text.len() - 1] == ' ' || text[text.len() - 1] == '\n') { text.truncate(text.len() - 1) }
+    let from: u64 = 0
+    while from < text.len() && (text[from] == ' ' || text[from] == '\n') { from += 1 }
+    let trimmed: Vec<std.text.Char> = []
+    for i in from..text.len() { trimmed.push(text[i]) }
+    trimmed
+}
+
+// Where the authors of a title block are being read: a `;` or a line
+// ending that parts two of them. Consumes it.
+priv fn author_break(mut p: Markdown) -> bool {
+    let c = peek(p, 0)
+    if c == '\n' {
+        p.at += 1
+        return true
+    }
+    if c != ';' { return false }
+    p.at += 1
+    while peek(p, 0) == ' ' || peek(p, 0) == '\n' { p.at += 1 }
+    true
+}
+
+// The document's metadata, with its text resolved. A field set twice
+// has its later value.
+priv fn resolved_meta(p: Markdown, move names: Vec<str>, move values: Vec<ReadMeta>) -> Map<str, MetaValue> {
+    let meta: Map<str, MetaValue> = Map.new()
+    let i: u64 = 0
+    for value in move values {
+        meta.insert(names[i].clone(), resolved_meta_value(p, move value))
+        i += 1
+    }
+    meta
+}
+
+priv fn resolved_meta_value(p: Markdown, move value: ReadMeta) -> MetaValue {
+    match move value {
+        .Flag { value: flag } => .MetaBool { value: flag },
+        .Text { text } => .MetaString { text: move text },
+        .Blocks { blocks, inline } => {
+            let resolved = resolved_blocks(p, move blocks)
+            if inline {
+                let items: Vec<Inline> = []
+                flat_blocks(move resolved, mut items)
+                .MetaInlines { inlines: Inlines { items: move items } }
+            } else {
+                .MetaBlocks { blocks: move resolved }
+            }
+        },
+        .Inlines { items } => .MetaInlines { inlines: Inlines { items: resolved_text(p, items) } },
+        .List { items } => {
+            let list: Vec<MetaValue> = []
+            for item in move items { list.push(resolved_meta_value(p, move item)) }
+            .MetaList { list: MetaListItems { items: move list } }
+        },
+        .Fields { names, values } => .MetaMap { fields: resolved_meta(p, move names, move values) },
+    }
+}
+
+// Blocks as inlines, as Pandoc's `blocksToInlines` gives them: a line
+// break parts two blocks.
+priv fn flat_blocks(move blocks: Vec<Block>, mut out: Vec<Inline>) {
+    let first = true
+    for block in move blocks {
+        if !first { add_inline(mut out, .LineBreak) }
+        first = false
+        flat_block(move block, mut out)
+    }
+}
+
+priv fn flat_block(move block: Block, mut out: Vec<Inline>) {
+    match move block {
+        .Plain { inlines } => add_inlines(mut out, move inlines.items),
+        .Para { inlines } => add_inlines(mut out, move inlines.items),
+        .Header { heading } => add_inlines(mut out, move heading.third.items),
+        .LineBlock { lines } => {
+            let first = true
+            for line in move lines {
+                if !first { add_inline(mut out, .LineBreak) }
+                first = false
+                add_inlines(mut out, move line.items)
+            }
+        },
+        .CodeBlock { content } => add_inline(mut out, .Code { content: move content }),
+        .RawBlock { content } => add_inline(mut out, .RawInline { content: move content }),
+        .BlockQuote { blocks } => flat_blocks(move blocks.items, mut out),
+        .OrderedList { list } => for item in move list.second { flat_blocks(move item.items, mut out) },
+        .BulletList { items } => for item in move items { flat_blocks(move item.items, mut out) },
+        .DefinitionList { entries } => for item in move entries {
+            add_inlines(mut out, move item.first.items)
+            add_inline(mut out, .Str { text: ":" })
+            add_inline(mut out, .Space)
+            for definition in move item.second { flat_blocks(move definition.items, mut out) }
+        },
+        .Div { division } => flat_blocks(move division.second.items, mut out),
+        .Figure { figure } => flat_blocks(move figure.third.items, mut out),
+        .Table { table } => {
+            let rows: Vec<Row> = []
+            for row in move table.head.values.second { rows.push(move row) }
+            for body in move table.bodies {
+                for row in move body.head { rows.push(move row) }
+                for row in move body.rows { rows.push(move row) }
+            }
+            for row in move table.foot.values.second { rows.push(move row) }
+            let first = true
+            for row in move rows {
+                if !first { add_inline(mut out, .LineBreak) }
+                first = false
+                for cell in move row.values.second { flat_blocks(move cell.blocks.items, mut out) }
+            }
+        },
+        _ => {},
+    }
+}

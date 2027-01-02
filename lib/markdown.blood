@@ -8,13 +8,18 @@ namespace transfusion
 ///
 /// A TeX macro that expands to itself without end is a failure, as it is
 /// in Pandoc.
-pub fn read_markdown(source: str) -> Document fails { MacroLoop } {
+pub fn read_markdown(source: str) -> Document fails { MacroLoop, BadMetadata } {
     let p = new_markdown(source)
+    title_block(mut p)
     let parsed = markdown_blocks(mut p)
+    if !p.yaml_error.message.is_empty() { fail std.mem.replace(mut p.yaml_error, BadMetadata { line: 0, column: 0, message: "" }) }
     if !p.macro_loop.is_empty() { fail MacroLoop { name: p.macro_loop.clone() } }
     resolve_notes(mut p)
     let blocks = resolved_blocks(p, parsed)
-    Document { version: [1, 24], meta: Map.new(), blocks: move blocks }
+    let names = std.mem.take(mut p.meta_names)
+    let values = std.mem.take(mut p.meta_values)
+    let meta = resolved_meta(p, move names, move values)
+    Document { version: [1, 24], meta: move meta, blocks: move blocks }
 }
 
 /// A TeX macro whose expansion did not end. `name` is the macro's name
@@ -35,6 +40,8 @@ priv struct Markdown {
     allow_breaks: bool,
     // The heading identifiers in use.
     identifiers: Map<str, bool>,
+    // For a heading text, the lowest number that may still be free.
+    identifier_numbers: Map<str, u64>,
     // For each length of code span, a stretch of text that is known to
     // hold no closer, so that many lone backticks are not scanned many times.
     code_failed: Vec<Pair<u64, u64>>,
@@ -51,6 +58,18 @@ priv struct Markdown {
     // citations have come so far. Both are for numbering citations.
     in_note: bool,
     note_number: i64,
+    // The metadata read so far, a value on its way up from a nested
+    // mapping, and what was wrong with a block of YAML.
+    meta_names: Vec<str>,
+    meta_values: Vec<ReadMeta>,
+    meta_held: ReadMeta,
+    // The YAML values that are being read, outermost first.
+    meta_open: Vec<u32>,
+    yaml_error: BadMetadata,
+    // Whether the authors of a title block are being read, and those
+    // read so far.
+    split: bool,
+    parts: Vec<Vec<Inline>>,
     // Whether a text inside brackets is being read on its own, and the
     // line and column last worked out in it: see `word_here`.
     in_text: bool,
@@ -183,7 +202,7 @@ priv fn new_markdown(source: str) -> Markdown {
     let budget = chars.len() * 64 + 1000000
     Markdown {
         chars: move chars, at: 0, last_word_end: NOWHERE, allow_breaks: true,
-        identifiers: Map.new(), code_failed: [], fences: no_fences(), tex_pieces: [], notes: Map.new(), note_labels: [], finished_notes: Map.new(), in_note: false, note_number: 0, in_text: false, place_chunk: NOWHERE, place_at: 0, place_line: 0, place_start: 0, cites: [], has_cites: false, key_chunk: NOWHERE, key_from: 0, key_to: 0, key_found: false, examples: Map.new(), next_example: 1, example_label: "", example_given: -1, example_read: false, term_chunk: NOWHERE, term_from: 0, term_to: 0, plain_chunk: NOWHERE, plain_from: 0, plain_to: 0, span_failed: NOWHERE, span_chunk: NOWHERE, html_block: "", div_level: 0, macro_loop: "", tex: new_tex(), depth: 0, entities: Map.new(),
+        identifiers: Map.new(), identifier_numbers: Map.new(), code_failed: [], fences: no_fences(), tex_pieces: [], notes: Map.new(), note_labels: [], finished_notes: Map.new(), in_note: false, note_number: 0, meta_names: [], meta_values: [], meta_held: .Text { text: "" }, meta_open: [], yaml_error: BadMetadata { line: 0, column: 0, message: "" }, split: false, parts: [], in_text: false, place_chunk: NOWHERE, place_at: 0, place_line: 0, place_start: 0, cites: [], has_cites: false, key_chunk: NOWHERE, key_from: 0, key_to: 0, key_found: false, examples: Map.new(), next_example: 1, example_label: "", example_given: -1, example_read: false, term_chunk: NOWHERE, term_from: 0, term_to: 0, plain_chunk: NOWHERE, plain_from: 0, plain_to: 0, span_failed: NOWHERE, span_chunk: NOWHERE, html_block: "", div_level: 0, macro_loop: "", tex: new_tex(), depth: 0, entities: Map.new(),
         allow_links: true, in_list: false, quote: 0, keys: Map.new(), heading_keys: Map.new(), pending: [],
         effort: 0, budget, base: 0, nesting: 0, chunk: 0, chunks: 0, failed: Map.new(),
     }
@@ -248,6 +267,7 @@ priv fn markdown_block(mut p: Markdown, mut blocks: Vec<Block>) -> bool {
             return true
         }
     }
+    if first == '-' && offset == 0 && yaml_block(mut p) { return true }
     if first == '-' || first == '*' || first == '+' {
         if bullet_list(mut p) is .Some(list) {
             blocks.push(move list)
@@ -486,11 +506,14 @@ priv fn push_heading(mut p: Markdown, mut blocks: Vec<Block>, level: i64, move a
         let base = markdown_identifier(stringified(trimmed_inlines(resolved_inlines(p, items, false))))
         if base.is_empty() { base = "section" }
         let identifier = base.clone()
-        let number: u64 = 1
+        // Identifiers are never given back, so the numbers tried for
+        // this text before need not be tried again.
+        let number: u64 = p.identifier_numbers.lookup(base) ?? 1
         while p.identifiers.contains_str(identifier) && number <= 60000 {
             identifier = "$base-$number"
             number += 1
         }
+        if number > 1 { p.identifier_numbers.insert(base.clone(), number - 1) }
         // Past 60,000 repeats Pandoc reuses the plain identifier.
         if p.identifiers.contains_str(identifier) { identifier = move base }
         attr.identifier = move identifier

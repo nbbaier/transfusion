@@ -4,6 +4,7 @@ namespace transfusion
 priv fn read_text(source: str) -> Document {
     read_markdown(source) catch {
         MacroLoop { .. } => Document { version: [1, 24], meta: Map.new(), blocks: [] },
+        BadMetadata { .. } => Document { version: [1, 24], meta: Map.new(), blocks: [] },
     }
 }
 
@@ -140,6 +141,52 @@ test "read footnotes and citations in Pandoc Markdown" {
     assert doc.blocks.len() == 2
 }
 
+test "read metadata in Pandoc Markdown" {
+    let doc = read_text("% T\n% A; B\n\n---\ntitle: U *v*\nflag: true\ncount: 1.50\ntext: |\n  x\nskip_: y\n---\n\nbody\n")
+    assert doc.blocks == [.Para { inlines: Inlines { items: [.Str { text: "body" }] } }]
+    let title: MetaValue = .MetaInlines { inlines: Inlines { items: [.Str { text: "U" }, .Space, .Emph { inlines: Inlines { items: [.Str { text: "v" }] } }] } }
+    assert doc.meta.lookup("title") == .Some(move title)
+    assert doc.meta.lookup("flag") == .Some(.MetaBool { value: true })
+    assert doc.meta.lookup("count") == .Some(.MetaInlines { inlines: Inlines { items: [.Str { text: "1.5" }] } })
+    assert doc.meta.lookup("text") == .Some(.MetaBlocks { blocks: [.Para { inlines: Inlines { items: [.Str { text: "x" }] } }] })
+    assert !doc.meta.contains("skip_")
+    let authors: Vec<MetaValue> = [
+        .MetaInlines { inlines: Inlines { items: [.Str { text: "A" }] } },
+        .MetaInlines { inlines: Inlines { items: [.Str { text: "B" }] } },
+    ]
+    assert doc.meta.lookup("author") == .Some(.MetaList { list: MetaListItems { items: move authors } })
+}
+
+test "YAML that cannot be read is a failure" {
+    let line: u64 = 0
+    let doc = read_markdown("text\n\n---\na: 1\na: 2\n---\n") catch {
+        BadMetadata { line: found, .. } => {
+            line = found
+            Document { version: [1, 24], meta: Map.new(), blocks: [] }
+        }
+        MacroLoop { .. } => Document { version: [1, 24], meta: Map.new(), blocks: [] },
+    }
+    assert line == 5
+    assert doc.blocks.is_empty()
+}
+
+test "read a metadata file" {
+    let fields = read_metadata("title: '*T*'\nlist: [a, true]\n") catch {
+        BadMetadata { .. } => Map.new(),
+    }
+    assert fields.lookup("title") == .Some(.MetaInlines { inlines: Inlines { items: [.Emph { inlines: Inlines { items: [.Str { text: "T" }] } }] } })
+    assert fields.len() == 2
+    let failed = false
+    let other: Map<str, MetaValue> = read_metadata("- a\n") catch {
+        BadMetadata { .. } => {
+            failed = true
+            Map.new()
+        }
+    }
+    assert failed
+    assert other.is_empty()
+}
+
 test "a macro that expands to itself is a failure" {
     let name = ""
     let doc = read_markdown("\\newcommand{\\a}{b \\a}\n\n$$\\a$$\n") catch {
@@ -147,6 +194,7 @@ test "a macro that expands to itself is a failure" {
             name = found.clone()
             Document { version: [1, 24], meta: Map.new(), blocks: [] }
         }
+        BadMetadata { .. } => Document { version: [1, 24], meta: Map.new(), blocks: [] },
     }
     assert name == "a"
     assert doc.blocks.is_empty()

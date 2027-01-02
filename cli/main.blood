@@ -2,11 +2,11 @@ namespace filter
 
 priv const VERSION: str = "0.6.0"
 
-priv const HELP: str = "transfusion [OPTIONS] [FILES]\n  -f FORMAT, -r FORMAT  --from=FORMAT, --read=FORMAT\n  -t FORMAT, -w FORMAT  --to=FORMAT, --write=FORMAT\n  -o FILE               --output=FILE\n  -s                    --standalone\n  -D FORMAT             --print-default-template=FORMAT\n  -M KEY[=VALUE]        --metadata=KEY[=VALUE]\n                        --template=FILE\n  -c URL                --css=URL\n  -T STRING             --title-prefix=STRING\n  -H FILE               --include-in-header=FILE\n  -B FILE               --include-before-body=FILE\n  -A FILE               --include-after-body=FILE\n                        --math-method=mathjax[:URL]\n                        --mathjax[=URL]\n  -V KEY[=VALUE]        --variable=KEY[=VALUE]\n                        --wrap=auto|none|preserve\n                        --columns=NUMBER\n                        --toc[=true|false], --table-of-contents[=true|false]\n                        --toc-depth=NUMBER\n  -N                    --number-sections[=true|false]\n                        --number-offset=NUMBERS\n                        --section-divs[=true|false]\n                        --top-level-division=section|chapter|part\n                        --shift-heading-level-by=NUMBER\n                        --promote-headings\n                        --list-input-formats\n                        --list-output-formats\n                        --verbose\n                        --quiet\n                        --fail-if-warnings[=true|false]\n  -v                    --version\n  -h                    --help\n"
+priv const HELP: str = "transfusion [OPTIONS] [FILES]\n  -f FORMAT, -r FORMAT  --from=FORMAT, --read=FORMAT\n  -t FORMAT, -w FORMAT  --to=FORMAT, --write=FORMAT\n  -o FILE               --output=FILE\n  -s                    --standalone\n  -D FORMAT             --print-default-template=FORMAT\n  -M KEY[=VALUE]        --metadata=KEY[=VALUE]\n                        --metadata-file=FILE\n                        --template=FILE\n  -c URL                --css=URL\n  -T STRING             --title-prefix=STRING\n  -H FILE               --include-in-header=FILE\n  -B FILE               --include-before-body=FILE\n  -A FILE               --include-after-body=FILE\n                        --math-method=mathjax[:URL]\n                        --mathjax[=URL]\n  -V KEY[=VALUE]        --variable=KEY[=VALUE]\n                        --wrap=auto|none|preserve\n                        --columns=NUMBER\n                        --toc[=true|false], --table-of-contents[=true|false]\n                        --toc-depth=NUMBER\n  -N                    --number-sections[=true|false]\n                        --number-offset=NUMBERS\n                        --section-divs[=true|false]\n                        --top-level-division=section|chapter|part\n                        --shift-heading-level-by=NUMBER\n                        --promote-headings\n                        --list-input-formats\n                        --list-output-formats\n                        --verbose\n                        --quiet\n                        --fail-if-warnings[=true|false]\n  -v                    --version\n  -h                    --help\n"
 
 // Pandoc 3.15's options and formats, to tell what is not supported yet
 // from what is unknown.
-priv const PANDOC_OPTIONS: str = " --abbreviations --ascii --base-header-level --bash-completion --biblatex --bibliography --chunk-template --citation-abbreviations --citeproc --completion --csl --css --data-dir --default-image-extension --defaults --dpi --dump-args --email-obfuscation --embed-resources --eol --epub-chapter-level --epub-cover-image --epub-embed-font --epub-metadata --epub-subdirectory --epub-title-page --extract-media --fail-if-warnings --figure-caption-position --file-scope --filter --from --gladtex --help --highlight-style --html-q-tags --id-prefix --ignore-args --include-after-body --include-before-body --include-in-header --incremental --indented-code-classes --ipynb-output --katex --link-images --list-extensions --list-highlight-languages --list-highlight-styles --list-input-formats --list-of-figures --list-of-tables --list-output-formats --list-tables --listings --lof --log --lot --lua-filter --markdown-headings --math-method --mathjax --mathml --metadata --metadata-file --natbib --no-check-certificate --no-highlight --number-offset --number-sections --output --pdf-engine --pdf-engine-opt --preserve-tabs --print-default-data-file --print-default-template --print-highlight-style --quiet --read --reference-doc --reference-links --reference-location --request-header --resource-path --sandbox --section-divs --self-contained --shift-heading-level-by --slide-level --split-level --standalone --strip-comments --syntax-definition --syntax-highlighting --tab-stop --table-caption-position --table-of-contents --template --title-prefix --to --toc --toc-depth --top-level-division --trace --track-changes --typst-input --variable --variable-json --verbose --version --webtex --write -d -s -N -H -B -A -p -F -L -i -T -c -C -D "
+priv const PANDOC_OPTIONS: str = " --abbreviations --ascii --base-header-level --bash-completion --biblatex --bibliography --chunk-template --citation-abbreviations --citeproc --completion --csl --css --data-dir --default-image-extension --defaults --dpi --dump-args --email-obfuscation --embed-resources --eol --epub-chapter-level --epub-cover-image --epub-embed-font --epub-metadata --epub-subdirectory --epub-title-page --extract-media --fail-if-warnings --figure-caption-position --file-scope --filter --from --gladtex --help --highlight-style --html-q-tags --id-prefix --ignore-args --include-after-body --include-before-body --include-in-header --incremental --indented-code-classes --ipynb-output --katex --link-images --list-extensions --list-highlight-languages --list-highlight-styles --list-input-formats --list-of-figures --list-of-tables --list-output-formats --list-tables --listings --lof --log --lot --lua-filter --markdown-headings --math-method --mathjax --mathml --metadata --natbib --no-check-certificate --no-highlight --number-offset --number-sections --output --pdf-engine --pdf-engine-opt --preserve-tabs --print-default-data-file --print-default-template --print-highlight-style --quiet --read --reference-doc --reference-links --reference-location --request-header --resource-path --sandbox --section-divs --self-contained --shift-heading-level-by --slide-level --split-level --standalone --strip-comments --syntax-definition --syntax-highlighting --tab-stop --table-caption-position --table-of-contents --template --title-prefix --to --toc --toc-depth --top-level-division --trace --track-changes --typst-input --variable --variable-json --verbose --version --webtex --write -d -s -N -H -B -A -p -F -L -i -T -c -C -D "
 priv const PANDOC_INPUTS: str = " asciidoc biblatex bibtex bits commonmark commonmark_x creole csljson csv djot docbook docx dokuwiki endnotexml epub fb2 fodt gfm haddock html ipynb jats jira json latex man markdown markdown_github markdown_mmd markdown_phpextra markdown_strict mdoc mediawiki muse native odt opml org pod pptx ris rst rtf t2t textile tikiwiki tsv twiki typst vimwiki xlsx xml "
 priv const PANDOC_OUTPUTS: str = " ansi asciidoc asciidoc_legacy asciidoctor bbcode bbcode_fluxbb bbcode_hubzilla bbcode_phpbb bbcode_steam bbcode_xenforo beamer biblatex bibtex chunkedhtml commonmark commonmark_x context csljson djot docbook docbook4 docbook5 docx dokuwiki dzslides epub epub2 epub3 fb2 fodt gfm haddock html html4 html5 icml ipynb jats jats_archiving jats_articleauthoring jats_publishing jira json latex man markdown markdown_github markdown_mmd markdown_phpextra markdown_strict markua mediawiki ms muse native odt opendocument opml org pdf plain pptx revealjs rst rtf s5 slideous slidy t2t tei texinfo textile typst vimdoc xml xwiki zimwiki "
 
@@ -36,6 +36,7 @@ priv struct Options {
     // Files whose text goes in the header, before the body and after it.
     includes: Vec<transfusion.Pair<str, str>>,
     metadata: Vec<transfusion.Pair<str, str>>,
+    metadata_files: Vec<str>,
     variables: Vec<transfusion.Pair<str, str>>,
 }
 
@@ -138,7 +139,7 @@ priv fn read_options(args: Vec<str>) -> Options fails { Failure } {
     let options = Options {
         from: "", to: "", inputs: [], output: "", warnings: [],
         action: "", quiet: false, fail_if_warnings: false,
-        promote_headings: false, shift_headings: 0, writer: transfusion.writer_options(), template: "", standalone: false, includes: [], metadata: [], variables: [],
+        promote_headings: false, shift_headings: 0, writer: transfusion.writer_options(), template: "", standalone: false, includes: [], metadata: [], metadata_files: [], variables: [],
     }
     let converting = false
     let i: u64 = 0
@@ -288,6 +289,9 @@ priv fn read_options(args: Vec<str>) -> Options fails { Failure } {
         } else if name == "-o" || name == "--output" {
             options.output = option_value(args, mut i, name, inline)?
             converting = true
+        } else if name == "--metadata-file" {
+            options.metadata_files.push(option_value(args, mut i, name, inline)?)
+            converting = true
         } else if name == "-M" || name == "--metadata" {
             options.metadata.push(key_value(option_value(args, mut i, name, inline)?))
         } else if name == "-V" || name == "--variable" {
@@ -434,7 +438,7 @@ priv fn without_mark(source: str) -> str {
 // Several JSON documents join as in Pandoc: blocks follow one another and
 // a later document's metadata fields replace an earlier one's. Several
 // Markdown or HTML files are read as one text with a blank line after each.
-priv fn read_document(options: Options, sources: Vec<str>) -> transfusion.Document fails { std.json.Bad, transfusion.MacroLoop } {
+priv fn read_document(options: Options, sources: Vec<str>) -> transfusion.Document fails { std.json.Bad, transfusion.MacroLoop, transfusion.BadMetadata } {
     if options.from == "json" {
         let doc = transfusion.decode(without_mark(sources[0]))?
         for i in 1..sources.len() {
@@ -538,6 +542,22 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std
         }
         options.variables.push(transfusion.Pair { first: include.first.clone(), second: move text })
     }
+    // Metadata files give way to the document's own metadata, and an
+    // earlier file to a later one.
+    let from_files: Map<str, transfusion.MetaValue> = Map.new()
+    for file in options.metadata_files {
+        let text = std.sys.Fs.read_text(file) catch {
+            _ => return report(Failure { code: 98, message: "Could not find metadata file '$file'" }),
+        }
+        let fields = transfusion.read_metadata(text) catch {
+            transfusion.BadMetadata { line, column, message } => {
+                return report(Failure { code: 64, message: "Error parsing YAML metadata at \"$file\" (line $line, column $column): $message" })
+            }
+        }
+        let keys = fields.keys_view()
+        let values = fields.values_view()
+        for i in 0..keys.len() { from_files.insert(keys[i].clone(), values[i].clone()) }
+    }
     let sources = read_inputs(options.inputs) catch {
         failure => return report(failure),
     }
@@ -551,10 +571,20 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std
             std.sys.Stdio.eprintln("Loop encountered in expanding macro $name")
             return 91
         }
+        transfusion.BadMetadata { line, column, message } => {
+            std.sys.Stdio.eprintln("Error parsing YAML metadata at line $line, column $column: $message")
+            return 64
+        }
     }
     if doc.version != [1, 24] {
         std.sys.Stdio.eprintln("JSON parse error: unsupported pandoc-api-version ${std.json.encode(doc.version)}. Expected [1,24].")
         return 64
+    }
+    if !options.metadata_files.is_empty() {
+        let keys = doc.meta.keys_view()
+        let values = doc.meta.values_view()
+        for i in 0..keys.len() { from_files.insert(keys[i].clone(), values[i].clone()) }
+        doc.meta = move from_files
     }
     if options.fail_if_warnings && !options.warnings.is_empty() {
         std.sys.Stdio.eprintln("Failing because there were warnings.")

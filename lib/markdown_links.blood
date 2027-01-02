@@ -64,7 +64,16 @@ priv fn inlines_from(mut p: Markdown, text: Vec<std.text.Char>, fresh: bool) -> 
     p.effort += text.len() + 1
     if fresh { p.last_word_end = NOWHERE }
     let out: Vec<Inline> = []
-    while markdown_inline(mut p, mut out) {}
+    // The authors of a title block are parted as they are read.
+    let split = p.split
+    p.split = false
+    loop {
+        if split && author_break(mut p) {
+            p.parts.push(std.mem.take(mut out))
+            continue
+        }
+        if !markdown_inline(mut p, mut out) { break }
+    }
     p.chars.truncate(p.base)
     p.at = at
     p.base = base
