@@ -11,6 +11,8 @@ pub fn read_commonmark(source: str) -> Document {
 pub fn read_gfm(source: str) -> Document fails { BadMetadata } {
     // CommonMark requires replacing NUL.
     let clean = source.replace("\0", "\u{fffd}")
+    // Pandoc drops a byte-order mark before it looks for metadata.
+    if clean.starts_with("\u{feff}") { clean = clean[3..clean.len()].clone() }
     let meta: Map<str, MetaValue> = Map.new()
     if clean.starts_with("---") {
         // The Markdown reader finds the block and reads its YAML. The
