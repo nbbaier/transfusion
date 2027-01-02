@@ -51,6 +51,13 @@ priv struct Markdown {
     // citations have come so far. Both are for numbering citations.
     in_note: bool,
     note_number: i64,
+    // Whether a text inside brackets is being read on its own, and the
+    // line and column last worked out in it: see `word_here`.
+    in_text: bool,
+    place_chunk: u64,
+    place_at: u64,
+    place_line: u64,
+    place_start: u64,
     // The citations in the text, and a stretch of text with no citation
     // key in it: see `key_ahead`.
     cites: Vec<PendingCite>,
@@ -176,7 +183,7 @@ priv fn new_markdown(source: str) -> Markdown {
     let budget = chars.len() * 64 + 1000000
     Markdown {
         chars: move chars, at: 0, last_word_end: NOWHERE, allow_breaks: true,
-        identifiers: Map.new(), code_failed: [], fences: no_fences(), tex_pieces: [], notes: Map.new(), note_labels: [], finished_notes: Map.new(), in_note: false, note_number: 0, cites: [], has_cites: false, key_chunk: NOWHERE, key_from: 0, key_to: 0, key_found: false, examples: Map.new(), next_example: 1, example_label: "", example_given: -1, example_read: false, term_chunk: NOWHERE, term_from: 0, term_to: 0, plain_chunk: NOWHERE, plain_from: 0, plain_to: 0, span_failed: NOWHERE, span_chunk: NOWHERE, html_block: "", div_level: 0, macro_loop: "", tex: new_tex(), depth: 0, entities: Map.new(),
+        identifiers: Map.new(), code_failed: [], fences: no_fences(), tex_pieces: [], notes: Map.new(), note_labels: [], finished_notes: Map.new(), in_note: false, note_number: 0, in_text: false, place_chunk: NOWHERE, place_at: 0, place_line: 0, place_start: 0, cites: [], has_cites: false, key_chunk: NOWHERE, key_from: 0, key_to: 0, key_found: false, examples: Map.new(), next_example: 1, example_label: "", example_given: -1, example_read: false, term_chunk: NOWHERE, term_from: 0, term_to: 0, plain_chunk: NOWHERE, plain_from: 0, plain_to: 0, span_failed: NOWHERE, span_chunk: NOWHERE, html_block: "", div_level: 0, macro_loop: "", tex: new_tex(), depth: 0, entities: Map.new(),
         allow_links: true, in_list: false, quote: 0, keys: Map.new(), heading_keys: Map.new(), pending: [],
         effort: 0, budget, base: 0, nesting: 0, chunk: 0, chunks: 0, failed: Map.new(),
     }
@@ -249,7 +256,12 @@ priv fn markdown_block(mut p: Markdown, mut blocks: Vec<Block>) -> bool {
     }
     if first == '<' && offset == 0 && html_div(mut p, mut blocks) { return true }
     if first == ':' && offset == 0 && fenced_div(mut p, mut blocks) { return true }
-    if setext_heading(mut p, mut blocks) || atx_heading(mut p, mut blocks) { return true }
+    // A heading that comes to nothing must not count notes and citations.
+    let counted = p.note_number
+    if setext_heading(mut p, mut blocks) { return true }
+    p.note_number = counted
+    if atx_heading(mut p, mut blocks) { return true }
+    p.note_number = counted
     if first == '<' && offset == 0 && html_block(mut p, mut blocks) { return true }
     if offset > 0 {
         if indented_code(mut p) is .Some(code) {

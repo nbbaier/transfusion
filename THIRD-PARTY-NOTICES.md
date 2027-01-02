@@ -10,6 +10,8 @@ Transfusion's readers and writers are ports of parts of
 [Pandoc](https://github.com/jgm/pandoc) 3.15 to Blood. The stored test
 output under `tests/fixtures` was written by Pandoc.
 `data/abstract-titles.tsv` is taken from Pandoc's translation files.
+`tests/fixtures/markdown/pandoc-citations.md` is Pandoc's
+`test/markdown-citations.txt`.
 
 Copyright (C) 2006-2025 John MacFarlane
 

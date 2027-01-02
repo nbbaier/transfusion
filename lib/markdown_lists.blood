@@ -17,8 +17,11 @@ priv fn blocks_from(mut p: Markdown, text: Vec<std.text.Char>) -> Vec<Block> {
     p.chunk = p.chunks
     p.nesting += 1
     p.depth += 1
+    let in_text = p.in_text
+    p.in_text = false
     p.last_word_end = NOWHERE
     let blocks = markdown_blocks(mut p)
+    p.in_text = in_text
     p.chars.truncate(p.base)
     p.at = at
     p.base = base

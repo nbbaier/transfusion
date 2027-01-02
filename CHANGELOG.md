@@ -35,6 +35,9 @@ Changes that affect people who use Transfusion. The newest release is first.
 - `-f markdown` reads raw HTML, Markdown inside HTML block elements,
   `<div>` and `<span>` with their attributes, and fenced divisions
   between lines of colons.
+- `-f markdown` reads footnotes, notes written in the text as `^[text]`,
+  and citations such as `[see @key, p. 3]` and `@key [p. 3]`. Citations
+  become `Cite` elements and are not formatted.
 - `-f markdown` reads definition lists, example lists that number
   through the document with `@label` references, and line blocks.
 

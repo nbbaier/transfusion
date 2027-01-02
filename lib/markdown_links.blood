@@ -2,8 +2,25 @@ namespace transfusion
 
 // A position that is equal only to itself: texts read on their own count
 // positions from their own start, as Pandoc's do.
-priv fn word_here(p: Markdown) -> u64 {
-    p.nesting * 0x10000000000 + (p.at - p.base)
+priv fn word_here(mut p: Markdown) -> u64 {
+    if !p.in_text { return p.nesting * 0x10000000000 + (p.at - p.base) }
+    // Inside a text read on its own, Pandoc knows a place by its line and
+    // column there, whichever text it is. So a word's end in one text can
+    // be taken for the same place in the next.
+    if p.place_chunk != p.chunk || p.at < p.place_at {
+        p.place_chunk = p.chunk
+        p.place_at = p.base
+        p.place_line = 0
+        p.place_start = p.base
+    }
+    while p.place_at < p.at {
+        if p.chars[p.place_at] == '\n' {
+            p.place_line += 1
+            p.place_start = p.place_at + 1
+        }
+        p.place_at += 1
+    }
+    0x4000000000000000 + p.place_line * 0x100000000 + (p.at - p.place_start)
 }
 
 // A name for "this kind of opener, here, read this way".
@@ -42,6 +59,8 @@ priv fn inlines_from(mut p: Markdown, text: Vec<std.text.Char>, fresh: bool) -> 
     p.chunk = p.chunks
     p.nesting += 1
     p.depth += 1
+    let in_text = p.in_text
+    p.in_text = true
     p.effort += text.len() + 1
     if fresh { p.last_word_end = NOWHERE }
     let out: Vec<Inline> = []
@@ -52,6 +71,7 @@ priv fn inlines_from(mut p: Markdown, text: Vec<std.text.Char>, fresh: bool) -> 
     p.chunk = chunk
     p.nesting -= 1
     p.depth -= 1
+    p.in_text = in_text
     p.code_failed = move memo
     p.fences = move fences
     if fresh { p.last_word_end = word }

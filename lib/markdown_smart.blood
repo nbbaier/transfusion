@@ -38,7 +38,7 @@ priv fn smart_punctuation(mut p: Markdown, c: u32, mut out: Vec<Inline>) -> bool
 // space. An opening mark with no closing mark stays a mark.
 priv fn quoted(mut p: Markdown, mark: u32) -> Option<Inline> {
     let kind: u64 = if mark == '"' { 2 } else { 1 }
-    if p.quote == kind || p.last_word_end == word_here(p) { return .None }
+    if p.quote == kind || p.last_word_end == word_here(mut p) { return .None }
     let next = peek(p, 1)
     if next == NO_CHAR || next == ' ' || next == '\t' || next == '\n' { return .None }
     let start = p.at

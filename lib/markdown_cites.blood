@@ -70,7 +70,7 @@ priv fn braced_key(mut p: Markdown, mut key: str, depth: u64) -> bool {
 // `@key`, `-@key` or `@{key}`. The hyphen leaves the author out. A key
 // does not start right after a word, so an e-mail address is no citation.
 priv fn cite_key(mut p: Markdown) -> Option<Pair<bool, str>> {
-    if p.last_word_end == word_here(p) { return .None }
+    if p.last_word_end == word_here(mut p) { return .None }
     let start = p.at
     let suppress = peek(p, 0) == '-'
     if suppress { p.at += 1 }
@@ -183,24 +183,28 @@ priv fn bracket_citation(mut p: Markdown) -> Option<Citation> {
     let start = p.at
     let word = p.last_word_end
     let number = p.note_number
-    if cite_prefix(mut p) is .Some(prefix) {
-        if cite_key(mut p) is .Some(key) {
-            if cite_suffix(mut p) is .Some(suffix) {
-                return .Some(Citation {
-                    id: key.second.clone(),
-                    prefix: Inlines { items: move prefix },
-                    suffix: Inlines { items: move suffix },
-                    mode: if key.first { .SuppressAuthor } else { .NormalCitation },
-                    note_num: p.note_number,
-                    hash: 0,
-                })
-            }
-        }
+    let read = bracket_citation_parts(mut p)
+    if read is .None {
+        p.at = start
+        p.last_word_end = word
+        p.note_number = number
     }
-    p.at = start
-    p.last_word_end = word
-    p.note_number = number
-    .None
+    read
+}
+
+// The parts are taken, not copied: a citation may hold many more.
+priv fn bracket_citation_parts(mut p: Markdown) -> Option<Citation> {
+    let .Some(prefix) = cite_prefix(mut p) else { return .None }
+    let .Some(key) = cite_key(mut p) else { return .None }
+    let .Some(suffix) = cite_suffix(mut p) else { return .None }
+    .Some(Citation {
+        id: key.second.clone(),
+        prefix: Inlines { items: move prefix },
+        suffix: Inlines { items: move suffix },
+        mode: if key.first { .SuppressAuthor } else { .NormalCitation },
+        note_num: p.note_number,
+        hash: 0,
+    })
 }
 
 // Citations with `;` between them.
@@ -252,14 +256,11 @@ priv fn normal_cite(mut p: Markdown) -> Option<Vec<Citation>> {
     let number = p.note_number
     p.at += 1
     p.depth += 1
-    let found: Option<Vec<Citation>> = .None
-    if cite_spaces(mut p) {
-        if citation_list(mut p) is .Some(citations) {
-            if cite_spaces(mut p) && peek(p, 0) == ']' {
-                p.at += 1
-                if !link_follows(mut p) { found = .Some(move citations) }
-            }
-        }
+    let found: Option<Vec<Citation>> = if cite_spaces(mut p) { citation_list(mut p) } else { .None }
+    if found is .Some(_) {
+        let closed = cite_spaces(mut p) && peek(p, 0) == ']'
+        if closed { p.at += 1 }
+        if !closed || link_follows(mut p) { found = .None }
     }
     p.depth -= 1
     if found is .None {
@@ -408,12 +409,18 @@ priv fn markdown_cite(mut p: Markdown) -> Option<Inline> {
     if !p.in_note { p.note_number += 1 }
     if textual_cite(mut p) is .Some(cite) { return .Some(move cite) }
     let start = p.at
-    if normal_cite(mut p) is .Some(citations) {
-        p.has_cites = true
-        return .Some(.Cite { content: Pair { first: move citations, second: Inlines { items: words_of(p.chars[start..p.at]) } } })
+    let read = normal_cite(mut p)
+    match move read {
+        .Some(citations) => {
+            p.has_cites = true
+            p.effort += p.at - start
+            .Some(.Cite { content: Pair { first: move citations, second: Inlines { items: words_of(p.chars[start..p.at]) } } })
+        },
+        .None => {
+            p.note_number = number
+            .None
+        },
     }
-    p.note_number = number
-    .None
 }
 
 priv fn resolved_citations(p: Markdown, citations: [Citation], keyed: bool) -> Vec<Citation> {

@@ -138,7 +138,7 @@ priv fn markdown_word(mut p: Markdown, mut out: Vec<Inline>) -> bool {
         }
     }
     if p.at == start { return false }
-    p.last_word_end = word_here(p)
+    p.last_word_end = word_here(mut p)
     let word = template_text(p.chars[start..p.at])
     // A space after an abbreviation does not break.
     if is_blank_char(peek(p, 0)) && ABBREVIATIONS.contains(" $word ") {
@@ -325,7 +325,7 @@ priv fn trimmed_code(text: str) -> str {
 // of what was read.
 priv fn emphasis(mut p: Markdown, mark: u32) -> Option<Vec<Inline>> {
     // An underscore right after a word is part of the word.
-    if mark == '_' && p.last_word_end == word_here(p) { return .None }
+    if mark == '_' && p.last_word_end == word_here(mut p) { return .None }
     let count: u64 = 0
     while peek(p, count) == mark { count += 1 }
     p.at += count
@@ -367,7 +367,7 @@ priv fn at_closer(p: Markdown, mark: u32, count: u64, offset: u64) -> bool {
 priv fn close_emphasis(mut p: Markdown, mark: u32, count: u64) -> bool {
     if !at_closer(p, mark, count, 0) { return false }
     p.at += count
-    p.last_word_end = word_here(p)
+    p.last_word_end = word_here(mut p)
     true
 }
 
@@ -427,13 +427,14 @@ priv fn emphasis_three(mut p: Markdown, mark: u32) -> Vec<Inline> {
 // Join two runs of inlines as Pandoc's builder does: neighbouring text
 // merges, and a space next to a break disappears into it.
 priv fn add_inlines(mut out: Vec<Inline>, move items: Vec<Inline>) {
+    // The items are taken, not copied: they may hold a great deal.
     let first = true
-    for item in items {
+    for item in move items {
         if first {
-            add_inline(mut out, item.clone())
+            add_inline(mut out, move item)
             first = false
         } else {
-            out.push(item.clone())
+            out.push(move item)
         }
     }
 }
@@ -540,8 +541,13 @@ priv fn trimmed_inlines(move items: Vec<Inline>) -> Vec<Inline> {
     while start < items.len() && is_break(items[start]) { start += 1 }
     let end = items.len()
     while end > start && is_break(items[end - 1]) { end -= 1 }
+    if start == 0 && end == items.len() { return items }
     let kept: Vec<Inline> = []
-    for i in start..end { kept.push(items[i].clone()) }
+    let index: u64 = 0
+    for item in move items {
+        if index >= start && index < end { kept.push(move item) }
+        index += 1
+    }
     kept
 }
 
