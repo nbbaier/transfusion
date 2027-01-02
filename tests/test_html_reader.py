@@ -19,6 +19,13 @@ SOURCES = sorted(path for path in FIXTURES.glob("*.html") if not path.name.endsw
 # The HTML writer does not write `samp` and `var` as Pandoc does yet, so
 # that fixture has no stored HTML.
 WRITTEN_SOURCES = [path for path in SOURCES if path.with_name(path.stem + WRITTEN).exists()]
+# Pandoc's reading of HTML that Pandoc wrote for the writers' fixtures.
+REREAD = sorted((FIXTURES / "reread").glob("*.json"))
+
+
+def reread_source(expected):
+    return ROOT / "tests/fixtures/html" / (expected.stem + ".html")
+
 
 # Documented in docs/html-reader.md. Expected text is our HTML for the source.
 DIFFERENCES = {
@@ -43,6 +50,10 @@ DIFFERENCES = {
     "<pre><code>a\tb</code></pre>": "<pre><code>a\tb</code></pre>\n",
     # The start of a list is a decimal number.
     '<ol start="0x10"><li>x</li></ol>': '<ol>\n<li>x</li>\n</ol>\n',
+    # Pandoc reads no table where a body of header rows ends with white space.
+    "<table><tbody>\n<tr><th>a</th></tr>\n</tbody></table>": "<table>\n<tbody>\n<tr>\n<th>a</th>\n</tr>\n\n</tbody>\n</table>\n",
+    # Pandoc ends a cell at a table without rows inside it.
+    "<table><tr><td><table></table>x</td></tr></table>": "<table>\n<tbody>\n<tr>\n<td>x</td>\n</tr>\n</tbody>\n</table>\n",
     # Pandoc drops content of `dl` outside its terms and definitions.
     "<dl><dt>t</dt><dd>d</dd><p>after</p></dl>": "<p>t</p>\n<p>d</p>\n<p>after</p>\n",
     # Pandoc reads an empty first item from `script` before the first `li`.
@@ -51,6 +62,8 @@ DIFFERENCES = {
     '<ul><li><input type="CHECKBOX" checked>done</li></ul>': '<ul class="task-list">\n<li><label><input type="checkbox" checked="" />done</label></li>\n</ul>\n',
     # Pandoc leaves text after a paragraph plain when the item has an `id`.
     '<ul><li id="x"><p>first</p>second</li></ul>': '<ul>\n<li><div id="x">\n<p>first</p>\n<p>second</p>\n</div></li>\n</ul>\n',
+    # Pandoc drops the only cell of a table when its `colspan` is 0.
+    '<table><tr><td colspan="0">Important</td></tr></table>': "<table>\n<tbody>\n<tr>\n<td>Important</td>\n</tr>\n</tbody>\n</table>\n",
     # Limitations: MathML without TeX, SVG, and the base address.
     "<p><math><mi>x</mi><mo>+</mo><mn>1</mn></math></p>": '<p><span class="math">x+1</span></p>\n',
     '<p>a <svg width="4" height="4"><circle r="2"/></svg> b</p>': "<p>a b</p>\n",
@@ -97,6 +110,13 @@ class StandaloneReader(unittest.TestCase):
             with self.subTest(fixture=source.name):
                 html = convert(source.read_bytes(), "html")
                 self.assertEqual(html.decode(), written(source).read_text(encoding="utf-8"))
+
+    def test_html_that_pandoc_wrote(self):
+        self.assertTrue(REREAD)
+        for expected in REREAD:
+            with self.subTest(fixture=expected.name):
+                document = convert(reread_source(expected).read_bytes())
+                self.assertEqual(structural_json(document), structural_json(expected.read_bytes()))
 
     def test_intentional_differences_from_pandoc(self):
         for source, expected in DIFFERENCES.items():
@@ -153,6 +173,12 @@ class PandocReference(unittest.TestCase):
             with self.subTest(fixture=source.name):
                 expected = structural_json(source.with_suffix(".json").read_bytes())
                 self.assertEqual(structural_json(pandoc(source.read_bytes(), "-t", "json")), expected)
+
+    def test_html_that_pandoc_wrote_matches(self):
+        for expected in REREAD:
+            with self.subTest(fixture=expected.name):
+                reference = pandoc(reread_source(expected).read_bytes(), "-t", "json")
+                self.assertEqual(structural_json(reference), structural_json(expected.read_bytes()))
 
     def test_fragments_match_the_html5_writer(self):
         for source in WRITTEN_SOURCES:

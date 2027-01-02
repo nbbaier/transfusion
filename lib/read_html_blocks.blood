@@ -132,9 +132,27 @@ priv fn rh_find_main(blocks: [Block], mut found: Vec<Block>) {
             .DefinitionList { entries } => for entry in entries {
                 for definition in entry.second { rh_find_main(definition.items, mut found) }
             },
-            .Figure { figure } => rh_find_main(figure.third.items, mut found),
+            .Figure { figure } => {
+                rh_find_main(figure.second.values.second.items, mut found)
+                rh_find_main(figure.third.items, mut found)
+            }
+            .Table { table } => {
+                rh_find_main(table.caption.values.second.items, mut found)
+                rh_find_main_rows(table.head.values.second, mut found)
+                for body in table.bodies {
+                    rh_find_main_rows(body.head, mut found)
+                    rh_find_main_rows(body.rows, mut found)
+                }
+                rh_find_main_rows(table.foot.values.second, mut found)
+            }
             _ => (),
         }
+    }
+}
+
+priv fn rh_find_main_rows(rows: [Row], mut found: Vec<Block>) {
+    for row in rows {
+        for cell in row.values.second { rh_find_main(cell.blocks.items, mut found) }
     }
 }
 

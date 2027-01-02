@@ -31,7 +31,8 @@ by index.
 | `ProcessingInstruction` | The target | The data |
 
 An element also has `attrs`, in source order, and `ns`: `Html`, `Svg` or
-`MathMl`. `tree.html()`, `tree.head()` and `tree.body()` always find their
+`MathMl`. `implied` is true for an element the parser added for a start
+tag the source leaves out, such as `tbody` around the rows of a table. `tree.html()`, `tree.head()` and `tree.body()` always find their
 element. `tree.child(id, name)`, `tree.attr(id, name)`,
 `tree.is_element(id, name)` and `tree.text_content(id)` read the tree.
 `tree.dump()` gives the tree in the format of the html5lib tests.

@@ -32,6 +32,8 @@ elements.
 | `ul`, `ol` | A bullet list or an ordered list. See [Lists](#lists) |
 | `dl` | A definition list. Several `dt` elements in a row are one term with line breaks between them, and each `dd` is a definition. `div` around a group is allowed |
 | `blockquote` | A quotation. Its attributes are dropped |
+| `table` with `caption`, `colgroup`, `col`, `thead`, `tbody`, `tfoot`, `tr`, `td`, `th` | A table. See [Tables](#tables) |
+| `figure` | A figure with its attributes. Every `figcaption` directly inside it is part of the caption, before or after the content, and the rest is the content |
 | `input type="checkbox"` in a list item | `☐` or `☒` and a space, which is how Pandoc marks a task |
 | `div class="line-block"` | A line block, one line for each `br`, as Pandoc writes it |
 | `em`, `i` | Emphasis |
@@ -113,6 +115,33 @@ line end before `</pre>` is removed.
   content outside them, is not read as a list. Its content stands where
   the list was.
 
+### Tables
+
+- The caption holds blocks. The table, each `thead`, `tbody` and `tfoot`,
+  each row and each cell keep their attributes.
+- Without `thead`, a first row of only `th` cells is the head when the
+  rows stand directly in the table. Inside a `<tbody>` tag, rows of `th`
+  cells at the start are the head of that body.
+- `th` cells at the start of every row of a body are row headers when
+  they take the same number of columns in each row.
+- A cell's alignment comes from `align`, or else from `text-align` in
+  `style`, and neither stays among its attributes. A column has the
+  alignment of its cell in the first body row.
+- `rowspan` and `colspan` are read. `rowspan="0"` reaches the end of its
+  part of the table. A span that reaches past the table or over another
+  cell is cut, a cell without room is dropped, and a short row gets empty
+  cells.
+- A column width is a percentage in `width` on `col`, or in a `style`
+  that starts with `width:`. `width="2*"` is a share of what the
+  percentages leave. Other widths are not read. Without `col`, columns
+  have no width when every cell is at most one line, and equal widths
+  otherwise.
+- Pandoc reads a table from a caption, columns, a head, bodies and a
+  foot, in that order, with the foot allowed before the bodies, and with
+  at least one row. Anything else, such as two captions or text outside
+  the cells, is not read as a table. Its content stands where the table
+  was.
+
 ### The main element
 
 As in Pandoc, a document with one `main` element, or one element with
@@ -132,8 +161,8 @@ class. With several such elements, they are kept and the rest is dropped.
 
 ## Limitations
 
-- Tables, figures and footnotes are planned for v0.9. Until then their
-  content is read and the element is dropped.
+- Footnotes are planned for v0.9. Until then a footnote reference is a
+  link and the notes are a list at the end.
 - MathML is not converted to TeX. Without a TeX annotation, the text of a
   `math` element stays in a span with the class `math`. Pandoc's own
   `<span class="math inline">` stays a span, as in Pandoc, because the
@@ -189,6 +218,12 @@ For well-formed HTML the reader differs in these cases:
   Pandoc ends the title at the first tag. A `<title>` or `<meta>` before
   the body is metadata even when the source has no `<head>` tag. Pandoc
   reads the title as a paragraph then.
+- **A body of header rows.** `<tbody>` whose rows all hold only `th`
+  cells is a body with head rows and no other rows. Pandoc reads no
+  table at all when white space stands before `</tbody>` there.
+- **A table without rows in a cell.** It is not a table, and the cell
+  goes on after it. Pandoc ends the cell there and puts the rest after
+  the outer table.
 - **Content of `dl` outside terms and definitions.** In
   `<dl><dt>t</dt><dd>d</dd><p>after</p></dl>` Pandoc drops `after`. Here
   no list is read and all the content is kept.
@@ -201,6 +236,9 @@ For well-formed HTML the reader differs in these cases:
 - **An item with an `id`.** In `<li id="x"><p>first</p>second</li>` the
   text after the paragraph becomes a paragraph, as it does without the
   `id`. Pandoc leaves it plain there.
+- **A column span below one.** `colspan="0"` and a negative `colspan`
+  count as one column. Pandoc counts them as given when it sizes the
+  table, so a table whose widest row has such a cell loses cells.
 
 ## Test against Pandoc
 

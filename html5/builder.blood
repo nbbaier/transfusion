@@ -121,7 +121,7 @@ priv fn tb_tok(move token: Token) -> Tok {
 }
 
 priv fn tb_node(kind: NodeKind, name: str, text: str) -> Node {
-    Node { kind: kind, name: name.clone(), text: text.clone(), attrs: [], ns: .Html, parent: 0, children: [] }
+    Node { kind: kind, name: name.clone(), text: text.clone(), attrs: [], ns: .Html, parent: 0, children: [], implied: false }
 }
 
 /// Prepare a token and hand it to the current insertion mode. Text outside
@@ -274,8 +274,11 @@ priv fn tb_insert_void(mut b: Builder, t: Tok) {
     b.open.truncate(before)
 }
 
+/// Add an element that the source has no start tag for.
 priv fn tb_insert_named(mut b: Builder, name: str) -> u64 {
-    tb_insert(mut b, name, [], .Html)
+    let id = tb_insert(mut b, name, [], .Html)
+    b.tree.nodes[id].implied = true
+    id
 }
 
 /// Add text under the current node, joining a text node that ends it.

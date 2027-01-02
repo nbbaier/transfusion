@@ -82,11 +82,13 @@ priv enum HtmlKind {
     List
     /// `dl`.
     Definitions
+    Table
+    Figure
 }
 
 priv const RH_INLINES: str = " a abbr b bdo br code del dfn em i img ins kbd mark q s samp small span strike strong sub sup tt u var "
 // Elements that can hold blocks or are parts of one, as Pandoc lists them.
-priv const RH_DIVISIONS: str = " address article body caption center col colgroup dd details dir dt fieldset figcaption figure footer form frameset head hgroup html li menu nav summary table tbody td tfoot th thead title tr "
+priv const RH_DIVISIONS: str = " address article body caption center col colgroup dd details dir dt fieldset figcaption footer form frameset head hgroup html li menu nav summary tbody td tfoot th thead title tr "
 // Phrasing content that Pandoc reads as blocks. Pandoc counts DocBook's
 // and EPUB's block elements among them.
 priv const RH_EMBEDDED: str = " applet area audio button canvas embed isindex map meta noscript object output progress source track video calloutlist bibliolist glosslist itemizedlist orderedlist segmentedlist simplelist variablelist caution important note tip warning literallayout programlisting programlistingco screen screenco screenshot synopsis example informalexample informalfigure informaltable para simpara formalpara equation informalequation mediaobject qandaset procedure task cmdsynopsis funcsynopsis classsynopsis epigraph msgset sidebar case switch default "
@@ -105,6 +107,8 @@ priv fn rh_kind(node: html5.Node) -> HtmlKind {
         "blockquote" => .Quote,
         "ul" | "ol" => .List,
         "dl" => .Definitions,
+        "table" => .Table,
+        "figure" => .Figure,
         "input" => if std.text.lower(rh_source_attr(node.attrs, "type") ?? "") == "checkbox" { .Inline } else { .Transparent },
         "script" => if rh_tex_script(node) { .Inline } else { .Hidden },
         _ => {
@@ -217,6 +221,8 @@ priv fn rh_block_element(mut reader: HtmlReader, id: u64, mut out: HtmlBlocks) {
         }
         .List => rh_list(mut reader, id, name == "ol", mut out),
         .Definitions => rh_definitions(mut reader, id, mut out),
+        .Table => rh_table(mut reader, id, mut out),
+        .Figure => rh_figure(mut reader, id, mut out),
         .Div => rh_div(mut reader, id, name, mut out),
         .Paragraph | .Heading => {
             rh_flush(mut out)
