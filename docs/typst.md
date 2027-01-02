@@ -8,17 +8,72 @@ planned exception.
 printf '# Tea\n\nA *hot* drink with a [menu](https://example.com).\n' | ./transfusion -f gfm -t typst
 ```
 
-In Blood, call `transfusion.render_typst(doc)` for unwrapped lines or
-`transfusion.render_typst_with(doc, transfusion.writer_options())` to wrap
-as the command line does.
+Add `-s` for a document with a title block and page setup.
 
-The output is a fragment with no page setup. Lines wrap at 72 columns, as in
-Pandoc. `--wrap` and `--columns` change that. Metadata is written only through a [template](templates.md).
+Lines wrap at 72 columns, as in Pandoc. `--wrap` and `--columns` change
+that.
 
 Use trusted input. Raw `typst` content passes through unchanged and can
 read files in the project. Link and image targets are not checked.
 
-## What your document must supply
+## Standalone documents
+
+<!-- Writer variables in lib/typst_meta.blood -->
+`-s` fills Pandoc's default Typst template, which is built in.
+
+```sh
+./transfusion report.md -s -t typst -o report.typ
+./transfusion report.md -s -t typst -V papersize=a4 -V fontsize=11pt -M lang=de -o report.typ
+typst compile report.typ
+```
+
+Metadata fields and `-V` variables fill the template as in Pandoc:
+
+| Variable | Sets |
+| --- | --- |
+| `title`, `subtitle`, `date`, `abstract`, `thanks`, `keywords` | The title block |
+| `author` | A list of names, or of maps with `name`, `affiliation` and `email` |
+| `lang` | The language and, from a tag such as `pt-BR`, the region |
+| `papersize`, `margin`, `columns` | The page. `margin` is a map, as in `margin: {x: 2cm, y: 3cm}` |
+| `mainfont`, `fontsize`, `mathfont`, `codefont`, `linestretch` | The type |
+| `section-numbering`, `page-numbering` | Numbering patterns, such as `1.1`. Pages are numbered `1` unless set |
+| `bibliography`, `csl`, `nocite` | Typst's own bibliography |
+| `header-includes` | Typst markup before the document. `-H FILE` adds a file's |
+| `template` | A Typst file to import `conf` from, in place of the built-in one |
+
+`--toc` adds an outline, `--toc-depth` sets its depth and `-N` numbers
+the headings with the pattern `1.1.1.1.1` unless `section-numbering` is
+set.
+
+A bibliography division from citeproc sets the paragraph spacing and
+hanging indent that its style calls for.
+
+### Check that it compiles
+
+`tools/compile_typst.py` writes the standalone Typst for every JSON
+fixture and compiles it. It needs the `typst` program and is not part of
+CI. Images are replaced by empty boxes.
+
+```sh
+python3 -B tools/compile_typst.py
+```
+
+With Typst 0.15.1, 22 of the 32 fixtures compile. The script lists the
+cause for each of the other ten. Most name something the fixture lacks,
+such as a bibliography file or the target of a link. One is output that
+Pandoc writes the same way: a table head whose only row has no cells.
+
+## In Blood
+
+Call `transfusion.render_typst(doc)` for unwrapped lines or
+`transfusion.render_typst_with(doc, transfusion.writer_options())` to wrap
+as the command line does. `transfusion.render_typst_document` fills a
+template, and `transfusion.compile_default_template("typst")` gives the
+built-in one.
+
+## What a fragment needs
+
+Without `-s` the output is a fragment with no page setup.
 
 <!-- Definitions in Pandoc's data/templates/default.typst -->
 The fragment compiles on its own in Typst 0.15 or later. Earlier versions
@@ -73,6 +128,9 @@ pandoc -f json -t typst
 ```
 
 - Math stays TeX source, as described above.
+- **A bibliography file's name is written as it is.** Pandoc escapes it
+  as markup inside a string, so `my_refs.bib` becomes `my\_refs.bib`,
+  which Typst rejects.
 - An image with a `data:` address keeps the address as its path, which
   Typst cannot load. Pandoc decodes the data into `bytes`.
 

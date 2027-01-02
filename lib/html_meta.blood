@@ -221,7 +221,8 @@ priv fn abstract_title_for(tag: str) -> Option<str> {
 // Without a language, or with a tag it cannot read, it uses English.
 priv fn abstract_title(lang: str) -> str {
     let parts: Vec<str> = []
-    for part in lang.split("-") { parts.push(part.clone()) }
+    // An underscore separates subtags too.
+    for part in lang.replace("_", "-").split("-") { parts.push(part.clone()) }
     let language = if parts.is_empty() { "" } else { std.text.lower(parts[0]) }
     let valid = language.len() >= 2 && language.len() <= 8
     for c in language.chars() { valid = valid && c >= 'a' && c <= 'z' }
@@ -260,9 +261,13 @@ priv struct HtmlUse {
 }
 
 // The writer's variables. A field or variable of the same name wins.
-priv fn html_defaults(meta: Map<str, MetaValue>, used: HtmlUse, styled: bool, options: WriterOptions, marks: HtmlMarks) -> Filling {
+priv fn html_defaults(meta: Map<str, MetaValue>, used: HtmlUse, styled: bool, options: WriterOptions, marks: HtmlMarks, toc: str) -> Filling {
     let names: Vec<str> = []
     let values: Vec<Filling> = []
+    if !toc.is_empty() {
+        set_filling(mut names, mut values, "toc", .Simple { doc: html_layout(toc, marks) })
+        set_filling(mut names, mut values, "table-of-contents", .Simple { doc: html_layout(toc, marks) })
+    }
     if used.bibliography {
         set_filling(mut names, mut values, "csl-css", .Bool { value: true })
         if used.entry_spacing is .Some(spacing) {

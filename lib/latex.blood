@@ -4,7 +4,7 @@ namespace transfusion
 /// writer does without a template, line wrapping or syntax highlighting.
 /// Raw LaTeX passes through.
 pub fn render_latex(doc: Document) -> str {
-    render_latex_with(doc, WriterOptions { mathjax: MATHJAX_URL, wrap: .None, columns: 0 })
+    render_latex_with(doc, unwrapped_options())
 }
 
 /// Like `render_latex`, with Pandoc's line wrapping.
@@ -30,7 +30,7 @@ pub fn render_latex_given(doc: Document, variables: TemplateValue, options: Writ
 /// entry is a sentence for the person who wrote the document. Check this
 /// before `render_latex`, which writes the document all the same.
 pub fn latex_problems(doc: Document) -> Vec<str> {
-    let state = new_latex(WriterOptions { mathjax: MATHJAX_URL, wrap: .None, columns: 0 })
+    let state = new_latex(unwrapped_options())
     for leaf in meta_leaves(doc.meta) {
         match leaf {
             .Inlines { items } => { let _ = latex_inline_items(items, mut state) }
@@ -65,6 +65,8 @@ priv struct Latex {
     chapters: bool,
     // Whether quotations are written for the csquotes package.
     csquotes: bool,
+    // What a level-one heading is, unless the class decides.
+    top_level: TopLevel,
     // Whether a soft break stays a line break.
     preserve: bool,
     in_note: bool,
@@ -93,8 +95,9 @@ priv fn new_latex(options: WriterOptions) -> Latex {
             verbatim_in_note: false, tables: false, multirow: false, cancel: false, strikeout: false, url: false,
             graphics: false, subfigure: false, svg: false, csl_refs: false, zwnj: false,
         },
-        chapters: false,
+        chapters: options.top_level is .Chapter || options.top_level is .Part,
         csquotes: false,
+        top_level: options.top_level,
         preserve: options.wrap is .Preserve,
         in_note: false,
         external_notes: false,
@@ -126,6 +129,37 @@ priv fn heading_level(block: Block) -> Option<i64> {
 /// `makeSections` does. The division takes the heading's identifier, classes
 /// and attributes.
 priv fn sectioned(blocks: [Block]) -> Vec<Block> {
+    let last: Vec<i64> = []
+    numbered_sections(blocks, false, 1, mut last)
+}
+
+// The sections with their numbers, like `makeSectionsWithOffsets`. Each
+// numbered heading and its section get a `number` attribute.
+priv fn sections_for(blocks: [Block], options: WriterOptions) -> Vec<Block> {
+    let offset = false
+    for number in options.number_offset { offset = offset || number != 0 }
+    // Numbers start at the highest level the document uses, unless an
+    // offset names the levels.
+    let least: i64 = 99
+    if offset {
+        least = 1
+    } else {
+        // Input from a program can hold levels below one.
+        let level: i64 = -20
+        while level < 100 {
+            if blocks_hold(blocks, .HeadingAbove { level }) {
+                least = level - 1
+                break
+            }
+            level += 1
+        }
+    }
+    let last = options.number_offset.clone()
+    numbered_sections(blocks, options.number_sections, least, mut last)
+}
+
+// `last` is the number of the latest numbered heading, from level `least` down.
+priv fn numbered_sections(blocks: [Block], numbering: bool, least: i64, mut last: Vec<i64>) -> Vec<Block> {
     let result: Vec<Block> = []
     let i: u64 = 0
     while i < blocks.len() {
@@ -139,16 +173,37 @@ priv fn sectioned(blocks: [Block]) -> Vec<Block> {
                     end += 1
                 }
                 let attr = heading.second.clone()
+                let unnumbered = attr.classes.contains("unnumbered")
+                let number: Vec<i64> = []
+                let level = least
+                while level <= heading.first {
+                    let index = (level - least).to_u64()
+                    let component = if index < last.len() { last[index] } else { 0 }
+                    number.push(if level == heading.first { component + 1 } else { component })
+                    level += 1
+                }
+                if !number.is_empty() && !unnumbered { last = number.clone() }
+                if numbering && !unnumbered && attribute_value(attr, "number").is_none() {
+                    let text = ""
+                    for part in number {
+                        if !text.is_empty() { text.push(".") }
+                        text.push("$part")
+                    }
+                    let pairs: Vec<Pair<str, str>> = [Pair { first: "number", second: move text }]
+                    for pair in attr.attributes { pairs.push(pair.clone()) }
+                    attr.attributes = move pairs
+                }
+                let numbered = Triple { first: heading.first, second: attr.clone(), third: heading.third.clone() }
                 let classes: Vec<str> = ["section"]
                 for name in attr.classes { classes.push(name.clone()) }
                 attr.classes = move classes
-                let inner: Vec<Block> = [section_heading(heading)]
-                inner.append_move(sectioned(blocks[i + 1..end]))
+                let inner: Vec<Block> = [section_heading(numbered)]
+                inner.append_move(numbered_sections(blocks[i + 1..end], numbering, least, mut last))
                 result.push(.Div { division: Pair { first: move attr, second: Blocks { items: move inner } } })
                 i = end
             }
             .Div { division } => {
-                result.push(section_division(division.first, sectioned(division.second.items), division.second.items))
+                result.push(section_division(division.first, numbered_sections(division.second.items, numbering, least, mut last), division.second.items))
                 i += 1
             }
             _ => {

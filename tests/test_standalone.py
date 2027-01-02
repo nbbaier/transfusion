@@ -7,7 +7,7 @@ import unittest
 
 from standalone_fixtures import CASES, PANDOC, ROOT, STANDALONE, pandoc, stored
 from test_writers import SPECIFICATIONS, specification_document
-from writer_fixtures import SOURCES, writer_input
+from writer_fixtures import SOURCES, reference_input, writer_input
 
 
 CLI = str(ROOT / "transfusion")
@@ -107,6 +107,13 @@ class StandalonePage(unittest.TestCase):
         self.assertIn("{babel}", page)
         self.assertIn("  ngerman,\n  english,\n", page)
 
+    def test_typst_bibliography_names_are_plain(self):
+        # Pandoc escapes the name as markup inside a string, which Typst rejects.
+        meta = {"bibliography": {"t": "MetaInlines", "c": [{"t": "Str", "c": "my_refs.bib"}]}}
+        document = json.dumps({"pandoc-api-version": [1, 24], "meta": meta, "blocks": []}).encode()
+        page = run(["-f", "json", "-t", "typst", "-s"], document).stdout.decode()
+        self.assertIn('#bibliography(("my_refs.bib"))', page)
+
     def test_csquotes_false_is_false(self):
         # Pandoc takes the field for true and writes \enquote without the package.
         quoted = {"t": "Para", "c": [{"t": "Quoted", "c": [{"t": "DoubleQuote"}, [{"t": "Str", "c": "q"}]]}]}
@@ -117,10 +124,31 @@ class StandalonePage(unittest.TestCase):
         document = json.dumps({"pandoc-api-version": [1, 24], "meta": meta, "blocks": [quoted]}).encode()
         self.assertEqual(run(["-f", "json", "-t", "latex"], document).stdout.decode(), "\\enquote{q}\n")
 
+    def test_contents_need_a_standalone_document(self):
+        fragment = run(["outline.json", "-t", "html", "--toc"]).stdout.decode()
+        self.assertNotIn("toc-", fragment)
+        page = run(["outline.json", "-t", "html", "--toc", "-s", "--wrap=none"]).stdout.decode()
+        self.assertIn('<nav id="TOC" role="doc-toc">', page)
+        # The entry keeps the formatting and drops the link and the note.
+        self.assertIn('<li><a href="#first-part-link" id="toc-first-part-link">First <em>part</em> link</a>', page)
+        self.assertNotIn('id="toc-hidden"', page)
+        self.assertIn('id="toc-plain"', page)
+
+    def test_shift_is_written_to_json(self):
+        document = json.loads(run(["outline.json", "-t", "json", "--shift-heading-level-by=-1"]).stdout)
+        self.assertEqual(document["blocks"][0]["t"], "Para")
+        self.assertEqual(document["meta"]["title"]["t"], "MetaInlines")
+        self.assertEqual(document["blocks"][1]["c"][0], 1)
+
     def test_failures(self):
         cases = [
-            (["plain.json", "-s", "-t", "typst"], 6, "not supported yet"),
             (["plain.json", "-s", "--math-method=katex"], 6, "not supported yet"),
+            (["plain.json", "--toc-depth=7"], 6, "1-6"),
+            (["plain.json", "--toc-depth=x"], 6, "1-6"),
+            (["plain.json", "--toc=maybe"], 6, "true or false"),
+            (["plain.json", "--number-offset=a"], 6, "list of numbers"),
+            (["plain.json", "--top-level-division=page"], 6, "section, chapter, part"),
+            (["plain.json", "--shift-heading-level-by=x"], 6, "number of levels"),
             (["plain.json", "-s", "--math-method=nope"], 6, "Unknown math method"),
             (["plain.json", "-H", "missing.html"], 1, "missing.html"),
             (["-D", "json"], 6, "no default template"),
@@ -147,27 +175,28 @@ class PandocReference(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(stored(name).read_text(), pandoc(name).decode())
 
-    def compare(self, document, to="html"):
+    def compare(self, document, to="html", extra=("-s",), wraps=("--wrap=none", "--wrap=auto", "--wrap=preserve")):
         document = writer_input(document, to)
         if to == "latex":
             document = json.dumps(without_heading_languages(json.loads(document))).encode()
-        for wrap in ("--wrap=none", "--wrap=auto", "--wrap=preserve"):
-            options = ["-f", "json", "-t", to, "-s", wrap]
+        for wrap in wraps:
+            options = ["-f", "json", "-t", to, *extra, wrap]
             ours = run(options, document)
             self.assertEqual(ours.returncode, 0, ours.stderr.decode())
             reference = subprocess.check_output(
-                ["pandoc", *options, *(PANDOC if to == "html" else PANDOC[1:])], input=document, stderr=subprocess.DEVNULL
+                ["pandoc", *options, *(PANDOC if to == "html" else PANDOC[1:] if to == "latex" else ())],
+                input=reference_input(document, to), stderr=subprocess.DEVNULL,
             )
             self.assertEqual(ours.stdout.decode(), as_ours(reference.decode()), wrap)
 
     def test_writer_fixtures(self):
-        for to in ("html", "latex"):
+        for to in ("html", "latex", "typst"):
             for source in SOURCES:
                 with self.subTest(to=to, fixture=source.name):
                     self.compare(source.read_bytes(), to)
 
     def test_specification_examples(self):
-        for to in ("html", "latex"):
+        for to in ("html", "latex", "typst"):
             for name in SPECIFICATIONS:
                 with self.subTest(to=to, specification=name):
                     self.compare(specification_document(name), to)
@@ -177,6 +206,28 @@ class PandocReference(unittest.TestCase):
         reference = subprocess.check_output(["pandoc", *options], input=HEADING_IN_GERMAN).decode()
         self.assertIn("\\begin{otherlanguage}{ngerman}", reference)
         self.assertNotIn("{babel}", reference)
+
+    def test_typst_bibliography_differs_from_pandoc(self):
+        meta = {"bibliography": {"t": "MetaInlines", "c": [{"t": "Str", "c": "my_refs.bib"}]}}
+        document = json.dumps({"pandoc-api-version": [1, 24], "meta": meta, "blocks": []}).encode()
+        reference = subprocess.check_output(["pandoc", "-f", "json", "-t", "typst", "-s"], input=document).decode()
+        self.assertIn('"my\\_refs.bib"', reference)
+
+    def test_document_options(self):
+        sets = [
+            ("--toc",), ("--toc", "--toc-depth=2", "-N"), ("-N",), ("--number-offset=1,4", "--toc"),
+            ("--section-divs", "-N"), ("--top-level-division=chapter", "--toc"), ("--top-level-division=part", "-N"),
+            ("--top-level-division=section", "-V", "documentclass=book"), ("--shift-heading-level-by=-1", "--toc"),
+            ("--shift-heading-level-by=2", "-N"), ("--shift-heading-level-by=-3",),
+        ]
+        fixtures = [source for source in SOURCES if "heading" in source.name or source.name == "sections.json"]
+        fixtures.append(STANDALONE / "outline.json")
+        for source in fixtures:
+            for to in ("html", "latex", "typst"):
+                for options in sets:
+                    for standalone in ((), ("-s",)):
+                        with self.subTest(fixture=source.name, to=to, options=options, standalone=standalone):
+                            self.compare(source.read_bytes(), to, (*options, *standalone), ("--wrap=auto",))
 
     def test_dates(self):
         dates = [
@@ -193,7 +244,7 @@ class PandocReference(unittest.TestCase):
                 self.compare(json.dumps(document).encode())
 
     def test_languages(self):
-        for lang in ("fr", "fr-CA", "de-DE", "es-MX", "zh-Hant", "zh-Hans-CN", "ckb-Arab", "pt-BR", "EN-us", "x", "tlh", ""):
+        for lang in ("fr", "fr-CA", "de-DE", "es-MX", "zh-Hant", "zh-Hans-CN", "ckb-Arab", "pt-BR", "EN-us", "x", "tlh", "", "de_AT", "zh_Hant"):
             with self.subTest(lang=lang):
                 meta = {
                     "lang": {"t": "MetaString", "c": lang},

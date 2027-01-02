@@ -27,6 +27,7 @@ ENGINES = ("pdflatex", "lualatex")
 # Fixtures that do not compile in either engine, and why. Pandoc 3.15
 # writes the same LaTeX for each. Most are there to test odd input.
 EXPECTED = {
+    "authors.json": "page and font settings written for Typst",
     "blocks-table.json": "a block quote in a cell that spans rows",
     "block-markup.json": "raw LaTeX that names an unknown command",
     "empty-content.json": "an image in a heading or caption that is not protected",
