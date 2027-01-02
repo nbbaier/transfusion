@@ -1,0 +1,467 @@
+namespace transfusion
+
+// Citations: `[@key]`, `[see @key, p. 3; -@other]`, `@key` and
+// `@key [p. 3]`. They are read into `Cite` elements and nothing more.
+
+// The format of the raw inline that stands for a citation in the text
+// until the end of the document. Its text is an index into `p.cites`.
+priv const CITE: str = "\u{1}cite"
+
+// A citation in the text, `@key`, with what may follow it in brackets.
+// Whether it is a citation, the number of an example or a citation before
+// a link is known only when the whole document is read.
+priv struct PendingCite {
+    key: str,
+    first: Citation,
+    // Whether brackets follow the key. Then `all` has every citation,
+    // `text` what was written, `link` the brackets read as a link, and
+    // `spaced` says whether a space came before them.
+    bracketed: bool,
+    all: Vec<Citation>,
+    text: Vec<Inline>,
+    link: Vec<Inline>,
+    spaced: bool,
+}
+
+// Spaces, with at most one line ending among them.
+priv fn cite_spaces(mut p: Markdown) -> bool {
+    let start = p.at
+    skip_spaces(mut p)
+    if peek(p, 0) == '\n' { p.at += 1 }
+    skip_spaces(mut p)
+    if peek(p, 0) == '\n' {
+        p.at = start
+        return false
+    }
+    true
+}
+
+priv fn is_key_char(c: u32) -> bool {
+    c != NO_CHAR && (is_alphanumeric(c) || c == '_')
+}
+
+priv fn is_key_punctuation(c: u32) -> bool {
+    c == ':' || c == '.' || c == '#' || c == '$' || c == '%' || c == '&' || c == '-' || c == '+' || c == '?' || c == '<' || c == '>' || c == '~' || c == '/'
+}
+
+// A key in braces, which may hold balanced braces but no space.
+priv fn braced_key(mut p: Markdown, mut key: str, depth: u64) -> bool {
+    if depth > MARKDOWN_DEPTH { return false }
+    p.at += 1
+    loop {
+        let c = peek(p, 0)
+        if c == '}' {
+            p.at += 1
+            return true
+        }
+        if c == NO_CHAR || is_space_character(std.text.Char(c)) { return false }
+        if c == '{' {
+            key.push("{")
+            if !braced_key(mut p, mut key, depth + 1) { return false }
+            key.push("}")
+        } else {
+            std.text.push_scalar(mut key, std.text.Char(c))
+            p.at += 1
+        }
+    }
+    false
+}
+
+// `@key`, `-@key` or `@{key}`. The hyphen leaves the author out. A key
+// does not start right after a word, so an e-mail address is no citation.
+priv fn cite_key(mut p: Markdown) -> Option<Pair<bool, str>> {
+    if p.last_word_end == word_here(mut p) { return .None }
+    let start = p.at
+    let suppress = peek(p, 0) == '-'
+    if suppress { p.at += 1 }
+    if peek(p, 0) != '@' {
+        p.at = start
+        return .None
+    }
+    p.at += 1
+    let first = peek(p, 0)
+    if first == '{' {
+        let key = ""
+        if braced_key(mut p, mut key, 0) { return .Some(Pair { first: suppress, second: move key }) }
+        p.at = start
+        return .None
+    }
+    if !is_key_char(first) && first != '*' {
+        p.at = start
+        return .None
+    }
+    let from = p.at
+    p.at += 1
+    loop {
+        let c = peek(p, 0)
+        let next = peek(p, 1)
+        if is_key_char(c) || (is_key_punctuation(c) && is_key_char(next)) || ((c == ':' || c == '/') && next == '/') {
+            p.at += 1
+        } else {
+            break
+        }
+    }
+    .Some(Pair { first: suppress, second: template_text(p.chars[from..p.at]) })
+}
+
+// Whether a citation key can come before this paragraph ends. Without
+// one, no citation in brackets starts here. The answer is kept for the
+// stretch of text it holds for.
+priv fn key_ahead(mut p: Markdown) -> bool {
+    if p.key_chunk == p.chunk && p.at >= p.key_from && p.at <= p.key_to { return p.key_found }
+    let at = p.at
+    let found = false
+    loop {
+        let c = peek_at(p, at)
+        if c == NO_CHAR { break }
+        if c == '@' {
+            found = true
+            break
+        }
+        if c == '\n' {
+            let next = at + 1
+            while is_blank_char(peek_at(p, next)) { next += 1 }
+            if peek_at(p, next) == '\n' || peek_at(p, next) == NO_CHAR { break }
+        }
+        at += 1
+    }
+    p.key_chunk = p.chunk
+    p.key_from = p.at
+    p.key_to = at
+    p.key_found = found
+    found
+}
+
+// What comes before the key of a citation in brackets: inlines up to a
+// key or to a `]`.
+priv fn cite_prefix(mut p: Markdown) -> Option<Vec<Inline>> {
+    let out: Vec<Inline> = []
+    loop {
+        if peek(p, 0) == ']' {
+            p.at += 1
+            break
+        }
+        let here = p.at
+        let word = p.last_word_end
+        if peek(p, 0) == ';' {
+            p.at += 1
+            if !cite_spaces(mut p) { p.at = here }
+        }
+        let found = cite_key(mut p) is .Some(_)
+        p.at = here
+        p.last_word_end = word
+        if found { break }
+        if peek(p, 0) == ';' || p.effort > p.budget || !markdown_inline(mut p, mut out) { return .None }
+        p.effort += p.at - here
+    }
+    .Some(trimmed_inlines(move out))
+}
+
+// What comes after the key: inlines up to `;` or `]`.
+priv fn cite_suffix(mut p: Markdown) -> Option<Vec<Inline>> {
+    let c = peek(p, 0)
+    let spaced = c == ' ' || c == '\n' || c == NO_CHAR
+    if !cite_spaces(mut p) { return .None }
+    let out: Vec<Inline> = []
+    let count: u64 = 0
+    loop {
+        let next = peek(p, 0)
+        let here = p.at
+        if next == ';' || next == ']' || p.effort > p.budget || !markdown_inline(mut p, mut out) { break }
+        p.effort += p.at - here
+        count += 1
+    }
+    let rest = trimmed_inlines(move out)
+    if !spaced || count == 0 { return .Some(move rest) }
+    let with_space: Vec<Inline> = [.Space]
+    add_inlines(mut with_space, move rest)
+    .Some(move with_space)
+}
+
+// One citation of those between brackets.
+priv fn bracket_citation(mut p: Markdown) -> Option<Citation> {
+    let start = p.at
+    let word = p.last_word_end
+    let number = p.note_number
+    let read = bracket_citation_parts(mut p)
+    if read is .None {
+        p.at = start
+        p.last_word_end = word
+        p.note_number = number
+    }
+    read
+}
+
+// The parts are taken, not copied: a citation may hold many more.
+priv fn bracket_citation_parts(mut p: Markdown) -> Option<Citation> {
+    let .Some(prefix) = cite_prefix(mut p) else { return .None }
+    let .Some(key) = cite_key(mut p) else { return .None }
+    let .Some(suffix) = cite_suffix(mut p) else { return .None }
+    .Some(Citation {
+        id: key.second.clone(),
+        prefix: Inlines { items: move prefix },
+        suffix: Inlines { items: move suffix },
+        mode: if key.first { .SuppressAuthor } else { .NormalCitation },
+        note_num: p.note_number,
+        hash: 0,
+    })
+}
+
+// Citations with `;` between them.
+priv fn citation_list(mut p: Markdown) -> Option<Vec<Citation>> {
+    let .Some(first) = bracket_citation(mut p) else { return .None }
+    let out: Vec<Citation> = [move first]
+    loop {
+        if peek(p, 0) != ';' { break }
+        let here = p.at
+        p.at += 1
+        if !cite_spaces(mut p) {
+            p.at = here
+            break
+        }
+        // What follows a `;` must be a citation.
+        let .Some(next) = bracket_citation(mut p) else { return .None }
+        out.push(move next)
+    }
+    .Some(move out)
+}
+
+// Whether what makes a link or a span out of brackets follows them.
+priv fn link_follows(mut p: Markdown) -> bool {
+    let here = p.at
+    let word = p.last_word_end
+    let number = p.note_number
+    let found = link_target(mut p) is .Some(_)
+    if !found {
+        p.at = here
+        found = markdown_attributes(mut p) is .Some(_)
+    }
+    if !found {
+        p.at = here
+        found = reference(mut p) is .Some(_)
+    }
+    p.at = here
+    p.last_word_end = word
+    p.note_number = number
+    found
+}
+
+// `[see @key, p. 3; @other]`.
+priv fn normal_cite(mut p: Markdown) -> Option<Vec<Citation>> {
+    let start = p.at
+    if peek(p, 0) != '[' || !key_ahead(mut p) || !may_nest(p) { return .None }
+    let memo = memo_key(p, start, 1)
+    if p.failed.contains(memo) { return .None }
+    let word = p.last_word_end
+    let number = p.note_number
+    p.at += 1
+    p.depth += 1
+    let found: Option<Vec<Citation>> = if cite_spaces(mut p) { citation_list(mut p) } else { .None }
+    if found is .Some(_) {
+        let closed = cite_spaces(mut p) && peek(p, 0) == ']'
+        if closed { p.at += 1 }
+        if !closed || link_follows(mut p) { found = .None }
+    }
+    p.depth -= 1
+    if found is .None {
+        p.effort += p.at - start
+        p.at = start
+        p.last_word_end = word
+        p.note_number = number
+        p.failed.insert(memo, true)
+    }
+    found
+}
+
+// `[p. 3]` or `[p. 3; @other]` after a key in the text.
+priv fn bare_locator(mut p: Markdown, first: Citation) -> Option<Vec<Citation>> {
+    let start = p.at
+    let word = p.last_word_end
+    let number = p.note_number
+    if !may_nest(p) { return .None }
+    let out: Vec<Citation> = []
+    let found = false
+    p.depth += 1
+    if cite_spaces(mut p) && peek(p, 0) == '[' && peek(p, 1) != '^' {
+        p.at += 1
+        if cite_suffix(mut p) is .Some(suffix) {
+            out.push(Citation {
+                id: first.id.clone(), prefix: Inlines { items: [] }, suffix: Inlines { items: move suffix },
+                mode: first.mode, note_num: first.note_num, hash: 0,
+            })
+            if peek(p, 0) == ';' {
+                let here = p.at
+                let here_number = p.note_number
+                p.at += 1
+                let rest: Option<Vec<Citation>> = if cite_spaces(mut p) { citation_list(mut p) } else { .None }
+                if rest is .Some(more) {
+                    for citation in more { out.push(citation.clone()) }
+                } else {
+                    p.at = here
+                    p.note_number = here_number
+                }
+            }
+            if cite_spaces(mut p) && peek(p, 0) == ']' {
+                p.at += 1
+                let next = peek(p, 0)
+                found = next != '[' && next != '(' && next != '{'
+            }
+        }
+    }
+    p.depth -= 1
+    if found { return .Some(move out) }
+    p.at = start
+    p.last_word_end = word
+    p.note_number = number
+    .None
+}
+
+// Text as words with spaces between them, and nothing else.
+priv fn words_of(chars: [std.text.Char]) -> Vec<Inline> {
+    let out: Vec<Inline> = []
+    let word = ""
+    let gap: u64 = 0
+    for c in chars {
+        if c == ' ' || c == '\n' || c == '\t' || c == '\r' {
+            if !word.is_empty() { out.push(.Str { text: std.mem.take(mut word) }) }
+            if gap == 0 { gap = 1 }
+            if c == '\n' || c == '\r' { gap = 2 }
+        } else {
+            if gap == 1 { out.push(.Space) }
+            if gap == 2 { out.push(.SoftBreak) }
+            gap = 0
+            std.text.push_scalar(mut word, c)
+        }
+    }
+    if !word.is_empty() { out.push(.Str { text: move word }) }
+    if gap == 1 { out.push(.Space) }
+    if gap == 2 { out.push(.SoftBreak) }
+    out
+}
+
+// `@key` in the text, with brackets after it or without.
+priv fn textual_cite(mut p: Markdown) -> Option<Inline> {
+    let start = p.at
+    let .Some(key) = cite_key(mut p) else { return .None }
+    // An example that has its number already is no citation.
+    if p.examples.contains(key.second) {
+        p.at = start
+        return .None
+    }
+    let number = p.note_number
+    let first = Citation {
+        id: key.second.clone(), prefix: Inlines { items: [] }, suffix: Inlines { items: [] },
+        mode: if key.first { .SuppressAuthor } else { .AuthorInText }, note_num: number, hash: 0,
+    }
+    let after = p.at
+    let word = p.last_word_end
+    let all: Option<Vec<Citation>> = .None
+    if cite_spaces(mut p) {
+        if normal_cite(mut p) is .Some(rest) {
+            let list: Vec<Citation> = [first.clone()]
+            for citation in rest { list.push(citation.clone()) }
+            all = .Some(move list)
+        }
+    }
+    if all is .None {
+        p.at = after
+        p.last_word_end = word
+        p.note_number = number
+        all = bare_locator(mut p, first)
+    }
+    if all is .Some(citations) {
+        if may_nest(p) {
+            let end = p.at
+            let from = after
+            while from < end && (p.chars[from] == ' ' || p.chars[from] == '\n') { from += 1 }
+            // The brackets may also be a link to a reference that is
+            // defined somewhere, which only the end of the document tells.
+            let label = inlines_between(mut p, from + 1, end - 1, true)
+            p.at = end
+            if reference_link(mut p, Label { inlines: move label, from, to: end }, false) is .Some(link) {
+                let written: Vec<std.text.Char> = tex_chars("@")
+                for c in key.second.chars() { written.push(c) }
+                written.push(std.text.Char(0x20))
+                for i in after..end { written.push(p.chars[i]) }
+                p.at = end
+                p.note_number = number
+                let index = p.cites.len()
+                p.cites.push(PendingCite {
+                    key: key.second.clone(), first: move first, bracketed: true, all: citations.clone(),
+                    text: words_of(written), link: [move link], spaced: from > after,
+                })
+                return .Some(.RawInline { content: Pair { first: CITE, second: "$index" } })
+            }
+        }
+    }
+    p.at = after
+    p.last_word_end = word
+    p.note_number = number
+    let index = p.cites.len()
+    p.cites.push(PendingCite { key: key.second.clone(), first: move first, bracketed: false, all: [], text: [], link: [], spaced: false })
+    .Some(.RawInline { content: Pair { first: CITE, second: "$index" } })
+}
+
+// A citation, in the text or in brackets.
+priv fn markdown_cite(mut p: Markdown) -> Option<Inline> {
+    let number = p.note_number
+    // Each citation outside a note counts as a note of its own.
+    if !p.in_note { p.note_number += 1 }
+    if textual_cite(mut p) is .Some(cite) { return .Some(move cite) }
+    let start = p.at
+    let read = normal_cite(mut p)
+    match move read {
+        .Some(citations) => {
+            p.has_cites = true
+            p.effort += p.at - start
+            .Some(.Cite { content: Pair { first: move citations, second: Inlines { items: words_of(p.chars[start..p.at]) } } })
+        },
+        .None => {
+            p.note_number = number
+            .None
+        },
+    }
+}
+
+priv fn resolved_citations(p: Markdown, citations: [Citation], keyed: bool) -> Vec<Citation> {
+    let out: Vec<Citation> = []
+    for citation in citations {
+        out.push(Citation {
+            id: citation.id.clone(),
+            prefix: resolved_within(p, citation.prefix, keyed),
+            suffix: resolved_within(p, citation.suffix, keyed),
+            mode: citation.mode, note_num: citation.note_num, hash: citation.hash,
+        })
+    }
+    out
+}
+
+// What a citation in the text becomes, now that every example and every
+// link reference is known.
+priv fn resolved_cite(p: Markdown, place: str, keyed: bool, mut out: Vec<Inline>) -> bool {
+    let index: Option<i64> = try std.num.parse_i64(place)
+    let at = (index ?? 0).to_u64()
+    if at >= p.cites.len() { return false }
+    let cite = p.cites[at]
+    let key = cite.key
+    if !cite.bracketed {
+        if keyed {
+            if p.examples.lookup(key) is .Some(number) {
+                add_inline(mut out, .Str { text: "$number" })
+                return true
+            }
+        }
+        out.push(.Cite { content: Pair { first: [cite.first.clone()], second: Inlines { items: [.Str { text: "@$key" }] } } })
+        return false
+    }
+    let link = resolved_inlines(p, cite.link, keyed)
+    let linked = !link.is_empty() && link[0] is .Link { .. }
+    if linked {
+        out.push(.Cite { content: Pair { first: [cite.first.clone()], second: Inlines { items: [.Str { text: "@$key" }] } } })
+        if cite.spaced { out.push(.Space) }
+        for item in link { out.push(item.clone()) }
+        return false
+    }
+    out.push(.Cite { content: Pair { first: resolved_citations(p, cite.all, keyed), second: Inlines { items: cite.text.clone() } } })
+    false
+}

@@ -1,0 +1,155 @@
+namespace transfusion
+
+// Footnotes: `[^label]` with its text defined elsewhere, and `^[text]`.
+
+// The format of the raw inline that stands for `[^label]` until the end
+// of the document, when every note is known. Its text is the label.
+priv const NOTE: str = "\u{1}note"
+
+// Where the note marker `[^label]` that starts at `at` ends: the position
+// after its `]`.
+priv fn note_marker_end(p: Markdown, at: u64) -> Option<u64> {
+    if peek_at(p, at) != '[' || peek_at(p, at + 1) != '^' { return .None }
+    let end = at + 2
+    loop {
+        let c = peek_at(p, end)
+        if c == ']' { break }
+        if c == NO_CHAR || c == '\n' || c == ' ' || c == '^' || c == '[' { return .None }
+        end += 1
+    }
+    if end == at + 2 { .None } else { .Some(end + 1) }
+}
+
+// A line of a note's text: not a blank one, not the end of a fenced
+// division and not the start of another note.
+priv fn note_line(mut p: Markdown, mut text: Vec<std.text.Char>) -> bool {
+    if at_blank_line(p) { return false }
+    if p.div_level > 0 && div_fence_end(p, p.at) is .Some(_) { return false }
+    let margin: u64 = 0
+    while margin < 3 && peek(p, margin) == ' ' { margin += 1 }
+    if note_marker_end(p, p.at + margin) is .Some(_) { return false }
+    let start = p.at
+    if has_spaces(p, 4) { p.at += 4 }
+    if take_line(mut p, mut text) { return true }
+    p.at = start
+    false
+}
+
+// The text of a note:
+//
+//     [^label]: The text, which may go on
+//         in indented blocks after a blank line.
+priv fn note_block(mut p: Markdown) -> bool {
+    if p.depth >= MARKDOWN_DEPTH { return false }
+    let start = p.at
+    let margin: u64 = 0
+    while margin < 3 && peek(p, margin) == ' ' { margin += 1 }
+    let from = p.at + margin
+    let .Some(end) = note_marker_end(p, from) else { return false }
+    if peek_at(p, end) != ':' { return false }
+    let label = template_text(p.chars[from + 2..end - 1])
+    p.at = end + 1
+    blank_line(mut p)
+    if has_spaces(p, 4) { p.at += 4 }
+    let text: Vec<std.text.Char> = []
+    if !take_line(mut p, mut text) {
+        p.at = start
+        return false
+    }
+    while note_line(mut p, mut text) {}
+    text.push(std.text.Char(0x0a))
+    loop {
+        let here = p.at
+        if !blank_lines(mut p) || !has_spaces(p, 4) {
+            p.at = here
+            break
+        }
+        p.at += 4
+        if !take_line(mut p, mut text) {
+            p.at = here
+            break
+        }
+        while note_line(mut p, mut text) {}
+        text.push(std.text.Char(0x0a))
+    }
+    text.push(std.text.Char(0x0a))
+    blank_lines(mut p)
+    p.in_note = true
+    let blocks = blocks_from(mut p, text)
+    p.in_note = false
+    if !p.notes.contains(label) { p.note_labels.push(label.clone()) }
+    p.notes.insert(move label, move blocks)
+    true
+}
+
+// `[^label]`. The note may be defined later, so a marker stands for it
+// until the document is read.
+priv fn note_reference(mut p: Markdown) -> Option<Inline> {
+    let .Some(end) = note_marker_end(p, p.at) else { return .None }
+    let label = template_text(p.chars[p.at + 2..end - 1])
+    p.at = end
+    p.note_number += 1
+    let number = p.note_number
+    .Some(.RawInline { content: Pair { first: NOTE, second: "$number $label" } })
+}
+
+// `^[text]`, a note written where it is referred to.
+priv fn inline_note(mut p: Markdown) -> Option<Inline> {
+    if peek(p, 1) != '[' { return .None }
+    let start = p.at
+    let word = p.last_word_end
+    p.at += 1
+    let found = bracket_end(mut p)
+    p.at = start
+    let .Some(end) = found else { return .None }
+    if !may_nest(p) { return .None }
+    // `^[link](address)^` is superscript.
+    let next = peek_at(p, end)
+    if next == '(' || next == '[' { return .None }
+    if next == '{' {
+        p.at = end
+        let attributes = markdown_attributes(mut p) is .Some(_)
+        p.at = start
+        p.last_word_end = word
+        if attributes { return .None }
+    }
+    let quote = p.quote
+    p.quote = 0
+    p.in_note = true
+    p.note_number += 1
+    let inlines = inlines_between(mut p, start + 2, end - 1, false)
+    p.in_note = false
+    p.quote = quote
+    p.at = end
+    .Some(.Note { blocks: [.Para { inlines: Inlines { items: move inlines } }] })
+}
+
+// The note a marker stands for, or the marker as it was written. The
+// citations in the note get the number of this reference to it.
+priv fn resolved_note(p: Markdown, marker: str, keyed: bool) -> Inline {
+    let parts = marker.split(" ")
+    let label = if parts.len() > 1 { parts[1] } else { "" }
+    if keyed {
+        if p.finished_notes.lookup(label) is .Some(blocks) {
+            let copy = blocks.clone()
+            if !p.cites.is_empty() || p.has_cites {
+                let number: Option<i64> = try std.num.parse_i64(parts[0])
+                number_citations(mut copy, number ?? 0)
+            }
+            return .Note { blocks: move copy }
+        }
+    }
+    .Str { text: "[^$label]" }
+}
+
+// Finish the text of every note. A note inside a note's text is left as
+// it is written, which keeps a note that refers to itself from going on
+// without end.
+priv fn resolve_notes(mut p: Markdown) {
+    let finished: Map<str, Vec<Block>> = Map.new()
+    for label in p.note_labels {
+        let blocks = p.notes.lookup(label) ?? []
+        finished.insert(label.clone(), resolved_blocks(p, blocks.clone()))
+    }
+    p.finished_notes = move finished
+}

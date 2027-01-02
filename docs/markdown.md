@@ -57,6 +57,8 @@ grammars differ. For example, `a_b_c` has no emphasis here, and
 | Definition lists | A term on a line of its own, then one or more definitions that each start with `:` or `~`. A blank line between the term and its definition makes the definitions paragraphs. A definition holds blocks, indented like those of a list item |
 | Example lists | `(@)`, `(@label)` and `@.` number examples through the whole document. `@label` in text stands for the number of the example with that label, before or after it |
 | Line blocks | Lines that start with `| ` keep their line division and the spaces they start with. A line that starts with a space goes on with the line before it |
+| Footnotes | `[^label]` refers to a note whose text is defined anywhere as `[^label]: text`. The text may go on in blocks indented by four spaces. `^[text]` is a note written where it stands. A reference with no definition stays as text |
+| Citations | `[@key]`, `[see @key, p. 3; -@other]`, `@key` and `@key [p. 3]` become `Cite` elements with their prefix, suffix, mode and note number. `@{a key}` takes any key without spaces. Nothing is looked up or formatted: that is planned for v0.10 |
 | Raw HTML | A tag in a paragraph is raw HTML. A block that starts with the tag of a block element has its tags as raw HTML and its content read as Markdown. The content of `<pre>`, `<script>`, `<style>` and `<textarea>` is kept as it is. Comments are raw HTML |
 | Divisions | `<div>` with Markdown in it, up to `</div>`, with its `id`, `class` and other attributes. A fenced division between lines of three or more colons, with a class name or attributes in braces after the opening colons |
 | HTML spans | `<span>` with inlines in it, up to `</span>`, with its attributes. The classes `smallcaps`, `ul` and `underline` become small caps and underline |
@@ -70,13 +72,14 @@ Pandoc's extensions for these are `auto_identifiers`, `header_attributes`,
 `subscript`, `smart`, `fancy_lists`, `startnum`, `task_lists`,
 `blank_before_blockquote`, `fenced_code_blocks`, `backtick_code_blocks`,
 `fenced_code_attributes`, `raw_attribute`, `tex_math_dollars`, `raw_tex`,
-`latex_macros`, `definition_lists`, `example_lists`, `line_blocks`,
+`latex_macros`, `footnotes`, `inline_notes`, `citations`,
+`definition_lists`, `example_lists`, `line_blocks`,
 `raw_html`, `markdown_in_html_blocks`, `native_divs`,
 `fenced_divs` and `native_spans`. They cannot be switched off yet.
 
 ## What is not read yet
 
-Footnotes, citations, metadata and tables. Each has an issue in the
+Metadata and tables. Each has an issue in the
 [v0.7 milestone](https://github.com/nbbaier/transfusion/milestone/7).
 
 ## Differences from Pandoc
@@ -132,6 +135,10 @@ All differences are also listed in [Testing Pandoc compatibility](compatibility.
   ends at that `>`. A block element whose opening tag has an attribute
   name that does not start with a letter, such as `@click`, is raw HTML
   as a whole and no Markdown is read in it.
+- Notes in the text, citations in brackets and the text of a note nest
+  200 deep. A deeper one is text.
+- Pandoc warns about a note that is defined twice or never used.
+  Transfusion does not.
 - `<div>`, `<span>`, fenced divisions and HTML blocks nest 200 deep. A
   deeper one is raw HTML or text.
 - Pandoc warns about a division that is not closed. Transfusion does not.

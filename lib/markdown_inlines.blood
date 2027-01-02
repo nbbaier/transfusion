@@ -46,19 +46,34 @@ priv fn markdown_inline(mut p: Markdown, mut out: Vec<Inline>) -> bool {
             return true
         }
     } else if c == '[' {
+        if note_reference(mut p) is .Some(note) {
+            add_inline(mut out, move note)
+            return true
+        }
+        if markdown_cite(mut p) is .Some(cite) {
+            add_inline(mut out, move cite)
+            return true
+        }
+        // Reading the text in the brackets counts its notes and
+        // citations. A reading that comes to nothing must not.
+        let number = p.note_number
         if bracketed_span(mut p) is .Some(span) {
             add_inline(mut out, move span)
             return true
         }
+        p.note_number = number
         if markdown_link(mut p) is .Some(link) {
             add_inline(mut out, move link)
             return true
         }
+        p.note_number = number
     } else if c == '!' {
+        let number = p.note_number
         if markdown_image(mut p) is .Some(image) {
             add_inline(mut out, move image)
             return true
         }
+        p.note_number = number
     } else if c == '<' {
         if autolink(mut p) is .Some(link) {
             add_inline(mut out, move link)
@@ -75,14 +90,28 @@ priv fn markdown_inline(mut p: Markdown, mut out: Vec<Inline>) -> bool {
             return true
         }
     } else if c == '^' {
+        if inline_note(mut p) is .Some(note) {
+            add_inline(mut out, move note)
+            return true
+        }
         if raised_or_lowered(mut p, c) is .Some(raised) {
             add_inline(mut out, move raised)
             return true
         }
     } else if c == '@' {
+        if markdown_cite(mut p) is .Some(cite) {
+            add_inline(mut out, move cite)
+            return true
+        }
         add_inline(mut out, example_reference(mut p))
         return true
     } else if c == '"' || c == '\'' || c == '-' || c == '.' {
+        if c == '-' && peek(p, 1) == '@' {
+            if markdown_cite(mut p) is .Some(cite) {
+                add_inline(mut out, move cite)
+                return true
+            }
+        }
         if smart_punctuation(mut p, c, mut out) { return true }
     }
     if markdown_word(mut p, mut out) { return true }
@@ -109,13 +138,25 @@ priv fn markdown_word(mut p: Markdown, mut out: Vec<Inline>) -> bool {
         }
     }
     if p.at == start { return false }
-    p.last_word_end = word_here(p)
+    p.last_word_end = word_here(mut p)
     let word = template_text(p.chars[start..p.at])
     // A space after an abbreviation does not break.
     if is_blank_char(peek(p, 0)) && ABBREVIATIONS.contains(" $word ") {
         let space: Vec<Inline> = []
         markdown_space(mut p, mut space)
-        if space.len() == 1 && space[0] is .Space {
+        // Not before a note or a citation.
+        let next = peek(p, 0)
+        let marked = note_marker_end(p, p.at) is .Some(_)
+        if !marked && (next == '[' || next == '@' || next == '-') {
+            let here = p.at
+            let number = p.note_number
+            let ended = p.last_word_end
+            marked = markdown_cite(mut p) is .Some(_)
+            p.at = here
+            p.note_number = number
+            p.last_word_end = ended
+        }
+        if !marked && space.len() == 1 && space[0] is .Space {
             add_inline(mut out, .Str { text: "$word\u{a0}" })
         } else {
             add_inline(mut out, .Str { text: move word })
@@ -284,7 +325,7 @@ priv fn trimmed_code(text: str) -> str {
 // of what was read.
 priv fn emphasis(mut p: Markdown, mark: u32) -> Option<Vec<Inline>> {
     // An underscore right after a word is part of the word.
-    if mark == '_' && p.last_word_end == word_here(p) { return .None }
+    if mark == '_' && p.last_word_end == word_here(mut p) { return .None }
     let count: u64 = 0
     while peek(p, count) == mark { count += 1 }
     p.at += count
@@ -326,7 +367,7 @@ priv fn at_closer(p: Markdown, mark: u32, count: u64, offset: u64) -> bool {
 priv fn close_emphasis(mut p: Markdown, mark: u32, count: u64) -> bool {
     if !at_closer(p, mark, count, 0) { return false }
     p.at += count
-    p.last_word_end = word_here(p)
+    p.last_word_end = word_here(mut p)
     true
 }
 
@@ -386,13 +427,14 @@ priv fn emphasis_three(mut p: Markdown, mark: u32) -> Vec<Inline> {
 // Join two runs of inlines as Pandoc's builder does: neighbouring text
 // merges, and a space next to a break disappears into it.
 priv fn add_inlines(mut out: Vec<Inline>, move items: Vec<Inline>) {
+    // The items are taken, not copied: they may hold a great deal.
     let first = true
-    for item in items {
+    for item in move items {
         if first {
-            add_inline(mut out, item.clone())
+            add_inline(mut out, move item)
             first = false
         } else {
-            out.push(item.clone())
+            out.push(move item)
         }
     }
 }
@@ -489,7 +531,7 @@ priv fn joined_inlines(first: Inlines, second: Inlines) -> Inlines {
 }
 
 priv fn is_pending(item: Inline) -> bool {
-    if item is .RawInline { content } { return content.first == PENDING }
+    if item is .RawInline { content } { return content.first == PENDING || content.first == EXAMPLE || content.first == NOTE || content.first == CITE }
     false
 }
 
@@ -499,8 +541,13 @@ priv fn trimmed_inlines(move items: Vec<Inline>) -> Vec<Inline> {
     while start < items.len() && is_break(items[start]) { start += 1 }
     let end = items.len()
     while end > start && is_break(items[end - 1]) { end -= 1 }
+    if start == 0 && end == items.len() { return items }
     let kept: Vec<Inline> = []
-    for i in start..end { kept.push(items[i].clone()) }
+    let index: u64 = 0
+    for item in move items {
+        if index >= start && index < end { kept.push(move item) }
+        index += 1
+    }
     kept
 }
 

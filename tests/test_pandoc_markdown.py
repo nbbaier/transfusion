@@ -24,7 +24,7 @@ def blocks(text):
 
 class PandocMarkdown(unittest.TestCase):
     def test_stored_documents(self):
-        self.assertGreaterEqual(len(sources()), 27)
+        self.assertGreaterEqual(len(sources()), 30)
         for source in sources():
             with self.subTest(source=source.name):
                 result = subprocess.run([CLI, "-f", "markdown", "-t", "json", str(source)], capture_output=True)
@@ -310,11 +310,11 @@ class PandocMarkdown(unittest.TestCase):
         self.assertEqual(blocks("T\n:a\n")[0]["t"], "Para")
 
     def test_example_lists(self):
-        document = blocks("(@) a\n(@x) b\n\ntext @x and @y\n\n(@) c\n\ntext\n\n(@x) d\n\n5@. e\n@. f\n")
+        document = blocks("(@) a\n(@x) b\n\ntext @x and a@y\n\n(@) c\n\ntext\n\n(@x) d\n\n5@. e\n@. f\n")
         attributes = lambda number, delim: [number, {"t": "Example"}, {"t": delim}]
         self.assertEqual(document[0]["c"][0], attributes(1, "TwoParens"))
         self.assertEqual(len(document[0]["c"][1]), 2)
-        self.assertEqual(document[1]["c"][2:], [{"t": "Str", "c": "2"}, {"t": "Space"}, {"t": "Str", "c": "and"}, {"t": "Space"}, {"t": "Str", "c": "@y"}])
+        self.assertEqual(document[1]["c"][2:], [{"t": "Str", "c": "2"}, {"t": "Space"}, {"t": "Str", "c": "and"}, {"t": "Space"}, {"t": "Str", "c": "a@y"}])
         self.assertEqual(document[2]["c"][0], attributes(3, "TwoParens"))
         # A label that is used again keeps its number.
         self.assertEqual(document[4]["c"][0], attributes(2, "TwoParens"))
@@ -330,6 +330,58 @@ class PandocMarkdown(unittest.TestCase):
             [word("a")], [word("\u00a0\u00a0b"), space, {"t": "Emph", "c": [word("c")]}], [], [word("d"), space, word("e")],
         ]}])
         self.assertEqual(blocks("|a\n")[0]["t"], "Para")
+
+    def test_footnotes(self):
+        word = lambda text: {"t": "Str", "c": text}
+        para = lambda *inlines: {"t": "Para", "c": list(inlines)}
+        note = lambda *content: {"t": "Note", "c": list(content)}
+        self.assertEqual(blocks("a[^1]\n\n[^1]: n\n"), [para(word("a"), note(para(word("n"))))])
+        # The text may come first, and an undefined reference is text.
+        self.assertEqual(blocks("[^1]: n\n\na[^1] [^2]\n"), [para(word("a"), note(para(word("n"))), {"t": "Space"}, word("[^2]"))])
+        several = blocks("a[^1]\n\n[^1]: n\n\n    more\n\n        code\n\nafter\n")
+        self.assertEqual([block["t"] for block in several[0]["c"][1]["c"]], ["Para", "Para", "CodeBlock"])
+        self.assertEqual(several[1], para(word("after")))
+        self.assertEqual(blocks("a^[*n*]\n"), [para(word("a"), note(para({"t": "Emph", "c": [word("n")]})))])
+        self.assertEqual(blocks("^[a ^[b]]\n")[0]["c"][0]["c"][0]["c"][2], note(para(word("b"))))
+        # A note in the text of a note is left as written.
+        self.assertEqual(blocks("[^1]\n\n[^1]: x [^1]\n")[0]["c"][0]["c"][0]["c"][2], word("[^1]"))
+        # `^[a](b)^` is superscript.
+        self.assertEqual(blocks("^[a](b)^\n")[0]["c"][0]["t"], "Superscript")
+
+    def test_citations(self):
+        word = lambda text: {"t": "Str", "c": text}
+        space = {"t": "Space"}
+        def citation(key, mode, number, prefix=(), suffix=()):
+            return {"citationId": key, "citationPrefix": list(prefix), "citationSuffix": list(suffix),
+                    "citationMode": {"t": mode}, "citationNoteNum": number, "citationHash": 0}
+        cite = lambda citations, *text: {"t": "Cite", "c": [citations, list(text)]}
+        self.assertEqual(blocks("@a\n")[0]["c"], [cite([citation("a", "AuthorInText", 1)], word("@a"))])
+        self.assertEqual(blocks("[@a]\n")[0]["c"], [cite([citation("a", "NormalCitation", 1)], word("[@a]"))])
+        self.assertEqual(blocks("[-@a]\n")[0]["c"][0]["c"][0], [citation("a", "SuppressAuthor", 1)])
+        self.assertEqual(blocks("[see @a, p. 3; @b]\n")[0]["c"], [cite(
+            [citation("a", "NormalCitation", 1, [word("see")], [word(","), space, word("p.\u00a03")]), citation("b", "NormalCitation", 1)],
+            word("[see"), space, word("@a,"), space, word("p."), space, word("3;"), space, word("@b]"),
+        )])
+        self.assertEqual(blocks("@a [p. 3]\n")[0]["c"], [cite(
+            [citation("a", "AuthorInText", 1, [], [word("p.\u00a03")])], word("@a"), space, word("[p."), space, word("3]"),
+        )])
+        # Each citation outside a note has the next note number.
+        numbers = [inline["c"][0][0]["citationNoteNum"] for inline in blocks("@a, [@b] -@c\n")[0]["c"] if inline["t"] == "Cite"]
+        self.assertEqual(numbers, [1, 2, 3])
+        self.assertEqual(blocks("@{a.b,c}\n")[0]["c"][0]["c"][0][0]["citationId"], "a.b,c")
+        self.assertEqual(blocks("@a.b.\n")[0]["c"][0]["c"][0][0]["citationId"], "a.b")
+        for text in ("a@b", "@", "@-a", "[@a; b]"):
+            with self.subTest(text=text):
+                self.assertNotIn("NormalCitation", json.dumps(blocks(text + "\n")))
+        self.assertNotIn("Cite", json.dumps(blocks("a@b @ @-a\n")))
+        # A link, a span and a reference definition win over a citation.
+        self.assertEqual(blocks("[@a](u)\n")[0]["c"][0]["t"], "Link")
+        self.assertEqual(blocks("[@a]{.c}\n")[0]["c"][0]["t"], "Span")
+        # The number of an example wins over a citation.
+        self.assertEqual(blocks("(@a) x\n\n@a\n")[1]["c"], [word("1")])
+        # Citations in a note have the number of the reference to it.
+        document = blocks("@a[^n] x[^n]\n\n[^n]: [@b]\n")[0]["c"]
+        self.assertEqual([item["c"][0]["c"][0]["c"][0][0]["citationNoteNum"] for item in document if item["t"] == "Note"], [2, 3])
 
     def test_line_endings_and_tabs(self):
         self.assertEqual(blocks("a\r\nb\r\n"), blocks("a\nb\n"))
@@ -373,6 +425,21 @@ class PandocMarkdown(unittest.TestCase):
             "one long line of a block": "| a\n" + " b\n" * 50000,
             "examples": "".join(f"(@a{index}) x\n" for index in range(30000)),
             "references to examples": "@a " * 100000,
+            "note references": "[^a] " * 50000 + "\n\n[^a]: x\n",
+            "note texts": "".join(f"[^{index}]: x\n" for index in range(30000)),
+            "notes in the text": "^[a] " * 50000,
+            "open notes in the text": "^[a " * 50000,
+            "notes in notes": "^[" * 5000 + "a" + "]" * 5000,
+            "a note that refers to itself": "[^a]: " + "[^a] " * 20000 + "\n\n[^a]\n",
+            "keys": "@a " * 100000,
+            "citations": "[see @a, p. 3; @b] " * 20000,
+            "brackets before a key": "[a " * 50000 + "@x",
+            "citations in citations": "[see @a " * 5000 + "]" * 5000,
+            "locators in locators": "@a [" * 5000 + "x" + "]" * 5000,
+            "many citations in one": "[@a" + "; @b" * 50000,
+            "a long prefix": "[" + "see " * 50000 + "@a",
+            "open braces in keys": "@{" * 100000,
+            "addresses": "a@b.c " * 100000,
             "open divisions": "<div>\n" * 30000,
             "open divisions on a line": "<div>" * 50000,
             "open spans": "<span>a " * 50000,
@@ -444,6 +511,8 @@ class PandocMarkdown(unittest.TestCase):
                      "\\newenvironment{a}{", "\\newcommand{\\a}{#1}\n\n\\a", "\\def\\a#1#3{}\n\n\\a",
                      "<a", "<a ", "<a b", "<a b=", "<a b='", "</", "</a", "<!", "<!-", "<!--", "<!---", "<![CDATA[", "<?", "<?a", "<div", "<div>", "</div>", "<div/>", "<span", "<span>",
                      "</span>", "<pre>", "<pre", "</pre>", "<script>", "<a &", "<a b=&#", "<a b=&#x", "<a b=&x", ":::", "::: a", "::: {", ":::\n:::", "<div>\n</div", "<a><![CDATA[", "<a/",
+                     "[^", "[^a", "[^a]", "[^a]:", "[^a]: ", "[^]:", "^[", "^[a", "^[]", "[^a]:\n\n    ", "@a", "-@", "-@a", "@{", "@{a", "@{}", "[@", "[@a", "[@a;", "[@a; ", "[-@",
+                     "@a [", "@a [p", "@a []", "[;@a]", "@*", "@a [^b]", "[@a]:", "@a\n[", "[\n@a\n]",
                      ":", ": ", "a\n:", "a\n: ", "a\n\n:", "~", "a\n~ ", "|", "| ", "|\n|", "| a\n ", "@", "(@", "(@)", "(@) ", "@.", "@a", "(@a)", "9999999999999999999999@. a", "@a-", "a\n: \n: "):
             with self.subTest(text=text):
                 result = read(text)

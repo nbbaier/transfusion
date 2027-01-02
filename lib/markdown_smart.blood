@@ -38,11 +38,12 @@ priv fn smart_punctuation(mut p: Markdown, c: u32, mut out: Vec<Inline>) -> bool
 // space. An opening mark with no closing mark stays a mark.
 priv fn quoted(mut p: Markdown, mark: u32) -> Option<Inline> {
     let kind: u64 = if mark == '"' { 2 } else { 1 }
-    if p.quote == kind || p.last_word_end == word_here(p) { return .None }
+    if p.quote == kind || p.last_word_end == word_here(mut p) { return .None }
     let next = peek(p, 1)
     if next == NO_CHAR || next == ' ' || next == '\t' || next == '\n' { return .None }
     let start = p.at
     let word = p.last_word_end
+    let number = p.note_number
     let key = memo_key(p, start, kind)
     p.at += 1
     let alone: Inline = .Str { text: if mark == '"' { "\u{201c}" } else { "\u{2019}" } }
@@ -71,6 +72,7 @@ priv fn quoted(mut p: Markdown, mark: u32) -> Option<Inline> {
     p.failed.insert(key, true)
     p.at = start + 1
     p.last_word_end = word
+    p.note_number = number
     .Some(move alone)
 }
 
@@ -90,6 +92,7 @@ priv fn strikeout(mut p: Markdown) -> Option<Inline> {
     if next == NO_CHAR || next == ' ' || next == '\t' || next == '\n' || next == '~' || p.depth >= MARKDOWN_DEPTH { return .None }
     let start = p.at
     let word = p.last_word_end
+    let number = p.note_number
     p.at += 2
     p.depth += 1
     let content: Vec<Inline> = []
@@ -112,6 +115,7 @@ priv fn strikeout(mut p: Markdown) -> Option<Inline> {
     }
     p.depth -= 1
     if !closed {
+        p.note_number = number
         p.at = start
         p.last_word_end = word
         return .None
