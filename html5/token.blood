@@ -1,0 +1,66 @@
+namespace html5
+
+/// One attribute of a tag. The name is lowercase and the value has its
+/// character references decoded.
+@derive(Eq, Show)
+pub struct Attribute {
+    pub name: str
+    pub value: str
+}
+
+/// What the tokenizer emits. Adjacent character tokens arrive as one `Text`.
+@derive(Eq, Show)
+pub enum Token {
+    /// A missing name or identifier is `.None`, which differs from an empty one.
+    Doctype { name: Option<str>, public_id: Option<str>, system_id: Option<str>, force_quirks: bool }
+    StartTag { name: str, attrs: Vec<Attribute>, self_closing: bool }
+    EndTag { name: str }
+    Comment { text: str }
+    /// `<?target data?>`.
+    ProcessingInstruction { target: str, data: str }
+    Text { text: str }
+    Eof
+}
+
+/// How the tokenizer reads text. A start tag always leaves it in `Data`. The
+/// tree builder then switches it for elements whose content is not markup.
+@derive(Copy, Eq, Show)
+pub enum TextMode {
+    Data
+    /// Character references are decoded and tags are not: `title`, `textarea`.
+    Rcdata
+    /// Neither is decoded: `style`, `xmp`, `iframe`, `noembed`, `noframes`.
+    Rawtext
+    ScriptData
+    /// Text runs to the end of the input.
+    Plaintext
+    /// Text runs to `]]>`. Only foreign content has these sections.
+    Cdata
+}
+
+/// The mode a tree builder without scripting selects after this start tag.
+pub fn text_mode_after(tag: str) -> TextMode {
+    if tag == "title" || tag == "textarea" { return .Rcdata }
+    if tag == "style" || tag == "xmp" || tag == "iframe" || tag == "noembed" || tag == "noframes" { return .Rawtext }
+    if tag == "script" { return .ScriptData }
+    if tag == "plaintext" { return .Plaintext }
+    .Data
+}
+
+/// Every token of `source`, ending with `Eof`. Raw text and RCDATA elements
+/// switch the tokenizer as a tree builder would.
+pub fn tokenize(source: [u8]) -> Vec<Token> {
+    let tokenizer = Tokenizer.new(source)
+    let tokens: Vec<Token> = []
+    while true {
+        let token = tokenizer.next()
+        if token is .StartTag { name, .. } {
+            let mode = text_mode_after(name)
+            if !(mode is .Data) { tokenizer.switch_to(mode, name) }
+        }
+        let last = token is .Eof
+        tokens.push(move token)
+        if last { break }
+    }
+    tokens
+}

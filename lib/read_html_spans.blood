@@ -1,0 +1,201 @@
+namespace transfusion
+
+/// Read the children of `parent` as inline content. No block is inside.
+priv fn rh_inline_children(reader: HtmlReader, ctx: HtmlContext, parent: u64, mut items: Vec<Inline>) {
+    for id in reader.tree.nodes[parent].children {
+        match reader.tree.nodes[id].kind {
+            .Text => rh_text(reader.tree.nodes[id].text, ctx.pre, mut items),
+            .Element => rh_inline_element(reader, ctx, id, mut items),
+            _ => (),
+        }
+    }
+}
+
+priv fn rh_inline_content(reader: HtmlReader, ctx: HtmlContext, id: u64) -> Vec<Inline> {
+    let content: Vec<Inline> = []
+    rh_inline_children(reader, ctx, id, mut content)
+    content
+}
+
+priv fn rh_inline_element(reader: HtmlReader, ctx: HtmlContext, id: u64, mut items: Vec<Inline>) {
+    let node = reader.tree.nodes[id]
+    match rh_kind(node) {
+        .Hidden => return,
+        .Inline => (),
+        // Inside inline content nothing divides it. Pandoc ends a paragraph
+        // at embedded content such as `canvas`.
+        _ => {
+            rh_inline_children(reader, ctx, id, mut items)
+            return
+        }
+    }
+    if node.ns is .MathMl {
+        rh_math(reader.tree, id, mut items)
+        return
+    }
+    match node.name {
+        "br" => ih_push(mut items, .LineBreak),
+        "img" => rh_image(node, mut items),
+        "script" => {
+            let display = (rh_source_attr(node.attrs, "type") ?? "").ends_with("display")
+            let kind: MathType = if display { .DisplayMath } else { .InlineMath }
+            ih_push(mut items, .Math { content: Pair { first: kind, second: reader.tree.text_content(id) } })
+        }
+        "a" => {
+            let role = rh_source_attr(node.attrs, "role") ?? ""
+            let target = rh_source_attr(node.attrs, "href") ?? ""
+            if ctx.notes && role == "doc-backlink" {
+                // The link from a note back to its reference.
+            } else if role == "doc-noteref" && target.starts_with("#") {
+                // The note itself comes later in the source.
+                ih_push(mut items, .RawInline { content: Pair { first: RH_NOTE_REFERENCE, second: target[1..].clone() } })
+            } else {
+                rh_link(reader, ctx, id, mut items)
+            }
+        }
+        // A checkbox in a list item marks a task, as Pandoc writes one.
+        "input" => if ctx.item {
+            let checked = rh_source_attr(node.attrs, "checked") is .Some(_)
+            ih_push(mut items, .Str { text: if checked { "☒" } else { "☐" } })
+            ih_push(mut items, .Space)
+        },
+        "q" => rh_quote(reader, ctx, id, mut items),
+        "span" => rh_span(reader, ctx, id, mut items),
+        "code" | "tt" | "samp" | "var" => {
+            let attr = rh_attr(node.attrs, "")
+            if node.name == "samp" || node.name == "var" {
+                let classes: Vec<str> = [if node.name == "samp" { "sample" } else { "variable" }]
+                for class in attr.classes { classes.push(class.clone()) }
+                attr.classes = move classes
+            }
+            ih_append(mut items, ih_code(attr, rh_inline_content(reader, ctx, id)))
+        }
+        "kbd" | "mark" | "dfn" | "abbr" => {
+            let read = rh_attr(node.attrs, "")
+            let classes: Vec<str> = [node.name.clone()]
+            for class in read.classes { classes.push(class.clone()) }
+            let attr = Attr { identifier: read.identifier.clone(), classes: move classes, attributes: read.attributes.clone() }
+            let content = rh_inline_content(reader, ctx, id)
+            ih_push(mut items, .Span { content: Pair { first: move attr, second: Inlines { items: move content } } })
+        }
+        "bdo" => {
+            let content = rh_inline_content(reader, ctx, id)
+            // Only the direction matters, and Pandoc keeps nothing else.
+            if rh_lookup(rh_pairs(node.attrs, ""), "dir") is .Some(dir) {
+                let attr = Attr { identifier: "", classes: [], attributes: [Pair { first: "dir", second: std.text.lower(dir) }] }
+                ih_push(mut items, .Span { content: Pair { first: move attr, second: Inlines { items: move content } } })
+            } else {
+                ih_append(mut items, content)
+            }
+        }
+        _ => {
+            let content = rh_inline_content(reader, ctx, id)
+            let inlines = ih_inner(content)
+            let made: Inline = match node.name {
+                "em" | "i" => .Emph { inlines: move inlines },
+                "strong" | "b" => .Strong { inlines: move inlines },
+                "sup" => .Superscript { inlines: move inlines },
+                "sub" => .Subscript { inlines: move inlines },
+                "s" | "strike" | "del" => .Strikeout { inlines: move inlines },
+                "u" | "ins" => .Underline { inlines: move inlines },
+                // `small`. Pandoc drops its attributes.
+                _ => .Span { content: Pair { first: Attr { identifier: "", classes: ["small"], attributes: [] }, second: move inlines } },
+            }
+            ih_wrapped(content, mut items, move made)
+        }
+    }
+}
+
+/// Read `a`: a link when it has `href`, and a span otherwise.
+priv fn rh_link(reader: HtmlReader, ctx: HtmlContext, id: u64, mut items: Vec<Inline>) {
+    let node = reader.tree.nodes[id]
+    let attr = rh_attr(node.attrs, " title href ")
+    let content = rh_inline_content(reader, ctx, id)
+    let inlines = ih_inner(content)
+    let made: Inline = match rh_source_attr(node.attrs, "href") {
+        .Some(target) => .Link { content: Triple {
+            first: move attr,
+            second: move inlines,
+            third: Pair { first: rh_escaped_uri(target), second: rh_source_attr(node.attrs, "title") ?? "" },
+        } },
+        .None => .Span { content: Pair { first: move attr, second: move inlines } },
+    }
+    ih_wrapped(content, mut items, move made)
+}
+
+/// Read `img`. Without `src` there is no image to name.
+priv fn rh_image(node: html5.Node, mut items: Vec<Inline>) {
+    let .Some(source) = rh_source_attr(node.attrs, "src") else { return }
+    let alt: Vec<Inline> = []
+    ih_text(rh_source_attr(node.attrs, "alt") ?? "", false, mut alt)
+    ih_push(mut items, .Image { content: Triple {
+        first: rh_attr(node.attrs, " alt title src "),
+        second: Inlines { items: move alt },
+        third: Pair { first: rh_escaped_uri(source), second: rh_source_attr(node.attrs, "title") ?? "" },
+    } })
+}
+
+/// Read `q` as quoted text. A quotation inside double quotes gets single
+/// quotes. With `cite`, a span inside the quotation keeps the source.
+priv fn rh_quote(reader: HtmlReader, ctx: HtmlContext, id: u64, mut items: Vec<Inline>) {
+    let node = reader.tree.nodes[id]
+    let kind: QuoteType = if ctx.double { .SingleQuote } else { .DoubleQuote }
+    let content = rh_inline_content(reader, HtmlContext { pre: ctx.pre, double: !ctx.double, item: ctx.item, notes: ctx.notes }, id)
+    let inlines = ih_inner(content)
+    if rh_source_attr(node.attrs, "cite") is .Some(source) {
+        let attr = Attr {
+            identifier: rh_source_attr(node.attrs, "name") ?? (rh_source_attr(node.attrs, "id") ?? ""),
+            classes: rh_words(rh_source_attr(node.attrs, "class") ?? ""),
+            attributes: [Pair { first: "cite", second: rh_escaped_uri(source) }],
+        }
+        inlines = Inlines { items: [.Span { content: Pair { first: move attr, second: move inlines } }] }
+    }
+    ih_wrapped(content, mut items, .Quoted { content: Pair { first: kind, second: move inlines } })
+}
+
+/// Read `span`. Small capitals have their own inline, and the copies of a
+/// formula that MathJax and KaTeX draw are left out.
+priv fn rh_span(reader: HtmlReader, ctx: HtmlContext, id: u64, mut items: Vec<Inline>) {
+    let node = reader.tree.nodes[id]
+    let attr = rh_attr(node.attrs, "")
+    let drawn = attr.classes.contains("mjx-chtml") || attr.classes.contains("MathJax_CHTML") || attr.classes.contains("MathJax_Preview")
+    if drawn || (attr.classes.len() == 1 && attr.classes[0] == "katex-html") { return }
+    let content = rh_inline_content(reader, ctx, id)
+    if attr.classes.contains("MJX_Assistive_MathML") {
+        ih_append(mut items, content)
+        return
+    }
+    let variant = rh_style(rh_source_attr(node.attrs, "style") ?? "", ["font-variant"]) ?? ""
+    let small_caps = variant == "small-caps" || rh_words(rh_source_attr(node.attrs, "class") ?? "").contains("smallcaps")
+    let inlines = Inlines { items: move content }
+    ih_push(mut items, if small_caps { .SmallCaps { inlines: move inlines } } else { .Span { content: Pair { first: move attr, second: move inlines } } })
+}
+
+/// Read MathML. The TeX that KaTeX and others keep in an annotation is the
+/// formula. Without it the text of the element stays in a span, as where
+/// Pandoc cannot convert the MathML.
+priv fn rh_math(tree: html5.Tree, id: u64, mut items: Vec<Inline>) {
+    let node = tree.nodes[id]
+    if rh_tex_annotation(tree, id) is .Some(tex) {
+        let display = (rh_source_attr(node.attrs, "display") ?? "") == "block"
+        let kind: MathType = if display { .DisplayMath } else { .InlineMath }
+        ih_push(mut items, .Math { content: Pair { first: kind, second: move tex } })
+        return
+    }
+    let content: Vec<Inline> = []
+    ih_text(tree.text_content(id), false, mut content)
+    let attr = Attr { identifier: "", classes: ["math"], attributes: rh_pairs(node.attrs, "") }
+    ih_push(mut items, .Span { content: Pair { first: move attr, second: Inlines { items: move content } } })
+}
+
+priv fn rh_tex_annotation(tree: html5.Tree, parent: u64) -> Option<str> {
+    for id in tree.nodes[parent].children {
+        let node = tree.nodes[id]
+        if !(node.kind is .Element) { continue }
+        if node.name == "annotation" && node.attrs.len() == 1 && (rh_source_attr(node.attrs, "encoding") ?? "") == "application/x-tex" {
+            return .Some(tree.text_content(id))
+        }
+        if rh_tex_annotation(tree, id) is .Some(tex) { return .Some(tex) }
+    }
+    .None
+}

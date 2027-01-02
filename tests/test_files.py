@@ -139,7 +139,6 @@ class InputAndOutputFiles(Files):
 
     def test_formats_not_read_or_written_yet(self):
         for arguments, message in [
-            (["page.html"], b"Cannot read html yet: page.html"),
             (["paper.tex"], b"Cannot read latex yet: paper.tex"),
             (["word.md", "-o", "out.md"], b"Cannot write markdown yet: out.md"),
         ]:

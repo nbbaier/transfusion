@@ -1,0 +1,180 @@
+namespace transfusion
+
+/// Stands for a note until the whole source is read. No reader or writer
+/// has a format of this name.
+priv const RH_NOTE_REFERENCE: str = "noteref"
+
+/// Read the element with the role `doc-endnotes`, as Pandoc and
+/// Transfusion write it. Its notes are kept for their references, and
+/// what else it holds stays in a division.
+priv fn rh_endnotes(mut reader: HtmlReader, id: u64, mut out: HtmlBlocks) {
+    rh_flush(mut out)
+    reader.notes = true
+    let blocks = rh_blocks_in(mut reader, id)
+    // Pandoc does the same after a section inside another.
+    reader.notes = false
+    if blocks.is_empty() { return }
+    out.blocks.push(.Div { division: Pair {
+        first: rh_attr(reader.tree.nodes[id].attrs, ""),
+        second: Blocks { items: move blocks },
+    } })
+}
+
+/// Read the `ol` of the endnotes section. Each element in it is a note,
+/// named by its `id`.
+priv fn rh_note_list(mut reader: HtmlReader, id: u64) {
+    let started = false
+    let children = reader.tree.nodes[id].children.clone()
+    for child in children {
+        if !(reader.tree.nodes[child].kind is .Element) { continue }
+        if !started && !reader.tree.is_element(child, "li") {
+            // Pandoc reads what stands before the first note and drops it.
+            let dropped = HtmlBlocks { blocks: [], run: [], paragraph: false }
+            rh_block_element(mut reader, child, mut dropped)
+            continue
+        }
+        started = true
+        let outer = reader.item
+        reader.item = false
+        reader.note_body = true
+        let blocks = rh_blocks_in(mut reader, child)
+        reader.note_body = false
+        reader.item = outer
+        reader.note_table.insert(rh_source_attr(reader.tree.nodes[child].attrs, "id") ?? "", move blocks)
+    }
+}
+
+/// Put each note where its reference stands. A reference without a note
+/// is an empty note, as in Pandoc. `open` has the notes being filled.
+priv fn rh_place_notes(mut nodes: Vec<Block>, notes: Map<str, Vec<Block>>, mut open: Vec<str>) {
+    for block in mut nodes {
+        let old = std.mem.replace(mut block, .HorizontalRule)
+        block = match move old {
+            .Header { heading } => {
+                rh_place_notes_in(mut heading.third, notes, mut open)
+                .Header { heading: move heading }
+            }
+            .Para { inlines } => {
+                rh_place_notes_in(mut inlines, notes, mut open)
+                .Para { inlines: move inlines }
+            }
+            .Plain { inlines } => {
+                rh_place_notes_in(mut inlines, notes, mut open)
+                .Plain { inlines: move inlines }
+            }
+            .LineBlock { lines } => {
+                for line in mut lines { rh_place_notes_in(mut line, notes, mut open) }
+                .LineBlock { lines: move lines }
+            }
+            .BlockQuote { blocks } => {
+                rh_place_notes(mut blocks.items, notes, mut open)
+                .BlockQuote { blocks: move blocks }
+            }
+            .Div { division } => {
+                rh_place_notes(mut division.second.items, notes, mut open)
+                .Div { division: move division }
+            }
+            .BulletList { items } => {
+                for item in mut items { rh_place_notes(mut item.items, notes, mut open) }
+                .BulletList { items: move items }
+            }
+            .OrderedList { list } => {
+                for item in mut list.second { rh_place_notes(mut item.items, notes, mut open) }
+                .OrderedList { list: move list }
+            }
+            .DefinitionList { entries } => {
+                for entry in mut entries {
+                    rh_place_notes_in(mut entry.first, notes, mut open)
+                    for item in mut entry.second { rh_place_notes(mut item.items, notes, mut open) }
+                }
+                .DefinitionList { entries: move entries }
+            }
+            .Figure { figure } => {
+                rh_place_notes(mut figure.second.values.second.items, notes, mut open)
+                rh_place_notes(mut figure.third.items, notes, mut open)
+                .Figure { figure: move figure }
+            }
+            .Table { table } => {
+                rh_place_notes(mut table.caption.values.second.items, notes, mut open)
+                rh_place_notes_in_rows(mut table.head.values.second, notes, mut open)
+                for body in mut table.bodies {
+                    rh_place_notes_in_rows(mut body.head, notes, mut open)
+                    rh_place_notes_in_rows(mut body.rows, notes, mut open)
+                }
+                rh_place_notes_in_rows(mut table.foot.values.second, notes, mut open)
+                .Table { table: move table }
+            }
+            other => move other
+        }
+    }
+}
+
+priv fn rh_place_notes_in_rows(mut rows: Vec<Row>, notes: Map<str, Vec<Block>>, mut open: Vec<str>) {
+    for row in mut rows {
+        for cell in mut row.values.second { rh_place_notes(mut cell.blocks.items, notes, mut open) }
+    }
+}
+
+priv fn rh_place_notes_in(mut sequence: Inlines, notes: Map<str, Vec<Block>>, mut open: Vec<str>) {
+    for node in mut sequence.items {
+        let old = std.mem.replace(mut node, .Space)
+        node = match move old {
+            .RawInline { content } => if content.first == RH_NOTE_REFERENCE {
+                // A note can hold a reference to another note, as
+                // Transfusion writes a note inside a note. One that leads
+                // back to itself is empty there.
+                let blocks: Vec<Block> = []
+                if !open.contains(content.second) {
+                    blocks = notes.lookup(content.second) ?? []
+                    open.push(content.second.clone())
+                    rh_place_notes(mut blocks, notes, mut open)
+                    open.truncate(open.len() - 1)
+                }
+                .Note { blocks: move blocks }
+            } else {
+                .RawInline { content: move content }
+            },
+            .Emph { inlines } => {
+                rh_place_notes_in(mut inlines, notes, mut open)
+                .Emph { inlines: move inlines }
+            }
+            .Strong { inlines } => {
+                rh_place_notes_in(mut inlines, notes, mut open)
+                .Strong { inlines: move inlines }
+            }
+            .Underline { inlines } => {
+                rh_place_notes_in(mut inlines, notes, mut open)
+                .Underline { inlines: move inlines }
+            }
+            .Strikeout { inlines } => {
+                rh_place_notes_in(mut inlines, notes, mut open)
+                .Strikeout { inlines: move inlines }
+            }
+            .Superscript { inlines } => {
+                rh_place_notes_in(mut inlines, notes, mut open)
+                .Superscript { inlines: move inlines }
+            }
+            .Subscript { inlines } => {
+                rh_place_notes_in(mut inlines, notes, mut open)
+                .Subscript { inlines: move inlines }
+            }
+            .SmallCaps { inlines } => {
+                rh_place_notes_in(mut inlines, notes, mut open)
+                .SmallCaps { inlines: move inlines }
+            }
+            .Link { content } => {
+                rh_place_notes_in(mut content.second, notes, mut open)
+                .Link { content: move content }
+            }
+            .Span { content } => {
+                rh_place_notes_in(mut content.second, notes, mut open)
+                .Span { content: move content }
+            }
+            .Quoted { content } => {
+                rh_place_notes_in(mut content.second, notes, mut open)
+                .Quoted { content: move content }
+            }
+            other => move other
+        }
+    }
+}
