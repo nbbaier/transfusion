@@ -314,3 +314,11 @@ test "drop a byte-order mark at the start of Markdown" {
     let plain = read_markdown("# a\n")?
     assert marked.blocks == plain.blocks
 }
+
+test "a line after a definition list is not read as a term first" {
+    // Reading the line as a term would apply the macro that it defines.
+    let doc = read_markdown("Term\n: definition\n\n$\\a$ \\newcommand{\\a}{x}\n")?
+    let plain = read_markdown("$\\a$ \\newcommand{\\a}{x}\n")?
+    assert doc.blocks.len() == 2
+    assert doc.blocks[1] == plain.blocks[0]
+}

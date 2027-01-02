@@ -232,7 +232,9 @@ priv fn character_reference(mut p: Markdown) -> Option<str> {
     let end = p.at + 1
     while end < p.chars.len() && p.chars[end] != ';' {
         let c = p.chars[end]
-        if c == ' ' || c == '\n' || c == '\t' { return .None }
+        // No name holds another `&`, so a long run of them is not read
+        // to its end from each one.
+        if c == ' ' || c == '\n' || c == '\t' || c == '&' { return .None }
         end += 1
     }
     if end >= p.chars.len() || end == p.at + 1 { return .None }
@@ -278,7 +280,15 @@ priv fn decoded_entity(mut p: Markdown, name: str) -> Option<str> {
 priv fn code_span(mut p: Markdown) -> Option<Inline> {
     let start = p.at
     let ticks: u64 = 0
-    while peek(p, ticks) == '`' { ticks += 1 }
+    if p.tick_chunk == p.chunk && start >= p.tick_from && start < p.tick_end {
+        // A long run is counted once, not again from each backtick in it.
+        ticks = p.tick_end - start
+    } else {
+        while peek(p, ticks) == '`' { ticks += 1 }
+        p.tick_chunk = p.chunk
+        p.tick_from = start
+        p.tick_end = start + ticks
+    }
     // An earlier search that began at or before this point found no closer
     // this long.
     if ticks < p.code_failed.len() && p.code_failed[ticks].first <= start && p.code_failed[ticks].second > start { return .None }

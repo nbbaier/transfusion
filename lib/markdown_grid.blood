@@ -424,6 +424,12 @@ priv fn grid_table(mut p: Markdown) -> Option<TableParts> {
     // The rows and columns of the table are the borders that were passed.
     let row_count = row_marks.len() - 1
     let column_count = column_marks.len() - 1
+    // Borders that no cell follows can make far more places than the
+    // text has characters. A table that large is left as text.
+    if row_count * column_count > grid.limit {
+        p.at = start
+        return .None
+    }
     let row_index: Vec<u64> = Vec.filled(height + 2, 0)
     for i in 0..row_marks.len() { row_index[row_marks[i]] = i + 1 }
     let column_index: Vec<u64> = Vec.filled(width + 2, 0)

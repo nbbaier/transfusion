@@ -32,7 +32,10 @@ list when a difference is added or fixed.
   take Pandoc very long to read is cut short. Errors in YAML metadata
   are worded differently, and a few odd YAML inputs and a `<![CDATA[`
   after a block tag are read differently. Some broken grid tables that
-  stop Pandoc with an error are read. Raw TeX ends in another place
+  stop Pandoc with an error are read, and one whose borders mark out
+  far more cells than it has text is read as text. Pandoc's warnings
+  about a note defined twice or never used and about a division that
+  is not closed are not given. Raw TeX ends in another place
   after some commands, `\xspace` and `\ifstrequal` are not evaluated,
   and a macro parameter such as `#1` outside a definition does not stop
   a command from being raw TeX. See

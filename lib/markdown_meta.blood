@@ -113,6 +113,8 @@ priv fn yaml_metadata(mut p: Markdown, raw: str, start: u64) -> bool {
 pub fn read_metadata(source: str) -> Map<str, MetaValue> fails { BadMetadata } {
     let p = new_markdown("")
     p.at = p.chars.len()
+    // The work allowed grows with the text, as it does for a document.
+    p.budget = source.len() * 64 + 1000000
     if !yaml_metadata(mut p, source, 0) { fail BadMetadata { line: 1, column: 1, message: "expected YAML object" } }
     if !p.yaml_error.message.is_empty() { fail std.mem.replace(mut p.yaml_error, BadMetadata { line: 0, column: 0, message: "" }) }
     resolve_notes(mut p)

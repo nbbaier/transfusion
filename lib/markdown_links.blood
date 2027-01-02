@@ -304,7 +304,10 @@ priv fn angle_text(mut p: Markdown) -> Option<str> {
             p.at += 1
             return .Some(move text)
         }
-        if !literal_char(mut p, mut text) { break }
+        // The search counts as work, so that many addresses without an
+        // end cannot each read the rest of the paragraph.
+        p.effort += 1
+        if p.effort > p.budget || !literal_char(mut p, mut text) { break }
     }
     p.at = start
     .None
