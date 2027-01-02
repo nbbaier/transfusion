@@ -39,6 +39,7 @@ priv fn definition_list(mut p: Markdown) -> Option<Block> {
     loop {
         let start = p.at
         let word = p.last_word_end
+        let number = p.note_number
         let line: Vec<std.text.Char> = []
         if !take_line(mut p, mut line) { break }
         line.pop() ?? std.text.Char(0x0a)
@@ -55,6 +56,7 @@ priv fn definition_list(mut p: Markdown) -> Option<Block> {
         if definitions.is_empty() {
             p.at = start
             p.last_word_end = word
+            p.note_number = number
             break
         }
         blank_lines(mut p)

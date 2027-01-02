@@ -189,6 +189,7 @@ priv fn any_marker(mut p: Markdown) -> Option<Marker> {
     let tries: u64 = if c == '@' || c == '#' { 1 } else if is_digit(c) { 2 } else if is_lower_letter(c) || is_upper_letter(c) { 3 } else { 0 }
     for attempt in 0..tries {
         p.at = from
+        p.example_read = false
         let number: Option<Pair<i64, ListNumberStyle>> = .None
         if c == '@' {
             number = example_number(mut p)
@@ -223,6 +224,7 @@ priv fn any_marker(mut p: Markdown) -> Option<Marker> {
 // The marker of a further item in a list of a known style.
 priv fn expected_marker(mut p: Markdown, list: Marker) -> Option<Marker> {
     let start = p.at
+    p.example_read = false
     if list.delim == .TwoParens {
         if peek(p, 0) != '(' { return .None }
         p.at += 1
@@ -303,6 +305,7 @@ priv fn example_number(mut p: Markdown) -> Option<Pair<i64, ListNumberStyle>> {
     // given when the item is read, in `example_item`.
     p.example_label = template_text(p.chars[from..p.at])
     p.example_given = given
+    p.example_read = true
     let number = p.examples.lookup(p.example_label) ?? (if given >= 0 { given } else { p.next_example })
     .Some(Pair { first: number, second: .Example })
 }
@@ -394,6 +397,7 @@ priv fn list_item(mut p: Markdown, expected: Option<Marker>, definition: bool) -
     } else if !bullet_start(mut p) {
         return .None
     }
+    let counted = example && p.example_read
     let label = p.example_label.clone()
     let given = p.example_given
     // What belongs to an example is indented by four spaces.
@@ -403,7 +407,7 @@ priv fn list_item(mut p: Markdown, expected: Option<Marker>, definition: bool) -
         p.at = start
         return .None
     }
-    if example {
+    if counted {
         p.example_label = move label
         p.example_given = given
         example_item(mut p)

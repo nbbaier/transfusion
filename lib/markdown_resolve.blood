@@ -80,15 +80,19 @@ priv fn resolved_inlines(p: Markdown, items: [Inline], keyed: bool) -> Vec<Inlin
                 continue
             }
             if content.first == NOTE {
-                let found: Option<Vec<Block>> = if keyed { p.finished_notes.lookup(content.second) } else { .None }
-                if found is .Some(blocks) {
-                    out.push(.Note { blocks: blocks.clone() })
-                    joining = false
-                } else {
-                    let label = content.second
-                    add_inline(mut out, .Str { text: "[^$label]" })
+                let note = resolved_note(p, content.second, keyed)
+                if note is .Str { .. } {
+                    add_inline(mut out, move note)
                     joining = true
+                } else {
+                    out.push(move note)
+                    joining = false
                 }
+                seam = false
+                continue
+            }
+            if content.first == CITE {
+                joining = resolved_cite(p, content.second, keyed, mut out)
                 seam = false
                 continue
             }
@@ -116,6 +120,7 @@ priv fn resolved_inlines(p: Markdown, items: [Inline], keyed: bool) -> Vec<Inlin
                 content: Triple { first: content.first.clone(), second: resolved_within(p, content.second, keyed), third: content.third.clone() },
             },
             .Note { blocks } => inline_note_resolved(p, blocks),
+            .Cite { content } => .Cite { content: Pair { first: resolved_citations(p, content.first, keyed), second: content.second.clone() } },
             _ => item.clone(),
         }
         if joining {

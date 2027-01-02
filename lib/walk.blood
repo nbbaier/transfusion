@@ -3,69 +3,75 @@ namespace transfusion
 /// Visit metadata then body headings in pre-order. Only the level is mutable.
 pub fn walk_headings(mut doc: Document, visit: (mut i64, Attr, Inlines) -> ()) {
     let values = doc.meta.values_view_mut()
-    for value in mut values { walk_meta(mut value, visit) }
-    walk_blocks(mut doc.blocks, visit)
+    for value in mut values { walk_meta(mut value, visit, -1) }
+    walk_blocks(mut doc.blocks, visit, -1)
+}
+
+/// Give every citation in `blocks` the note number `note`.
+priv fn number_citations(mut blocks: Vec<Block>, note: i64) {
+    walk_blocks(mut blocks, { mut _level, _attr, _inlines => () }, note)
 }
 
 // Match owned nodes so each callback edits the original payload without
 // copying entire subtrees. The placeholder is replaced before moving on.
-priv fn walk_blocks(mut nodes: Vec<Block>, visit: (mut i64, Attr, Inlines) -> ()) {
+// A `note` that is not negative becomes the note number of each citation.
+priv fn walk_blocks(mut nodes: Vec<Block>, visit: (mut i64, Attr, Inlines) -> (), note: i64) {
     for node in mut nodes {
         let old = std.mem.replace(mut node, .HorizontalRule)
         node = match move old {
             .Header { heading } => {
                 visit(mut heading.first, heading.second, heading.third)
-                walk_inlines(mut heading.third, visit)
+                walk_inlines(mut heading.third, visit, note)
                 .Header { heading: move heading }
             }
             .Para { inlines } => {
-                walk_inlines(mut inlines, visit)
+                walk_inlines(mut inlines, visit, note)
                 .Para { inlines: move inlines }
             }
             .Plain { inlines } => {
-                walk_inlines(mut inlines, visit)
+                walk_inlines(mut inlines, visit, note)
                 .Plain { inlines: move inlines }
             }
             .LineBlock { lines } => {
-                for line in mut lines { walk_inlines(mut line, visit) }
+                for line in mut lines { walk_inlines(mut line, visit, note) }
                 .LineBlock { lines: move lines }
             }
             .BlockQuote { blocks } => {
-                walk_blocks(mut blocks.items, visit)
+                walk_blocks(mut blocks.items, visit, note)
                 .BlockQuote { blocks: move blocks }
             }
             .Div { division } => {
-                walk_blocks(mut division.second.items, visit)
+                walk_blocks(mut division.second.items, visit, note)
                 .Div { division: move division }
             }
             .BulletList { items } => {
-                walk_items(mut items, visit)
+                walk_items(mut items, visit, note)
                 .BulletList { items: move items }
             }
             .OrderedList { list } => {
-                walk_items(mut list.second, visit)
+                walk_items(mut list.second, visit, note)
                 .OrderedList { list: move list }
             }
             .DefinitionList { entries } => {
                 for entry in mut entries {
-                    walk_inlines(mut entry.first, visit)
-                    walk_items(mut entry.second, visit)
+                    walk_inlines(mut entry.first, visit, note)
+                    walk_items(mut entry.second, visit, note)
                 }
                 .DefinitionList { entries: move entries }
             }
             .Figure { figure } => {
-                walk_caption(mut figure.second, visit)
-                walk_blocks(mut figure.third.items, visit)
+                walk_caption(mut figure.second, visit, note)
+                walk_blocks(mut figure.third.items, visit, note)
                 .Figure { figure: move figure }
             }
             .Table { table } => {
-                walk_caption(mut table.caption, visit)
-                walk_rows(mut table.head.values.second, visit)
+                walk_caption(mut table.caption, visit, note)
+                walk_rows(mut table.head.values.second, visit, note)
                 for body in mut table.bodies {
-                    walk_rows(mut body.head, visit)
-                    walk_rows(mut body.rows, visit)
+                    walk_rows(mut body.head, visit, note)
+                    walk_rows(mut body.rows, visit, note)
                 }
-                walk_rows(mut table.foot.values.second, visit)
+                walk_rows(mut table.foot.values.second, visit, note)
                 .Table { table: move table }
             }
             other => move other
@@ -73,109 +79,110 @@ priv fn walk_blocks(mut nodes: Vec<Block>, visit: (mut i64, Attr, Inlines) -> ()
     }
 }
 
-priv fn walk_inlines(mut sequence: Inlines, visit: (mut i64, Attr, Inlines) -> ()) {
+priv fn walk_inlines(mut sequence: Inlines, visit: (mut i64, Attr, Inlines) -> (), note: i64) {
     for node in mut sequence.items {
         let old = std.mem.replace(mut node, .Space)
         node = match move old {
             .Emph { inlines } => {
-                walk_inlines(mut inlines, visit)
+                walk_inlines(mut inlines, visit, note)
                 .Emph { inlines: move inlines }
             }
             .Strong { inlines } => {
-                walk_inlines(mut inlines, visit)
+                walk_inlines(mut inlines, visit, note)
                 .Strong { inlines: move inlines }
             }
             .Note { blocks } => {
-                walk_blocks(mut blocks, visit)
+                walk_blocks(mut blocks, visit, note)
                 .Note { blocks: move blocks }
             }
             .Underline { inlines } => {
-                walk_inlines(mut inlines, visit)
+                walk_inlines(mut inlines, visit, note)
                 .Underline { inlines: move inlines }
             }
             .Strikeout { inlines } => {
-                walk_inlines(mut inlines, visit)
+                walk_inlines(mut inlines, visit, note)
                 .Strikeout { inlines: move inlines }
             }
             .Superscript { inlines } => {
-                walk_inlines(mut inlines, visit)
+                walk_inlines(mut inlines, visit, note)
                 .Superscript { inlines: move inlines }
             }
             .Subscript { inlines } => {
-                walk_inlines(mut inlines, visit)
+                walk_inlines(mut inlines, visit, note)
                 .Subscript { inlines: move inlines }
             }
             .SmallCaps { inlines } => {
-                walk_inlines(mut inlines, visit)
+                walk_inlines(mut inlines, visit, note)
                 .SmallCaps { inlines: move inlines }
             }
             .Link { content } => {
-                walk_inlines(mut content.second, visit)
+                walk_inlines(mut content.second, visit, note)
                 .Link { content: move content }
             }
             .Image { content } => {
-                walk_inlines(mut content.second, visit)
+                walk_inlines(mut content.second, visit, note)
                 .Image { content: move content }
             }
             .Span { content } => {
-                walk_inlines(mut content.second, visit)
+                walk_inlines(mut content.second, visit, note)
                 .Span { content: move content }
             }
             .Quoted { content } => {
-                walk_inlines(mut content.second, visit)
+                walk_inlines(mut content.second, visit, note)
                 .Quoted { content: move content }
             }
             .Cite { content } => {
                 for citation in mut content.first {
-                    walk_inlines(mut citation.prefix, visit)
-                    walk_inlines(mut citation.suffix, visit)
+                    if note >= 0 { citation.note_num = note }
+                    walk_inlines(mut citation.prefix, visit, note)
+                    walk_inlines(mut citation.suffix, visit, note)
                 }
-                walk_inlines(mut content.second, visit)
+                walk_inlines(mut content.second, visit, note)
                 .Cite { content: move content }
             }
             other => move other
         }
     }
 }
-priv fn walk_items(mut items: Vec<Blocks>, visit: (mut i64, Attr, Inlines) -> ()) {
-    for item in mut items { walk_blocks(mut item.items, visit) }
+priv fn walk_items(mut items: Vec<Blocks>, visit: (mut i64, Attr, Inlines) -> (), note: i64) {
+    for item in mut items { walk_blocks(mut item.items, visit, note) }
 }
 
-priv fn walk_rows(mut rows: Vec<Row>, visit: (mut i64, Attr, Inlines) -> ()) {
+priv fn walk_rows(mut rows: Vec<Row>, visit: (mut i64, Attr, Inlines) -> (), note: i64) {
     for row in mut rows {
         for cell in mut row.values.second {
-            walk_blocks(mut cell.blocks.items, visit)
+            walk_blocks(mut cell.blocks.items, visit, note)
         }
     }
 }
 
-priv fn walk_caption(mut caption: Caption, visit: (mut i64, Attr, Inlines) -> ()) {
+priv fn walk_caption(mut caption: Caption, visit: (mut i64, Attr, Inlines) -> (), note: i64) {
     let short = std.mem.replace(mut caption.values.first, .None)
     if move short is .Some(words) {
-        walk_inlines(mut words, visit)
+        walk_inlines(mut words, visit, note)
         caption.values.first = .Some(move words)
     }
-    walk_blocks(mut caption.values.second.items, visit)
+    walk_blocks(mut caption.values.second.items, visit, note)
 }
 
-priv fn walk_meta(mut value: MetaValue, visit: (mut i64, Attr, Inlines) -> ()) {
+priv fn walk_meta(mut value: MetaValue, visit: (mut i64, Attr, Inlines) -> (), note: i64) {
     let old = std.mem.replace(mut value, .MetaBool { value: false })
     value = match move old {
         .MetaMap { fields } => {
             let values = fields.values_view_mut()
-            for child in mut values { walk_meta(mut child, visit) }
+            for child in mut values { walk_meta(mut child, visit, note) }
             .MetaMap { fields: move fields }
         }
         .MetaList { list } => {
-            for child in mut list.items { walk_meta(mut child, visit) }
+            for child in mut list.items { walk_meta(mut child, visit, note) }
             .MetaList { list: move list }
         }
         .MetaInlines { inlines } => {
-            walk_inlines(mut inlines, visit)
+            walk_inlines(mut inlines, visit, note)
             .MetaInlines { inlines: move inlines }
         }
         .MetaBlocks { blocks } => {
-            walk_blocks(mut blocks, visit)
+            walk_blocks(mut blocks, visit, note)
             .MetaBlocks { blocks: move blocks }
         }
         other => move other

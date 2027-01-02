@@ -128,9 +128,11 @@ priv fn reference(mut p: Markdown) -> Option<Label> {
 priv fn at_reference(mut p: Markdown) -> bool {
     let at = p.at
     let word = p.last_word_end
+    let number = p.note_number
     let found = reference(mut p) is .Some(_)
     p.at = at
     p.last_word_end = word
+    p.note_number = number
     found
 }
 
@@ -435,9 +437,12 @@ priv fn markdown_link(mut p: Markdown) -> Option<Inline> {
     let start = p.at
     let word = p.last_word_end
     p.allow_links = false
+    let number = p.note_number
     let read = reference(mut p)
     p.allow_links = true
     p.last_word_end = word
+    // Pandoc forgets what it counted while it read the text of a link.
+    p.note_number = number
     let .Some(label) = read else { return .None }
     if link_target(mut p) is .Some(target) {
         let attr = markdown_attributes(mut p) ?? no_attr()
@@ -476,7 +481,16 @@ priv fn reference_link(mut p: Markdown, label: Label, image: bool) -> Option<Inl
     let from = p.at
     let to = p.at
     if peek(p, 0) == '[' {
-        if reference(mut p) is .Some(second) { to = second.to }
+        // Brackets that are a citation are no key for this link.
+        let number = p.note_number
+        let word = p.last_word_end
+        let cited = normal_cite(mut p) is .Some(_)
+        p.at = from
+        p.note_number = number
+        p.last_word_end = word
+        if !cited {
+            if reference(mut p) is .Some(second) { to = second.to }
+        }
     }
     let attr = markdown_attributes(mut p) ?? no_attr()
     let after = p.at
@@ -736,6 +750,15 @@ priv fn reference_key(mut p: Markdown) -> bool {
     }
     if is_blank_char(peek(p, 0)) || peek(p, 0) != '[' {
         p.at = start
+        return false
+    }
+    // Brackets that are a citation define no link.
+    let number = p.note_number
+    let cited = normal_cite(mut p) is .Some(_)
+    p.note_number = number
+    if cited {
+        p.at = start
+        p.last_word_end = word
         return false
     }
     let .Some(label) = reference(mut p) else {

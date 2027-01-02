@@ -50,19 +50,30 @@ priv fn markdown_inline(mut p: Markdown, mut out: Vec<Inline>) -> bool {
             add_inline(mut out, move note)
             return true
         }
+        if markdown_cite(mut p) is .Some(cite) {
+            add_inline(mut out, move cite)
+            return true
+        }
+        // Reading the text in the brackets counts its notes and
+        // citations. A reading that comes to nothing must not.
+        let number = p.note_number
         if bracketed_span(mut p) is .Some(span) {
             add_inline(mut out, move span)
             return true
         }
+        p.note_number = number
         if markdown_link(mut p) is .Some(link) {
             add_inline(mut out, move link)
             return true
         }
+        p.note_number = number
     } else if c == '!' {
+        let number = p.note_number
         if markdown_image(mut p) is .Some(image) {
             add_inline(mut out, move image)
             return true
         }
+        p.note_number = number
     } else if c == '<' {
         if autolink(mut p) is .Some(link) {
             add_inline(mut out, move link)
@@ -88,9 +99,19 @@ priv fn markdown_inline(mut p: Markdown, mut out: Vec<Inline>) -> bool {
             return true
         }
     } else if c == '@' {
+        if markdown_cite(mut p) is .Some(cite) {
+            add_inline(mut out, move cite)
+            return true
+        }
         add_inline(mut out, example_reference(mut p))
         return true
     } else if c == '"' || c == '\'' || c == '-' || c == '.' {
+        if c == '-' && peek(p, 1) == '@' {
+            if markdown_cite(mut p) is .Some(cite) {
+                add_inline(mut out, move cite)
+                return true
+            }
+        }
         if smart_punctuation(mut p, c, mut out) { return true }
     }
     if markdown_word(mut p, mut out) { return true }
@@ -123,7 +144,19 @@ priv fn markdown_word(mut p: Markdown, mut out: Vec<Inline>) -> bool {
     if is_blank_char(peek(p, 0)) && ABBREVIATIONS.contains(" $word ") {
         let space: Vec<Inline> = []
         markdown_space(mut p, mut space)
-        if space.len() == 1 && space[0] is .Space {
+        // Not before a note or a citation.
+        let next = peek(p, 0)
+        let marked = note_marker_end(p, p.at) is .Some(_)
+        if !marked && (next == '[' || next == '@' || next == '-') {
+            let here = p.at
+            let number = p.note_number
+            let ended = p.last_word_end
+            marked = markdown_cite(mut p) is .Some(_)
+            p.at = here
+            p.note_number = number
+            p.last_word_end = ended
+        }
+        if !marked && space.len() == 1 && space[0] is .Space {
             add_inline(mut out, .Str { text: "$word\u{a0}" })
         } else {
             add_inline(mut out, .Str { text: move word })
@@ -497,7 +530,7 @@ priv fn joined_inlines(first: Inlines, second: Inlines) -> Inlines {
 }
 
 priv fn is_pending(item: Inline) -> bool {
-    if item is .RawInline { content } { return content.first == PENDING || content.first == EXAMPLE || content.first == NOTE }
+    if item is .RawInline { content } { return content.first == PENDING || content.first == EXAMPLE || content.first == NOTE || content.first == CITE }
     false
 }
 

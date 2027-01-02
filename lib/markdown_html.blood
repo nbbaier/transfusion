@@ -302,10 +302,12 @@ priv fn raw_html_inline_end(mut p: Markdown) -> Option<u64> {
 // itself. Before a tag that only a block can be, it is nothing, and the
 // paragraph ends.
 priv fn html_inline(mut p: Markdown, mut out: Vec<Inline>) -> bool {
+    let number = p.note_number
     if html_span(mut p) is .Some(span) {
         add_inline(mut out, move span)
         return true
     }
+    p.note_number = number
     if raw_html_inline_end(mut p) is .Some(end) {
         add_inline(mut out, .RawInline { content: Pair { first: "html", second: template_text(p.chars[p.at..end]) } })
         p.at = end
