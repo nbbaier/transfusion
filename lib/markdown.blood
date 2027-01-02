@@ -40,6 +40,19 @@ priv struct Markdown {
     // Where each piece of the raw TeX block found last ends, and where
     // the space after it does.
     tex_pieces: Vec<u64>,
+    // A stretch of one line, in the text `plain_chunk`, that no heading
+    // underline follows.
+    plain_chunk: u64,
+    plain_from: u64,
+    plain_to: u64,
+    // Where the latest `<span>` without a `</span>` starts, and in which
+    // text.
+    span_failed: u64,
+    span_chunk: u64,
+    // The name of the HTML element whose content is being read, and how
+    // many fenced divisions are open.
+    html_block: str,
+    div_level: u64,
     // The first macro whose expansion did not end, if any.
     macro_loop: str,
     // The TeX reader, which holds the macros defined so far.
@@ -130,7 +143,7 @@ priv fn new_markdown(source: str) -> Markdown {
     let budget = chars.len() * 64 + 1000000
     Markdown {
         chars: move chars, at: 0, last_word_end: NOWHERE, allow_breaks: true,
-        identifiers: Map.new(), code_failed: [], fences: no_fences(), tex_pieces: [], macro_loop: "", tex: new_tex(), depth: 0, entities: Map.new(),
+        identifiers: Map.new(), code_failed: [], fences: no_fences(), tex_pieces: [], plain_chunk: NOWHERE, plain_from: 0, plain_to: 0, span_failed: NOWHERE, span_chunk: NOWHERE, html_block: "", div_level: 0, macro_loop: "", tex: new_tex(), depth: 0, entities: Map.new(),
         allow_links: true, in_list: false, quote: 0, keys: Map.new(), heading_keys: Map.new(), pending: [],
         effort: 0, budget, base: 0, nesting: 0, chunk: 0, chunks: 0, failed: Map.new(),
     }
@@ -173,55 +186,64 @@ priv fn blank_lines(mut p: Markdown) -> bool {
 priv fn markdown_blocks(mut p: Markdown) -> Vec<Block> {
     let blocks: Vec<Block> = []
     while p.at < p.chars.len() {
-        let start = p.at
-        if blank_lines(mut p) { continue }
-        // The first character of the line, after any indentation, says
-        // which blocks can start here.
-        let offset: u64 = 0
-        while is_blank_char(peek(p, offset)) { offset += 1 }
-        let first = peek(p, offset)
-        if first == '`' || first == '~' {
-            if fenced_code(mut p) is .Some(code) {
-                blocks.push(move code)
-                continue
-            }
-        }
-        if first == '-' || first == '*' || first == '+' {
-            if bullet_list(mut p) is .Some(list) {
-                blocks.push(move list)
-                continue
-            }
-        }
-        if setext_heading(mut p, mut blocks) || atx_heading(mut p, mut blocks) { continue }
-        if offset > 0 {
-            if indented_code(mut p) is .Some(code) {
-                blocks.push(move code)
-                continue
-            }
-        }
-        if first == '\\' && raw_tex_block(mut p, mut blocks) { continue }
-        if first == '>' {
-            if block_quote(mut p) is .Some(quote) {
-                blocks.push(move quote)
-                continue
-            }
-        }
-        if markdown_rule(mut p) {
-            blocks.push(.HorizontalRule)
-            continue
-        }
-        if is_digit(first) || is_lower_letter(first) || is_upper_letter(first) || first == '(' || first == '#' || first == '@' {
-            if ordered_list(mut p) is .Some(list) {
-                blocks.push(move list)
-                continue
-            }
-        }
-        if first == '[' && reference_key(mut p) { continue }
-        markdown_paragraph(mut p, mut blocks)
         // Nothing reads this character. Pandoc would stop with an error.
-        if p.at == start { p.at += 1 }
+        if !markdown_block(mut p, mut blocks) { p.at += 1 }
     }
     blocks
+}
+
+// Read one block, or the blank lines between two. Fails when nothing
+// can be read here.
+priv fn markdown_block(mut p: Markdown, mut blocks: Vec<Block>) -> bool {
+    let start = p.at
+    if blank_lines(mut p) { return true }
+    // The first character of the line, after any indentation, says
+    // which blocks can start here.
+    let offset: u64 = 0
+    while is_blank_char(peek(p, offset)) { offset += 1 }
+    let first = peek(p, offset)
+    if first == '`' || first == '~' {
+        if fenced_code(mut p) is .Some(code) {
+            blocks.push(move code)
+            return true
+        }
+    }
+    if first == '-' || first == '*' || first == '+' {
+        if bullet_list(mut p) is .Some(list) {
+            blocks.push(move list)
+            return true
+        }
+    }
+    if first == '<' && offset == 0 && html_div(mut p, mut blocks) { return true }
+    if first == ':' && offset == 0 && fenced_div(mut p, mut blocks) { return true }
+    if setext_heading(mut p, mut blocks) || atx_heading(mut p, mut blocks) { return true }
+    if first == '<' && offset == 0 && html_block(mut p, mut blocks) { return true }
+    if offset > 0 {
+        if indented_code(mut p) is .Some(code) {
+            blocks.push(move code)
+            return true
+        }
+    }
+    if first == '\\' && raw_tex_block(mut p, mut blocks) { return true }
+    if first == '>' {
+        if block_quote(mut p) is .Some(quote) {
+            blocks.push(move quote)
+            return true
+        }
+    }
+    if markdown_rule(mut p) {
+        blocks.push(.HorizontalRule)
+        return true
+    }
+    if is_digit(first) || is_lower_letter(first) || is_upper_letter(first) || first == '(' || first == '#' || first == '@' {
+        if ordered_list(mut p) is .Some(list) {
+            blocks.push(move list)
+            return true
+        }
+    }
+    if first == '[' && reference_key(mut p) { return true }
+    markdown_paragraph(mut p, mut blocks)
+    p.at > start
 }
 
 // Inlines up to a blank line are a paragraph. Inlines that stop for
@@ -238,7 +260,9 @@ priv fn markdown_paragraph(mut p: Markdown, mut blocks: Vec<Block>) {
     if peek(p, 0) == '\n' {
         p.at += 1
         // A fenced code block ends a paragraph too.
-        if blank_lines(mut p) || at_fenced_code(mut p) {
+        // So does the end of a `<div>` or of a fenced division.
+        let division = (p.html_block == "div" && html_closer(mut p) is .Some(_)) || (p.div_level > 0 && div_fence_end(p, p.at) is .Some(_))
+        if division || blank_lines(mut p) || at_fenced_code(mut p) {
             blocks.push(.Para { inlines: move inlines })
             return
         }
@@ -327,12 +351,20 @@ priv fn atx_closing(mut p: Markdown) -> Option<Attr> {
 priv fn setext_heading(mut p: Markdown, mut blocks: Vec<Block>) -> bool {
     let start = p.at
     let word = p.last_word_end
-    // Look at the next line before reading any inlines.
+    // Look at the next line before reading any inlines. Many blocks can
+    // start on one line of HTML, and the line is looked at once for all.
+    if p.plain_chunk == p.chunk && start >= p.plain_from && start < p.plain_to { return false }
     while peek(p, 0) != '\n' && peek(p, 0) != NO_CHAR { p.at += 1 }
+    let line_end = p.at
     p.at += 1
     let underlined = setext_underline(mut p) > 0
     p.at = start
-    if !underlined { return false }
+    if !underlined {
+        p.plain_chunk = p.chunk
+        p.plain_from = start
+        p.plain_to = line_end
+        return false
+    }
     skip_spaces(mut p)
     let from = p.at
     let content: Vec<Inline> = []

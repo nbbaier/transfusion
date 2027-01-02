@@ -1,0 +1,658 @@
+namespace transfusion
+
+// HTML tags as Pandoc's Markdown reader finds them. Pandoc uses the
+// TagSoup library for this, and what TagSoup takes for a tag decides what
+// is raw HTML. This is a port of its tokenizer for one tag at a time.
+
+priv const HTML_OPEN: u64 = 0
+priv const HTML_CLOSE: u64 = 1
+priv const HTML_COMMENT: u64 = 2
+// A broken comment or a CDATA section. It is no tag, but no tag starts
+// inside it.
+priv const HTML_OTHER: u64 = 3
+
+priv struct HtmlTag {
+    kind: u64,
+    // The name in lower case. A declaration's name is `!` and upper case.
+    name: str,
+    // The name as it is written.
+    written: str,
+    // Names as they are written, and values with their character
+    // references read.
+    attributes: Vec<Pair<str, str>>,
+    // Whether the tag ends with `/>`.
+    closed: bool,
+    // Whether the tag ends before the text does.
+    ended: bool,
+    // Whether a comment ends with `-->`, as Pandoc wants it to.
+    sound: bool,
+    // Where the tag ends.
+    end: u64,
+}
+
+// The states of a tag that is being read.
+priv const TAG_NAME: u64 = 0
+priv const TAG_BEFORE_NAME: u64 = 1
+priv const TAG_ATTRIBUTE: u64 = 2
+priv const TAG_AFTER_NAME: u64 = 3
+priv const TAG_BEFORE_VALUE: u64 = 4
+priv const TAG_DOUBLE: u64 = 5
+priv const TAG_SINGLE: u64 = 6
+priv const TAG_UNQUOTED: u64 = 7
+priv const TAG_AFTER_QUOTED: u64 = 8
+priv const TAG_SLASH: u64 = 9
+priv const TAG_QUESTION: u64 = 10
+
+// The attributes read so far and the one being read.
+priv struct TagAttributes {
+    done: Vec<Pair<str, str>>,
+    name: str,
+    value: str,
+    open: bool,
+    valued: bool,
+}
+
+priv fn attribute_done(mut a: TagAttributes) {
+    if !a.open { return }
+    a.done.push(Pair { first: std.mem.take(mut a.name), second: std.mem.take(mut a.value) })
+    a.open = false
+    a.valued = false
+}
+
+priv fn attribute_name_starts(mut a: TagAttributes) {
+    attribute_done(mut a)
+    a.open = true
+}
+
+// A value belongs to the name before it. Without one it has no name.
+priv fn attribute_value_starts(mut a: TagAttributes) {
+    if a.open && !a.valued {
+        a.valued = true
+        return
+    }
+    attribute_done(mut a)
+    a.open = true
+    a.valued = true
+}
+
+priv fn is_html_white(c: u32) -> bool {
+    c == ' ' || c == '\n' || c == '\t' || c == 0x0c || c == '\r'
+}
+
+// The names that stand for a character without a `;` after them.
+priv fn is_bare_entity(name: str) -> bool {
+    match name {
+        "aacute" | "Aacute" | "Acirc" | "acirc" | "acute" | "AElig" | "aelig" | "Agrave" | "agrave" | "AMP" | "amp" => true,
+        "Aring" | "aring" | "Atilde" | "atilde" | "Auml" | "auml" | "brvbar" | "Ccedil" | "ccedil" | "cedil" | "cent" => true,
+        "COPY" | "copy" | "curren" | "deg" | "divide" | "Eacute" | "eacute" | "Ecirc" | "ecirc" | "Egrave" | "egrave" => true,
+        "ETH" | "eth" | "Euml" | "euml" | "frac12" | "frac14" | "frac34" | "GT" | "gt" | "Iacute" | "iacute" | "Icirc" => true,
+        "icirc" | "iexcl" | "Igrave" | "igrave" | "iquest" | "Iuml" | "iuml" | "laquo" | "LT" | "lt" | "macr" | "micro" => true,
+        "middot" | "nbsp" | "not" | "Ntilde" | "ntilde" | "Oacute" | "oacute" | "Ocirc" | "ocirc" | "Ograve" | "ograve" => true,
+        "ordf" | "ordm" | "Oslash" | "oslash" | "Otilde" | "otilde" | "Ouml" | "ouml" | "para" | "plusmn" | "pound" => true,
+        "QUOT" | "quot" | "raquo" | "REG" | "reg" | "sect" | "shy" | "sup1" | "sup2" | "sup3" | "szlig" | "THORN" | "thorn" => true,
+        "times" | "Uacute" | "uacute" | "Ucirc" | "ucirc" | "Ugrave" | "ugrave" | "uml" | "Uuml" | "uuml" | "Yacute" => true,
+        "yacute" | "yen" | "yuml" => true,
+        _ => false,
+    }
+}
+
+priv fn is_reference_digit(c: u32, hex: bool) -> bool {
+    (c >= '0' && c <= '9') || (hex && ((c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')))
+}
+
+// Read a character reference in an attribute's value, after its `&`, and
+// add what it stands for to `value`. `quote` is the mark that ends the
+// value. The result is where reading goes on.
+priv fn attribute_reference(mut p: Markdown, at: u64, quote: u32, mut value: str) -> u64 {
+    let c = peek_at(p, at)
+    if c == NO_CHAR || c == '\t' || c == '\n' || c == 0x0c || c == ' ' || c == '<' || c == '&' || c == quote {
+        value.push("&")
+        return at
+    }
+    if c == '#' {
+        let next = peek_at(p, at + 1)
+        let hex = next == 'x' || next == 'X'
+        let end = if hex { at + 2 } else { at + 1 }
+        if !is_reference_digit(peek_at(p, end), hex) {
+            value.push("&")
+            return at
+        }
+        let number: u32 = 0
+        while is_reference_digit(peek_at(p, end), hex) {
+            let digit = peek_at(p, end)
+            let amount: u32 = if digit <= '9' { digit - '0' } else if digit >= 'a' { digit - 'a' + 10 } else { digit - 'A' + 10 }
+            if number < 0x1000000 { number = number * (if hex { 16 } else { 10 }) + amount }
+            end += 1
+        }
+        if peek_at(p, end) == ';' { end += 1 }
+        let code: u32 = if number > 0x10ffff { '?' } else if number >= 0xd800 && number <= 0xdfff { 0xfffd } else { number }
+        std.text.push_scalar(mut value, std.text.Char(code))
+        return end
+    }
+    if !is_letter_code(c) {
+        value.push("&")
+        return at
+    }
+    let end = at
+    loop {
+        let next = peek_at(p, end)
+        if !(is_alphanumeric(next) || next == ':' || next == '-' || next == '_') { break }
+        end += 1
+    }
+    let name = template_text(p.chars[at..end])
+    let closed = peek_at(p, end) == ';'
+    if closed { end += 1 }
+    if closed || is_bare_entity(name) {
+        if decoded_entity(mut p, name) is .Some(decoded) {
+            value.push(decoded)
+            return end
+        }
+    }
+    value.push("&")
+    value.push(name)
+    if closed { value.push(";") }
+    end
+}
+
+priv fn html_other(end: u64, ended: bool) -> HtmlTag {
+    HtmlTag { kind: HTML_OTHER, name: "", written: "", attributes: [], closed: false, ended, sound: false, end }
+}
+
+// What TagSoup takes the `<` at `start` to begin: a tag, a comment, or
+// nothing, when the `<` is text. A tag that the end of the text cuts
+// short is still a tag.
+priv fn html_scan(mut p: Markdown, start: u64) -> Option<HtmlTag> {
+    if peek_at(p, start) != '<' || p.effort > p.budget { return .None }
+    let limit = p.chars.len()
+    let first = peek_at(p, start + 1)
+    let kind = HTML_OPEN
+    // 0 for a tag, 1 for `<?name`, 2 for `<!name`.
+    let form: u64 = 0
+    let written = ""
+    let at = start + 1
+    if first == '!' {
+        if peek_at(p, start + 2) == '-' && peek_at(p, start + 3) == '-' { return .Some(html_comment(mut p, start)) }
+        if is_letter_code(peek_at(p, start + 2)) {
+            form = 2
+            written.push("!")
+            at = start + 2
+        } else {
+            let end = start + 2
+            if limit - end >= 7 && template_text(p.chars[end..end + 7]) == "[CDATA[" {
+                end += 7
+                while end < limit && !(p.chars[end] == ']' && peek_at(p, end + 1) == ']' && peek_at(p, end + 2) == '>') { end += 1 }
+                p.effort += end - start
+                return .Some(html_other(if end < limit { end + 3 } else { limit }, end < limit))
+            }
+            while end < limit && p.chars[end] != '>' { end += 1 }
+            p.effort += end - start
+            return .Some(html_other(if end < limit { end + 1 } else { limit }, end < limit))
+        }
+    } else if first == '/' {
+        let second = peek_at(p, start + 2)
+        if is_letter_code(second) || second == '?' || second == '!' {
+            kind = HTML_CLOSE
+            at = start + 2
+        } else if second == '>' || second == NO_CHAR {
+            return .None
+        } else {
+            let end = start + 2
+            while end < limit && p.chars[end] != '>' { end += 1 }
+            p.effort += end - start
+            return .Some(html_other(if end < limit { end + 1 } else { limit }, end < limit))
+        }
+    } else if first == '?' {
+        if !is_letter_code(peek_at(p, start + 2)) { return .None }
+        form = 1
+        written.push("?")
+        at = start + 2
+    } else if !is_letter_code(first) {
+        return .None
+    }
+    let attributes = TagAttributes { done: [], name: "", value: "", open: false, valued: false }
+    let state = TAG_NAME
+    let closed = false
+    let ended = false
+    loop {
+        let c = peek_at(p, at)
+        if c == NO_CHAR { break }
+        let white = is_html_white(c)
+        if state == TAG_DOUBLE || state == TAG_SINGLE {
+            if c == (if state == TAG_DOUBLE { '"' } else { '\'' }) {
+                state = TAG_AFTER_QUOTED
+                at += 1
+            } else if c == '&' {
+                at = attribute_reference(mut p, at + 1, if state == TAG_DOUBLE { '"' } else { '\'' }, mut attributes.value)
+            } else {
+                std.text.push_scalar(mut attributes.value, p.chars[at])
+                at += 1
+            }
+            continue
+        }
+        if state == TAG_SLASH {
+            if form != 1 && c == '>' {
+                closed = true
+                ended = true
+                at += 1
+                break
+            }
+            state = TAG_BEFORE_NAME
+            continue
+        }
+        if state == TAG_QUESTION {
+            if c == '>' {
+                ended = true
+                at += 1
+                break
+            }
+            state = TAG_BEFORE_NAME
+            continue
+        }
+        if state == TAG_AFTER_QUOTED && !(white || c == '/' || c == '>' || (c == '?' && form == 1)) {
+            state = TAG_BEFORE_NAME
+            continue
+        }
+        // What ends a tag, or a part of one, in every other state.
+        if state == TAG_UNQUOTED && c == '&' {
+            at = attribute_reference(mut p, at + 1, NO_CHAR, mut attributes.value)
+            continue
+        }
+        if c == '>' {
+            ended = true
+            at += 1
+            break
+        }
+        if c == '?' && form == 1 {
+            state = TAG_QUESTION
+            at += 1
+            continue
+        }
+        if white {
+            if state == TAG_ATTRIBUTE {
+                state = TAG_AFTER_NAME
+            } else if state == TAG_NAME || state == TAG_UNQUOTED || state == TAG_AFTER_QUOTED {
+                state = TAG_BEFORE_NAME
+            }
+            at += 1
+            continue
+        }
+        if c == '/' && state != TAG_BEFORE_VALUE && state != TAG_UNQUOTED {
+            state = TAG_SLASH
+            at += 1
+            continue
+        }
+        if state == TAG_NAME {
+            std.text.push_scalar(mut written, p.chars[at])
+            at += 1
+        } else if state == TAG_UNQUOTED {
+            std.text.push_scalar(mut attributes.value, p.chars[at])
+            at += 1
+        } else if state == TAG_BEFORE_VALUE {
+            attribute_value_starts(mut attributes)
+            if c == '"' {
+                state = TAG_DOUBLE
+                at += 1
+            } else if c == '\'' {
+                state = TAG_SINGLE
+                at += 1
+            } else if c == '&' {
+                state = TAG_UNQUOTED
+            } else {
+                std.text.push_scalar(mut attributes.value, p.chars[at])
+                state = TAG_UNQUOTED
+                at += 1
+            }
+        } else if c == '=' && (state == TAG_ATTRIBUTE || state == TAG_AFTER_NAME) {
+            state = TAG_BEFORE_VALUE
+            at += 1
+        } else if state == TAG_ATTRIBUTE {
+            std.text.push_scalar(mut attributes.name, p.chars[at])
+            at += 1
+        } else if form != 0 && (c == '"' || c == '\'') {
+            // Only `<?name` and `<!name` have values without names.
+            if state == TAG_AFTER_NAME { attribute_value_starts(mut attributes) }
+            state = TAG_BEFORE_VALUE
+        } else {
+            attribute_name_starts(mut attributes)
+            std.text.push_scalar(mut attributes.name, p.chars[at])
+            state = TAG_ATTRIBUTE
+            at += 1
+        }
+    }
+    attribute_done(mut attributes)
+    if at - start > 64 { p.effort += at - start }
+    let name = if form == 2 && kind == HTML_OPEN {
+        let upper = "!"
+        upper.push(std.text.upper(written[1..written.len()]))
+        upper
+    } else {
+        std.text.lower(written)
+    }
+    .Some(HtmlTag { kind, name: move name, written: move written, attributes: std.mem.take(mut attributes.done), closed, ended, sound: true, end: at })
+}
+
+// The comment that starts with the `<!--` at `start`.
+priv fn html_comment(mut p: Markdown, start: u64) -> HtmlTag {
+    let at = start + 4
+    // 0 at the start, 1 after one `-` there, 2 in the text, 3 after `-`,
+    // 4 after `--`, 5 after `--!`, 6 after `--` and a space.
+    let state: u64 = 0
+    let sound = false
+    let ended = false
+    loop {
+        let c = peek_at(p, at)
+        if c == NO_CHAR { break }
+        at += 1
+        if c == '>' && state != 2 && state != 3 {
+            sound = state == 4
+            ended = true
+            break
+        }
+        state = if c == '-' {
+            match state {
+                0 => 1,
+                1 | 3 | 4 => 4,
+                _ => 3,
+            }
+        } else if state == 4 && c == '!' {
+            5
+        } else if (state == 4 || state == 6) && is_html_white(c) {
+            6
+        } else {
+            2
+        }
+    }
+    if at - start > 64 { p.effort += at - start }
+    HtmlTag { kind: HTML_COMMENT, name: "", written: "", attributes: [], closed: false, ended, sound, end: at }
+}
+
+// Pandoc's name of a tag or an attribute: a letter, then letters, digits,
+// `:`, `-` and `_`. A `.` is left out so that `<www.example.com>` is no tag.
+priv fn is_html_name(name: str) -> bool {
+    let first = true
+    for c in name.chars() {
+        if first {
+            if !is_letter(c) { return false }
+            first = false
+        } else if !(is_letter(c) || is_number(c) || c == ':' || c == '-' || c == '_') {
+            return false
+        }
+    }
+    !first
+}
+
+// The tag that starts here, if Pandoc takes it for one. `end` is where
+// the text that Pandoc keeps for it ends.
+priv fn html_tag(mut p: Markdown, start: u64) -> Option<HtmlTag> {
+    let .Some(tag) = html_scan(mut p, start) else { return .None }
+    if tag.kind == HTML_OTHER || !tag.sound { return .None }
+    if !tag.ended {
+        // A tag that the end of the text cuts short is one for Pandoc
+        // when the text ends with `>`, as a link's text can.
+        if tag.kind == HTML_COMMENT || p.chars[p.chars.len() - 1] != '>' { return .None }
+    }
+    if tag.kind == HTML_COMMENT { return .Some(move tag) }
+    let instruction = tag.written.starts_with("?")
+    if !instruction {
+        if !is_html_name(tag.written) { return .None }
+        if tag.kind == HTML_OPEN {
+            for pair in tag.attributes {
+                if !is_html_name(pair.first) { return .None }
+            }
+        }
+    }
+    if tag.written.ends_with(":") { return .None }
+    if tag.kind == HTML_OPEN && tag.closed {
+        // Pandoc ends a tag with `/>` at the first `>` in it.
+        let end = start
+        while p.chars[end] != '>' { end += 1 }
+        tag.end = end + 1
+        return .Some(move tag)
+    }
+    // Pandoc ends a tag where TagSoup starts what follows it, and that is
+    // not at the start of a CDATA section but inside it or after it.
+    let limit = p.chars.len()
+    let next = tag.end
+    // The text of a `<script>` is only text.
+    let script = tag.kind == HTML_OPEN && (tag.name == "script" || tag.name.starts_with("script?"))
+    while !script && limit - next >= 9 && template_text(p.chars[next..next + 9]) == "<![CDATA[" {
+        next += 9
+        if !(peek_at(p, next) == ']' && peek_at(p, next + 1) == ']' && peek_at(p, next + 2) == '>') { break }
+        next += 3
+    }
+    if next > tag.end {
+        let end = next - 1
+        while end < limit && p.chars[end] != '>' { end += 1 }
+        if end >= limit { return .None }
+        tag.end = end + 1
+    }
+    .Some(move tag)
+}
+
+// The value of the first attribute called `name`, which is in lower case.
+priv fn html_tag_attribute(tag: HtmlTag, name: str) -> Option<str> {
+    for pair in tag.attributes {
+        if std.text.lower(pair.first) == name { return .Some(pair.second.clone()) }
+    }
+    .None
+}
+
+priv fn is_html_block_name(name: str) -> bool {
+    match name {
+        "address" | "article" | "aside" | "blockquote" | "body" | "canvas" | "caption" | "center" | "col" | "colgroup" => true,
+        "dd" | "details" | "dir" | "div" | "dl" | "dt" | "fieldset" | "figcaption" | "figure" | "footer" | "form" => true,
+        "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "head" | "header" | "hgroup" | "hr" | "html" | "isindex" | "main" => true,
+        "menu" | "meta" | "noframes" | "nav" | "ol" | "output" | "p" | "pre" | "section" | "summary" | "table" => true,
+        "tbody" | "textarea" | "thead" | "tfoot" | "ul" | "frameset" | "li" | "td" | "th" | "tr" | "script" | "style" => true,
+        "?xml" | "!DOCTYPE" => true,
+        // DocBook.
+        "calloutlist" | "bibliolist" | "glosslist" | "itemizedlist" | "orderedlist" | "segmentedlist" | "simplelist" => true,
+        "variablelist" | "caution" | "important" | "note" | "tip" | "warning" | "literallayout" | "programlisting" => true,
+        "programlistingco" | "screen" | "screenco" | "screenshot" | "synopsis" | "example" | "informalexample" => true,
+        "informalfigure" | "informaltable" | "para" | "simpara" | "formalpara" | "equation" | "informalequation" => true,
+        "mediaobject" | "qandaset" | "procedure" | "task" | "cmdsynopsis" | "funcsynopsis" | "classsynopsis" => true,
+        "epigraph" | "msgset" | "sidebar" | "title" => true,
+        // EPUB.
+        "case" | "switch" | "default" => true,
+        _ => false,
+    }
+}
+
+priv fn is_html_either_name(name: str) -> bool {
+    match name {
+        "audio" | "applet" | "button" | "iframe" | "embed" | "del" | "ins" | "progress" | "map" | "area" | "noscript" => true,
+        "script" | "object" | "svg" | "video" | "source" | "track" => true,
+        _ => false,
+    }
+}
+
+priv fn is_html_void_name(name: str) -> bool {
+    match name {
+        "area" | "base" | "br" | "col" | "embed" | "hr" | "img" | "input" | "link" | "meta" | "param" | "source" | "track" | "wbr" => true,
+        _ => false,
+    }
+}
+
+// Whether a tag can stand where a block does.
+priv fn is_block_tag(tag: HtmlTag) -> bool {
+    if tag.kind == HTML_COMMENT { return true }
+    tag.name.starts_with("?") || tag.name.starts_with("!") || is_html_block_name(tag.name) || is_html_either_name(tag.name)
+}
+
+// Whether a tag can stand among inlines.
+priv fn is_inline_tag(tag: HtmlTag) -> bool {
+    if tag.kind == HTML_COMMENT { return true }
+    if tag.name == "script" {
+        if tag.kind == HTML_CLOSE { return true }
+        return (html_tag_attribute(tag, "type") ?? "").starts_with("math/tex")
+    }
+    if tag.name == "style" { return true }
+    !is_html_block_name(tag.name) || tag.name.starts_with("?")
+}
+
+// Where the `<script>` body that starts at `at` ends: at `</script`.
+priv fn script_body_end(p: Markdown, at: u64) -> u64 {
+    let limit = p.chars.len()
+    let end = at
+    while end < limit {
+        if p.chars[end] == '<' && peek_at(p, end + 1) == '/' && limit - end >= 8 {
+            if std.text.lower(template_text(p.chars[end + 2..end + 8])) == "script" {
+                let after = peek_at(p, end + 8)
+                if after == NO_CHAR || is_html_white(after) || after == '/' || after == '>' || after == '?' { return end }
+            }
+        }
+        end += 1
+    }
+    limit
+}
+
+// Whether an opening tag `new` ends an open element `open` that has no
+// closing tag, by the rules of HTML.
+priv fn html_closes(new: str, open: str) -> bool {
+    if open == "body" || open == "html" { return false }
+    let heading = open == "h1" || open == "h2" || open == "h3" || open == "h4" || open == "h5" || open == "h6"
+    let closes = match open {
+        "head" => new == "body",
+        "a" | "li" | "form" | "label" | "map" | "object" | "optgroup" => new == open,
+        "th" | "td" => new == "th" || new == "td" || new == "tr",
+        "tr" => new == "tr",
+        "colgroup" => new == "tr" || new == "thead" || new == "tfoot" || new == "tbody",
+        "dt" | "dd" => new == "dd" || new == "dt",
+        "rb" | "rt" | "rtc" => new == "rt",
+        "col" => new == "col" || new == "colgroup",
+        "meta" | "option" | "style" | "script" | "textarea" | "title" => true,
+        "select" => new != "option",
+        "thead" => new == "tfoot" || new == "tbody",
+        "tfoot" | "tbody" => new == "tbody",
+        "p" => match new {
+            "address" | "article" | "aside" | "blockquote" | "dir" | "div" | "dl" | "fieldset" | "footer" | "form" => true,
+            "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "header" | "hr" | "main" | "menu" | "nav" | "ol" | "p" | "pre" => true,
+            "section" | "table" | "ul" => true,
+            _ => false,
+        },
+        _ => false,
+    }
+    if closes { return true }
+    if heading {
+        match new {
+            "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "dl" | "ol" | "ul" | "table" | "div" | "main" | "p" => return true,
+            _ => {},
+        }
+    }
+    is_html_block_name(new) && !is_html_block_name(open) && !is_html_either_name(open)
+}
+
+// Where the element that the tag at `start` opens ends: at its closing
+// tag. Without `strict`, elements of the same name inside it are counted
+// and nothing else is. With it, the elements open inside it are followed
+// by the rules of HTML, and an element that another tag ends has no end.
+priv fn html_element_end(mut p: Markdown, start: u64, name: str, strict: bool) -> Option<u64> {
+    let limit = p.chars.len()
+    let depth: u64 = 0
+    let stack: Vec<str> = []
+    let at = start
+    let found: Option<u64> = .None
+    loop {
+        while at < limit && p.chars[at] != '<' { at += 1 }
+        if at >= limit { break }
+        let .Some(tag) = html_scan(mut p, at) else {
+            if p.effort > p.budget { break }
+            at += 1
+            continue
+        }
+        let opens = tag.kind == HTML_OPEN
+        let closes = tag.kind == HTML_CLOSE || (opens && tag.closed)
+        let done = false
+        if strict {
+            if opens && stack.is_empty() {
+                stack.push(name.clone())
+            } else if opens {
+                while !stack.is_empty() && html_closes(tag.name, stack[stack.len() - 1]) { stack.pop() ?? "" }
+                if stack.is_empty() { break }
+                if !is_html_void_name(tag.name) { stack.push(tag.name.clone()) }
+            }
+            if closes {
+                let index = stack.len()
+                while index > 0 {
+                    index -= 1
+                    if stack[index] == tag.name {
+                        done = index == 0
+                        stack.truncate(index)
+                        break
+                    }
+                }
+            }
+        } else {
+            if opens && tag.name == name { depth += 1 }
+            if closes && tag.name == name {
+                done = depth == 1
+                if depth > 0 { depth -= 1 }
+            }
+        }
+        if done {
+            let end = at
+            while end < limit && p.chars[end] != '>' { end += 1 }
+            if end < limit { found = .Some(end + 1) }
+            break
+        }
+        let next = tag.end
+        if opens && tag.ended && !tag.closed && (tag.name == "script" || tag.name.starts_with("script?")) {
+            next = script_body_end(p, next)
+        }
+        at = next
+    }
+    p.effort += at - start
+    found
+}
+
+// A tag written out again as TagSoup writes it, without any `markdown`
+// attribute. Pandoc does this to the opening tag of a block it reads
+// Markdown in.
+priv fn html_rendered(tag: HtmlTag) -> str {
+    let out = "<"
+    out.push(tag.written)
+    for pair in tag.attributes {
+        if pair.first == "markdown" { continue }
+        let value = html_escaped(pair.second)
+        if pair.first.is_empty() && value.is_empty() {
+            out.push(" \"\"")
+        } else if value.is_empty() {
+            out.push(" ${pair.first}")
+        } else if pair.first.is_empty() {
+            out.push(" \"$value\"")
+        } else {
+            out.push(" ${pair.first}=\"$value\"")
+        }
+    }
+    if tag.written.starts_with("?") {
+        out.push(" ?>")
+    } else if tag.closed {
+        match std.text.lower(tag.written) {
+            "hr" | "br" | "img" | "meta" | "link" | "col" | "use" | "path" | "rect" => out.push(" />"),
+            _ => out.push("></${tag.written}>"),
+        }
+    } else {
+        out.push(">")
+    }
+    out
+}
+
+priv fn html_escaped(text: str) -> str {
+    let out = ""
+    for c in text.chars() {
+        if c == '&' {
+            out.push("&amp;")
+        } else if c == '"' {
+            out.push("&quot;")
+        } else if c == '<' {
+            out.push("&lt;")
+        } else if c == '>' {
+            out.push("&gt;")
+        } else if c == '\'' {
+            out.push("&#39;")
+        } else {
+            std.text.push_scalar(mut out, c)
+        }
+    }
+    out
+}

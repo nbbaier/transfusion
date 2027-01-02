@@ -24,7 +24,7 @@ def blocks(text):
 
 class PandocMarkdown(unittest.TestCase):
     def test_stored_documents(self):
-        self.assertGreaterEqual(len(sources()), 19)
+        self.assertGreaterEqual(len(sources()), 24)
         for source in sources():
             with self.subTest(source=source.name):
                 result = subprocess.run([CLI, "-f", "markdown", "-t", "json", str(source)], capture_output=True)
@@ -246,6 +246,54 @@ class PandocMarkdown(unittest.TestCase):
         self.assertEqual(read("\\newcommand{\\a}{\\a}\n\n" + "x " * 200000 + "$\\a$\n").returncode, 91)
         self.assertLess(time.monotonic() - start, 5)
 
+    def test_raw_html(self):
+        raw = lambda text: {"t": "RawBlock", "c": ["html", text]}
+        inline = lambda text: {"t": "RawInline", "c": ["html", text]}
+        word = lambda text: {"t": "Str", "c": text}
+        # The tags of a block element are raw HTML and its content is Markdown.
+        self.assertEqual(blocks("<section>\n\n*a*\n\n</section>\n"), [
+            raw("<section>"), {"t": "Para", "c": [{"t": "Emph", "c": [word("a")]}]}, raw("</section>"),
+        ])
+        # Pandoc writes the opening tag out again when it finds the closing tag.
+        self.assertEqual(blocks("<p class=a  id='b'>x</p>\n")[0], raw('<p class="a" id="b">'))
+        self.assertEqual(blocks("<p class=a  id='b'>x\n")[0], raw("<p class=a  id='b'>"))
+        # The content of these four is kept as it is.
+        for name in ("pre", "script", "style", "textarea"):
+            with self.subTest(name=name):
+                text = f"<{name}>\n*a*\n\n</{name}>"
+                self.assertEqual(blocks(text + "\n"), [raw(text)])
+        # Tags among inlines, and what is no tag.
+        self.assertEqual(blocks("a <b>c</b> <!-- d -->\n")[0]["c"], [
+            word("a"), {"t": "Space"}, inline("<b>"), word("c"), inline("</b>"), {"t": "Space"}, inline("<!-- d -->"),
+        ])
+        for text in ("a < b", "a<b", "<1>", "<a.b>", "<a:>", "<!-- a", "<!-- a --!>", "<a b=\"c>", "</>", "<>"):
+            with self.subTest(text=text):
+                self.assertNotIn("RawInline", json.dumps(blocks(text + "\n")))
+        # A tag that only a block can be ends a paragraph.
+        self.assertEqual([block["t"] for block in blocks("a <hr> b\n")], ["Plain", "RawBlock", "Para"])
+        # An element whose opening tag Pandoc does not take for a tag is raw as a whole.
+        self.assertEqual(blocks("<div @x>\n*a*\n</div>\n"), [raw("<div @x>\n*a*\n</div>")])
+
+    def test_divisions_and_spans(self):
+        word = lambda text: {"t": "Str", "c": text}
+        para = lambda text: {"t": "Para", "c": [word(text)]}
+        div = lambda attr, *content: {"t": "Div", "c": [attr, list(content)]}
+        self.assertEqual(blocks('<div id="i" class="a b" k="v">\n\nx\n\n</div>\n'), [div(["i", ["a", "b"], [["k", "v"]]], para("x"))])
+        self.assertEqual(blocks("<div>\nx\n</div>\n"), [div(["", [], []], para("x"))])
+        self.assertEqual(blocks("<div>\nx\n"), [div(["", [], []], para("x"))])
+        self.assertEqual(blocks("::: a\nx\n:::\n"), [div(["", ["a"], []], para("x"))])
+        self.assertEqual(blocks("::: {#i .a k=v}\nx\n:::\n"), [div(["i", ["a"], [["k", "v"]]], para("x"))])
+        self.assertEqual(blocks(":::: a ::::\n::: b\nx\n:::\n::::\n"), [div(["", ["a"], []], div(["", ["b"], []], para("x")))])
+        # A line of colons needs a name or attributes to start a division.
+        self.assertEqual(blocks(":::\nx\n")[0]["t"], "Para")
+        span = blocks('<span id="i" class="a">x</span> <span class="smallcaps">y</span> <span>z\n')[0]["c"]
+        self.assertEqual(span[0], {"t": "Span", "c": [["i", ["a"], []], [word("x")]]})
+        self.assertEqual(span[2], {"t": "SmallCaps", "c": [word("y")]})
+        self.assertEqual(span[4], {"t": "RawInline", "c": ["html", "<span>"]})
+        # A list item and a paragraph stop at the end of a division.
+        self.assertEqual(blocks("<div>\n- a\n</div>\n")[0]["c"][1][0]["t"], "BulletList")
+        self.assertEqual(blocks("::: a\n- a\n:::\n")[0]["c"][1][0]["t"], "BulletList")
+
     def test_line_endings_and_tabs(self):
         self.assertEqual(blocks("a\r\nb\r\n"), blocks("a\nb\n"))
         self.assertEqual(blocks("a\tb"), blocks("a b\n"))
@@ -280,6 +328,18 @@ class PandocMarkdown(unittest.TestCase):
             "entities": "&amp; &#65; &nope; " * 10000,
             "marks": "*" * 50000,
             "nested": "*a _b " * 300 + "c" + "_ *" * 300,
+            "open divisions": "<div>\n" * 30000,
+            "open divisions on a line": "<div>" * 50000,
+            "open spans": "<span>a " * 50000,
+            "two spans and one end": "<span>a <span>a </span> " * 20000,
+            "open quotes in tags": "<a b=\"\n" * 50000,
+            "open pre": "<pre>\n" * 50000,
+            "open comments": "<!-- a\n" * 50000,
+            "less than": "a<b " * 100000,
+            "cells": "<td>x" * 40000,
+            "open fences": "::: a\n" * 30000,
+            "sections": "<section>\nx\n</section>\n" * 20000,
+            "odd opening tags": "<p @x>a" * 20000,
             "open brackets": "[" * 20000,
             "nested brackets": "[" * 2000 + "a" + "]" * 2000,
             "nested images": "![" * 300 + "a" + "]" * 300,
@@ -336,7 +396,9 @@ class PandocMarkdown(unittest.TestCase):
                      "-", "- ", "-\n-", "1.", "1. ", "(", "(1", "#.", ">", "> ", ">\n>", "    ", "    a", "- >", "> -", "- - -", "-   \n\n\n    a",
                      "$", "$$", "$$$", "${", "$a", "$\\", "$%", "$a%", "\\a", "\\a{", "\\a[", "\\begin", "\\begin{", "\\begin{a}", "\\end{a}", "\\newcommand", "\\newcommand{", "\\newcommand{\\a}",
                      "\\def", "\\def\\a", "\\def\\a#", "\\let", "\\let\\a", "\\start", "\\start[", "\\startx", "\\verb", "\\verb|", "\\hskip", "\\textbf\\", "\\newcommand{\\a}[9]{#9}\n\n$\\a$",
-                     "\\newenvironment{a}{", "\\newcommand{\\a}{#1}\n\n\\a", "\\def\\a#1#3{}\n\n\\a"):
+                     "\\newenvironment{a}{", "\\newcommand{\\a}{#1}\n\n\\a", "\\def\\a#1#3{}\n\n\\a",
+                     "<a", "<a ", "<a b", "<a b=", "<a b='", "</", "</a", "<!", "<!-", "<!--", "<!---", "<![CDATA[", "<?", "<?a", "<div", "<div>", "</div>", "<div/>", "<span", "<span>",
+                     "</span>", "<pre>", "<pre", "</pre>", "<script>", "<a &", "<a b=&#", "<a b=&#x", "<a b=&x", ":::", "::: a", "::: {", ":::\n:::", "<div>\n</div", "<a><![CDATA[", "<a/"):
             with self.subTest(text=text):
                 result = read(text)
                 self.assertEqual(result.returncode, 0, result.stderr[:200])

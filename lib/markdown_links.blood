@@ -89,6 +89,8 @@ priv fn bracket_end(mut p: Markdown) -> Option<u64> {
             if !skip_math(mut p) { p.at += 1 }
         } else if c == '`' {
             if code_span(mut p) is .None { p.at += 1 }
+        } else if c == '<' {
+            p.at = raw_html_inline_end(mut p) ?? p.at + 1
         } else if c == '\n' {
             let unused: Vec<Inline> = []
             if !line_ending(mut p, mut unused) { break }

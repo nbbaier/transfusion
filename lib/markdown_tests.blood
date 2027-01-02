@@ -86,6 +86,25 @@ test "read Pandoc Markdown math and raw TeX" {
     assert doc.blocks.len() == 3
 }
 
+test "read raw HTML and divisions in Pandoc Markdown" {
+    let doc = read_text("<section>\n*a* <b>c</b>\n</section>\n\n::: {.note #n}\n<div class=\"x\">\n<span id=\"s\">d</span>\n</div>\n:::\n\n<pre>\n*e*\n</pre>\n")
+    assert doc.blocks[0] == .RawBlock { content: Pair { first: "html", second: "<section>" } }
+    let tag: Inline = .RawInline { content: Pair { first: "html", second: "<b>" } }
+    let closing: Inline = .RawInline { content: Pair { first: "html", second: "</b>" } }
+    assert doc.blocks[1] == .Plain { inlines: Inlines { items: [
+        .Emph { inlines: Inlines { items: [.Str { text: "a" }] } }, .Space, move tag, .Str { text: "c" }, move closing,
+    ] } }
+    assert doc.blocks[2] == .RawBlock { content: Pair { first: "html", second: "</section>" } }
+    let span: Inline = .Span { content: Pair { first: Attr { identifier: "s", classes: [], attributes: [] }, second: Inlines { items: [.Str { text: "d" }] } } }
+    let inner: Block = .Div { division: Pair {
+        first: Attr { identifier: "", classes: ["x"], attributes: [] },
+        second: Blocks { items: [.Para { inlines: Inlines { items: [move span] } }] },
+    } }
+    assert doc.blocks[3] == .Div { division: Pair { first: Attr { identifier: "n", classes: ["note"], attributes: [] }, second: Blocks { items: [move inner] } } }
+    assert doc.blocks[4] == .RawBlock { content: Pair { first: "html", second: "<pre>\n*e*\n</pre>" } }
+    assert doc.blocks.len() == 5
+}
+
 test "a macro that expands to itself is a failure" {
     let name = ""
     let doc = read_markdown("\\newcommand{\\a}{b \\a}\n\n$$\\a$$\n") catch {

@@ -4,26 +4,33 @@ namespace transfusion
 // read, and turn a paragraph that is one image into a figure.
 priv fn resolved_blocks(p: Markdown, move blocks: Vec<Block>) -> Vec<Block> {
     let out: Vec<Block> = []
-    for block in blocks {
-        match block {
+    // Blocks inside blocks are taken out of them, not copied, so that deep
+    // nesting costs nothing.
+    for block in move blocks {
+        match move block {
             .Para { inlines } => out.push(figure_or(resolved_text(p, inlines.items), true)),
             .Plain { inlines } => out.push(figure_or(resolved_text(p, inlines.items), false)),
             .Header { heading } => out.push(.Header {
                 heading: Triple { first: heading.first, second: heading.second.clone(), third: Inlines { items: resolved_text(p, heading.third.items) } },
             }),
-            .BlockQuote { blocks: inner } => out.push(.BlockQuote { blocks: Blocks { items: resolved_blocks(p, inner.items.clone()) } }),
-            .BulletList { items } => out.push(.BulletList { items: resolved_items(p, items) }),
-            .OrderedList { list } => out.push(.OrderedList { list: Pair { first: list.first, second: resolved_items(p, list.second) } }),
-            _ => out.push(block.clone()),
+            .BlockQuote { blocks: inner } => out.push(.BlockQuote { blocks: Blocks { items: resolved_blocks(p, move inner.items) } }),
+            .Div { division } => out.push(.Div {
+                division: Pair { first: move division.first, second: Blocks { items: resolved_blocks(p, move division.second.items) } },
+            }),
+            .BulletList { items } => out.push(.BulletList { items: resolved_items(p, move items) }),
+            .OrderedList { list } => out.push(.OrderedList { list: Pair { first: list.first, second: resolved_items(p, move list.second) } }),
+            other => out.push(move other),
         }
     }
     out
 }
 
 // A list's items, with check boxes, and tight or loose as a whole.
-priv fn resolved_items(p: Markdown, items: [Blocks]) -> Vec<Blocks> {
+priv fn resolved_items(p: Markdown, move items: Vec<Blocks>) -> Vec<Blocks> {
     let out: Vec<Blocks> = []
-    for item in items { out.push(Blocks { items: with_check_box(resolved_blocks(p, item.items.clone())) }) }
+    for item in move items {
+        out.push(Blocks { items: with_check_box(resolved_blocks(p, move item.items)) })
+    }
     compact_items(move out)
 }
 
