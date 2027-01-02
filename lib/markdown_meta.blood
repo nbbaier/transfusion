@@ -80,10 +80,8 @@ priv fn yaml_metadata(mut p: Markdown, raw: str, start: u64) -> bool {
     let line = start
     // Pandoc refuses a key that comes twice in one mapping, and an alias
     // that names nothing.
-    let options = yaml.Options.default()
-    options.allow_duplicate_keys = false
-    options.validate_aliases = true
-    let doc = yaml.parse_all_with(raw, options) catch {
+    let options = yaml.Options { documents: .Stream, allow_duplicate_keys: false, validate_aliases: true }
+    let doc = yaml.Doc.parse(raw, options) catch {
         yaml.Error { line: bad, col, msg, .. } => {
             p.yaml_error = BadMetadata { line: yaml_line(p, line) + bad - 1, column: col, message: msg.clone() }
             return true

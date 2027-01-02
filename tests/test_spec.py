@@ -6,11 +6,13 @@ import unittest
 from spec_examples import CLI, dialect, load, pandoc_command, run_all
 
 
-# Reasons, each documented in docs/commonmark.md or docs/gfm.md. In all of
-# them the reader follows the specification and Pandoc does not.
+# Reasons, each documented in docs/commonmark.md or docs/gfm.md. The reader
+# follows the specification and Pandoc does not, except after a literal `<`,
+# where it follows GitHub's parser.
 UNCLOSED_FENCE = "An unclosed fence ends without an extra newline."
 UNCLOSED_HTML = "An HTML block left open at the end gets no extra newline."
 TABLE_ROW = "A line directly after a table becomes another row."
+AUTOLINK_AFTER_ANGLE = "A URL or an email address after a literal `<` is an extended autolink."
 AUTOLINK = "An extended autolink keeps unbalanced closing parentheses inside a query."
 
 # Every example whose tree differs from Pandoc's, by specification fixture.
@@ -21,6 +23,7 @@ DIFFERENCES = {
     "gfm-0.29": {
         97: UNCLOSED_FENCE, 107: UNCLOSED_FENCE, 109: UNCLOSED_FENCE, 142: UNCLOSED_HTML,
         202: TABLE_ROW,
+        610: AUTOLINK_AFTER_ANGLE, 614: AUTOLINK_AFTER_ANGLE,
         625: AUTOLINK,
     },
 }

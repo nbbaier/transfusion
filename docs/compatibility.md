@@ -14,12 +14,16 @@ list when a difference is added or fixed.
 
 - **CommonMark**: the reader follows the specification where Pandoc 3.15
   does not, for unclosed fences, single inline tags in lists and quotes,
-  lone carriage returns and backticks in info strings. Code keeps tabs.
+  lone carriage returns, backticks in info strings, and blank lines after
+  a link definition that starts a list item. Code keeps tabs.
   Nested image labels lose the inner image. See
   [CommonMark differences](commonmark.md#differences-from-pandoc).
 - **GFM**: tables can interrupt a paragraph, `~text~` is struck out, an
   empty task stays an item, `mailto:` and `xmpp:` autolinks link whole,
-  and an unbalanced `)` stays in an autolink. In footnotes, a tab before
+  an unbalanced `)` stays in an autolink, a URL or an email address
+  after a literal `<` is an autolink, email addresses are found after
+  emphasis and escapes are read, and a footnote reference inside a
+  bare URL is part of the URL. In footnotes, a tab before
   raw HTML becomes spaces, a link label defined in a note and outside it
   takes the note's definition, and a note that ends in an unclosed code
   or HTML block shares no link labels. YAML metadata differs as it does
@@ -72,7 +76,7 @@ list when a difference is added or fixed.
 ### JSON input and limits
 
 - Nesting deeper than 128 arrays or objects along one path fails, because
-  of Blood 0.0.22. See [Filter limits](#filter-limits).
+  of Blood 0.0.30. See [Filter limits](#filter-limits).
 - Input that is not UTF-8 exits with 92. Pandoc reads it as Latin-1 with a
   warning. See [exit codes](options.md#exit-codes).
 
@@ -115,7 +119,7 @@ list when a difference is added or fixed.
 
 ## Run the compatibility suite
 
-From the repository root with Blood 0.0.22, Clang 17, Python 3 and
+From the repository root with Blood 0.0.30, Clang 17, Python 3 and
 Pandoc 3.15 on the path, run the following commands.
 
 ```sh
@@ -138,7 +142,7 @@ for reproducibility because newer releases may emit another API version.
 ## Filter limits
 
 The CLI accepts API `[1,24]`. It rejects unknown tags, unexpected fields
-and unpaired UTF-16 surrogate escapes. Blood 0.0.22 limits JSON nesting
+and unpaired UTF-16 surrogate escapes. Blood 0.0.30 limits JSON nesting
 to 128 arrays and objects along one path. A valid Pandoc document with
 64 nested block quotes can exceed this limit. The filter exits nonzero
 without emitting a partial document.

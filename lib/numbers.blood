@@ -15,7 +15,7 @@ priv fn fixed_decimal(value: f64, places: u64, strip: bool) -> str {
     let fraction = "${scaled % unit}"
     while fraction.len() < places { fraction = "0$fraction" }
     if strip {
-        while fraction.ends_with("0") { fraction = fraction[0..fraction.len() - 1] }
+        while fraction.ends_with("0") { fraction = fraction[0..fraction.len() - 1].clone() }
     }
     let result = if negative && scaled > 0 { "-" } else { "" }
     result.push("${scaled / unit}")

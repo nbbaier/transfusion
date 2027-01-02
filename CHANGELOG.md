@@ -2,6 +2,24 @@
 
 Changes that affect people who use Transfusion. The newest release is first.
 
+## Unreleased
+
+### Changed
+
+- Building needs Blood 0.0.30.
+- `-f gfm` links a URL or an email address that follows a literal `<`, as
+  in `<http://example.com/a b>`. GitHub does the same. Pandoc keeps the
+  text. See [GFM differences](docs/gfm.md#differences-from-pandoc).
+- `-f gfm` links an email address inside `_emphasis_`, and one written
+  with an escape or a character reference, as GitHub does.
+
+### Fixed
+
+- `-f gfm` links an email address inside square brackets, as Pandoc does.
+- With `-f commonmark` and `-f gfm`, a list item that starts with a link
+  reference definition keeps the content after its next blank line, and
+  the list no longer splits in two.
+
 ## v0.7.0 — 2027-01-02
 
 ### Changed, and may break scripts

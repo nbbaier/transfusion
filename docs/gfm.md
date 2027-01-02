@@ -137,6 +137,13 @@ apply too.
   address after `mailto:` and always points it at `mailto:`.
 - An extended autolink keeps an unbalanced `)` inside its query, as in
   `www.example.com/search?q=(a))+b`. Pandoc ends the link before it.
+- A URL or an email address after a literal `<` is an extended autolink,
+  as in `<http://example.com/a b>`. Pandoc keeps the text. Here the parser
+  follows GitHub's own parser, not the specification.
+- Email addresses are found after emphasis, escapes and character
+  references are read. `_a@b.de_` is an emphasized link, `a\_b@c.de` links
+  whole, and `a&#64;b.de` is a link. Pandoc looks at the source text, so it
+  links none of the first, `b@c.de` in the second and none of the third.
 
 In [YAML metadata](#yaml-metadata), the message for YAML that cannot be
 read is worded differently, and the other
@@ -144,7 +151,7 @@ read is worded differently, and the other
 `-f markdown` apply: a tag directly followed by a bracket, and limits on
 nesting and on aliases.
 
-Three more differences concern [footnotes](#footnotes). The differences
+Four more differences concern [footnotes](#footnotes). The differences
 above and the CommonMark ones also apply to the text of a note.
 
 - A tab between the colon of a definition and raw HTML is written as
@@ -154,20 +161,22 @@ above and the CommonMark ones also apply to the text of a note.
 - When a note ends inside a code block or an HTML block that has no
   end, a link label defined in a note is not known outside it, and a
   label defined outside is not known in a note.
+- A reference inside a bare URL, as in `http://example.com/[^1]`, is part
+  of the link. Pandoc ends the URL and reads the note.
 
 ## Test against Pandoc
 
 The [specification test](../tests/test_spec.py) reads all 672 examples of
-GFM 0.29. Six differ from Pandoc: four for the
-[unclosed blocks](commonmark.md#differences-from-pandoc) and one each for
-the table row and autolink rules above.
+GFM 0.29. Eight differ from Pandoc: four for the
+[unclosed blocks](commonmark.md#differences-from-pandoc), one for the
+table row rule above, and three for the two autolink rules.
 
 The [fixture tests](../tests/test_markdown.py) treat the [fixtures](../tests/fixtures/gfm)
 like the CommonMark ones. Regenerate the stored output with the
 [CommonMark commands](commonmark.md#test-against-pandoc), using
 `tests/fixtures/gfm/*.md` and `-f gfm`.
 
-Footnotes have a fixture of their own and 149 short
+Footnotes have a fixture of their own and 148 short
 [cases](../tests/fixtures/gfm/footnote-cases.json), each stored with the
 blocks that Pandoc reads. They cover definitions in quotations, list
 items and other definitions, lines that go on with a note, references

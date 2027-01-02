@@ -243,11 +243,9 @@ Licensed under the 3-Clause BSD License. See
 
 ## WHATWG HTML Standard
 
-`html5/entities.blood` is generated from the named character reference
-list of the [HTML Standard](https://html.spec.whatwg.org/entities.json).
-The tokenizer and the tree builder in `html5` implement the standard's
-parsing rules, and `html5/quirks.blood` holds its list of doctypes that
-select quirks mode.
+The tokenizer and the tree builder in `html5` implement the parsing rules
+of the [HTML Standard](https://html.spec.whatwg.org/), and
+`html5/quirks.blood` holds its list of doctypes that select quirks mode.
 
 Copyright © WHATWG (Apple, Google, Mozilla, Microsoft)
 

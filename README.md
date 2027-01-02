@@ -14,11 +14,11 @@ including lists, tables, figures, notes, citations and literal content.
 ## Build and run
 
 <!-- Workspace entry point in cli/package.blood, integration test in tests/test_filter.py, versions in .github/workflows/ci.yml -->
-Tested with Blood 0.0.22, Clang 17, Pandoc 3.15 (JSON API 1.24) and Python 3.
+Tested with Blood 0.0.30, Clang 17, Pandoc 3.15 (JSON API 1.24) and Python 3.
 The [CI workflow](.github/workflows/ci.yml) is the reference environment. It
 pins those versions and runs every check below on each push and pull request.
 Run these commands from the repository root. The workspace
-pins its Blood version, and the first build downloads the `md` package
+pins its Blood version, and the first build downloads the Blood packages
 pinned in `package.lock`.
 
 ```sh
