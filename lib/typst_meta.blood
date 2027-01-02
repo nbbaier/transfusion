@@ -1,0 +1,95 @@
+namespace transfusion
+
+// The variables that Pandoc's Typst writer sets for a template, besides
+// the metadata and the body.
+
+// The keys of the citations in a run of inlines, at any depth.
+priv fn cited_keys(items: [Inline], mut keys: Vec<str>) {
+    for inline in items {
+        match inline {
+            .Cite { content } => {
+                for citation in content.first {
+                    keys.push(citation.id.clone())
+                    cited_keys(citation.prefix.items, mut keys)
+                    cited_keys(citation.suffix.items, mut keys)
+                }
+                cited_keys(content.second.items, mut keys)
+            }
+            .Emph { inlines } | .Strong { inlines } | .Underline { inlines } | .Strikeout { inlines }
+            | .Superscript { inlines } | .Subscript { inlines } | .SmallCaps { inlines } => cited_keys(inlines.items, mut keys),
+            .Quoted { content } => cited_keys(content.second.items, mut keys),
+            .Span { content } => cited_keys(content.second.items, mut keys),
+            .Link { content } => cited_keys(content.second.items, mut keys),
+            .Image { content } => cited_keys(content.second.items, mut keys),
+            _ => (),
+        }
+    }
+}
+
+// The writer's variables. A field or variable of the same name wins.
+priv fn typst_defaults(meta: Map<str, MetaValue>, state: Typst, options: WriterOptions) -> Filling {
+    let names: Vec<str> = []
+    let values: Vec<Filling> = []
+    set_filling(mut names, mut values, "toc", .Bool { value: options.toc })
+    set_filling(mut names, mut values, "citations", .Bool { value: true })
+    // `nocite` lists works for the bibliography that the text does not cite.
+    let keys: Vec<str> = []
+    if meta_field(meta, "nocite") is .Some(value) { cited_keys(meta_inlines(value) ?? [], mut keys) }
+    let listed: Vec<Filling> = []
+    for key in keys {
+        if key != "*" { listed.push(simple(key)) }
+    }
+    set_filling(mut names, mut values, "nocite-ids", .List { items: move listed })
+    set_filling(mut names, mut values, "full-bibliography", .Bool { value: keys.contains("*") })
+    set_filling(mut names, mut values, "csl", simple(meta_string(meta, "citation-style")))
+    set_filling(mut names, mut values, "csl-settings", .Bool { value: state.csl })
+    if state.csl_hanging { set_filling(mut names, mut values, "csl-hanging-indent", simple("1.5em")) }
+    if state.csl_spacing is .Some(spacing) { set_filling(mut names, mut values, "csl-entry-spacing", simple("${spacing}em")) }
+    set_filling(mut names, mut values, "smart", .Bool { value: true })
+    set_filling(mut names, mut values, "abstract-title", simple(abstract_title(meta_string(meta, "lang"))))
+    set_filling(mut names, mut values, "toc-depth", simple("${options.toc_depth}"))
+    set_filling(mut names, mut values, "figure-caption-position", simple("bottom"))
+    set_filling(mut names, mut values, "table-caption-position", simple("top"))
+    set_filling(mut names, mut values, "page-numbering", simple("1"))
+    if options.number_sections { set_filling(mut names, mut values, "section-numbering", simple("1.1.1.1.1")) }
+    .Map { names: move names, values: move values }
+}
+
+// The text of a field that holds a file name.
+priv fn meta_file(value: MetaValue) -> str {
+    let text = match value {
+        .MetaString { text } => text.clone(),
+        .MetaInlines { inlines } => stringified(inlines.items),
+        .MetaBlocks { blocks } => stringified(blocks_as_inlines(blocks)),
+        _ => "",
+    }
+    text.replace("\\", "\\\\").replace("\"", "\\\"")
+}
+
+// Typst takes the language and the region apart, so they replace `lang`.
+priv fn typst_overrides(meta: Map<str, MetaValue>, variables: Filling) -> Filling {
+    let names: Vec<str> = []
+    let values: Vec<Filling> = []
+    // The template puts each file name in a string, where the escapes of
+    // markup do not apply. Pandoc writes `my\_refs.bib`, which Typst rejects.
+    if filling_field(variables, "bibliography").is_none() {
+        let files: Vec<Filling> = []
+        match meta_field(meta, "bibliography") {
+            .Some(.MetaList { list }) => {
+                for item in list.items { files.push(simple(meta_file(item))) }
+            }
+            .Some(.MetaBool { .. }) | .Some(.MetaMap { .. }) | .None => (),
+            .Some(value) => files.push(simple(meta_file(value))),
+        }
+        if !files.is_empty() { set_filling(mut names, mut values, "bibliography", .List { items: move files }) }
+    }
+    if stated_language(meta, variables) is .Some(tag) {
+        if language_tag(tag) is .Some(parsed) {
+            set_filling(mut names, mut values, "lang", simple(parsed.language))
+            if !parsed.country.is_empty() {
+                set_filling(mut names, mut values, "region", simple(std.text.ascii_upper_str(parsed.country)))
+            }
+        }
+    }
+    .Map { names: move names, values: move values }
+}

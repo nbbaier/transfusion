@@ -1,7 +1,7 @@
 # Roadmap
 
 Each release takes over one more part of the conversion pipeline from Pandoc.
-v0.1 to v0.5 are released. Later milestones are proposals. Track individual
+v0.1 to v0.6 are released. Later milestones are proposals. Track individual
 tasks in [GitHub Issues](https://github.com/nbbaier/transfusion/issues).
 
 The goal is a 1.0 that other people can adopt in place of Pandoc for four
