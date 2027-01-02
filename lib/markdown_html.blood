@@ -1,0 +1,320 @@
+namespace transfusion
+
+// Raw HTML, `<div>` and `<span>`, and fenced divisions in Pandoc Markdown.
+
+priv fn raw_html_block(text: str) -> Block {
+    .RawBlock { content: Pair { first: "html", second: text.clone() } }
+}
+
+// The closing tag of the HTML block being read, if it is here.
+priv fn html_closer(mut p: Markdown) -> Option<HtmlTag> {
+    if p.html_block.is_empty() || peek(p, 0) != '<' { return .None }
+    let .Some(tag) = html_tag(mut p, p.at) else { return .None }
+    if tag.kind != HTML_CLOSE || tag.name != p.html_block { return .None }
+    .Some(move tag)
+}
+
+// Where the line that ends a fenced division ends, with the blank lines
+// after it: three colons or more, alone on a line.
+priv fn div_fence_end(p: Markdown, at: u64) -> Option<u64> {
+    if peek_at(p, at) != ':' || peek_at(p, at + 1) != ':' || peek_at(p, at + 2) != ':' { return .None }
+    let end = at + 3
+    while peek_at(p, end) == ':' { end += 1 }
+    let lines: u64 = 0
+    loop {
+        let after = end
+        while is_blank_char(peek_at(p, after)) { after += 1 }
+        if peek_at(p, after) != '\n' { break }
+        end = after + 1
+        lines += 1
+    }
+    if lines == 0 { .None } else { .Some(end) }
+}
+
+// Whether a line that ends a division being read starts here. Such a
+// line ends a paragraph and a list item.
+priv fn at_division_end(mut p: Markdown) -> bool {
+    if p.div_level > 0 && div_fence_end(p, p.at) is .Some(_) { return true }
+    html_closer(mut p) is .Some(_)
+}
+
+// The blocks up to the end of a division: the closing tag of the HTML
+// block being read when `fenced` is false, a line of colons when it is
+// true. Each block may be indented by `indent` spaces.
+priv fn blocks_to_end(mut p: Markdown, mut blocks: Vec<Block>, fenced: bool, indent: u64) {
+    p.depth += 1
+    while p.at < p.chars.len() {
+        let before = p.at
+        let taken: u64 = 0
+        while taken < indent && peek(p, 0) == ' ' {
+            p.at += 1
+            taken += 1
+        }
+        let ends = if fenced { div_fence_end(p, p.at) is .Some(_) } else { html_closer(mut p) is .Some(_) }
+        if ends || !markdown_block(mut p, mut blocks) {
+            p.at = before
+            break
+        }
+    }
+    p.depth -= 1
+}
+
+priv fn html_attr(tag: HtmlTag) -> Attr {
+    let attr = Attr { identifier: "", classes: [], attributes: [] }
+    let identified = false
+    let classed = false
+    for pair in tag.attributes {
+        let name = std.text.lower(pair.first)
+        if name == "id" {
+            if !identified { attr.identifier = pair.second.clone() }
+            identified = true
+        } else if name == "class" {
+            if !classed {
+                let word = ""
+                for c in pair.second.chars() {
+                    if is_space_character(c) {
+                        if !word.is_empty() { attr.classes.push(std.mem.take(mut word)) }
+                    } else {
+                        std.text.push_scalar(mut word, c)
+                    }
+                }
+                if !word.is_empty() { attr.classes.push(move word) }
+            }
+            classed = true
+        } else {
+            attr.attributes.push(Pair { first: move name, second: pair.second.clone() })
+        }
+    }
+    attr
+}
+
+// `<div>` with blocks of Markdown in it, up to `</div>` or the end.
+priv fn html_div(mut p: Markdown, mut blocks: Vec<Block>) -> bool {
+    if p.depth >= MARKDOWN_DEPTH { return false }
+    let .Some(tag) = html_tag(mut p, p.at) else { return false }
+    if tag.kind != HTML_OPEN || tag.name != "div" { return false }
+    p.at = tag.end
+    let outer = std.mem.replace(mut p.html_block, "div")
+    blank_lines(mut p)
+    let content: Vec<Block> = []
+    blocks_to_end(mut p, mut content, false, 0)
+    if html_closer(mut p) is .Some(closer) { p.at = closer.end }
+    p.html_block = move outer
+    blocks.push(.Div { division: Pair { first: html_attr(tag), second: Blocks { items: move content } } })
+    true
+}
+
+// A division between lines of colons:
+//
+//     ::: warning
+//     Text.
+//     :::
+priv fn fenced_div(mut p: Markdown, mut blocks: Vec<Block>) -> bool {
+    let start = p.at
+    if p.depth >= MARKDOWN_DEPTH || peek(p, 0) != ':' || peek(p, 1) != ':' || peek(p, 2) != ':' { return false }
+    while peek(p, 0) == ':' { p.at += 1 }
+    skip_spaces(mut p)
+    let attr = Attr { identifier: "", classes: [], attributes: [] }
+    if markdown_attributes(mut p) is .Some(found) {
+        attr = move found
+    } else {
+        let from = p.at
+        loop {
+            let c = peek(p, 0)
+            if c == NO_CHAR || c == ' ' || c == '\n' { break }
+            p.at += 1
+        }
+        if p.at == from {
+            p.at = start
+            return false
+        }
+        attr.classes.push(template_text(p.chars[from..p.at]))
+    }
+    skip_spaces(mut p)
+    while peek(p, 0) == ':' { p.at += 1 }
+    if !blank_line(mut p) {
+        p.at = start
+        return false
+    }
+    p.div_level += 1
+    let content: Vec<Block> = []
+    blocks_to_end(mut p, mut content, true, 0)
+    if div_fence_end(p, p.at) is .Some(end) { p.at = end }
+    p.div_level -= 1
+    blocks.push(.Div { division: Pair { first: move attr, second: Blocks { items: move content } } })
+    true
+}
+
+priv fn is_verbatim_name(name: str) -> bool {
+    name == "pre" || name == "style" || name == "script" || name == "textarea"
+}
+
+// The opening tag written out again, as Pandoc does once it has found
+// the closing tag. A tag that ends with `/>` is read again from the text
+// Pandoc keeps for it, which can be less than the tag.
+priv fn reopened(mut p: Markdown, tag: HtmlTag, start: u64) -> str {
+    if !tag.closed { return html_rendered(tag) }
+    let base = p.chars.len()
+    for at in start..tag.end {
+        let c = p.chars[at]
+        p.chars.push(c)
+    }
+    let again = html_scan(mut p, base)
+    p.chars.truncate(base)
+    match again {
+        .Some(found) => html_rendered(found),
+        .None => html_rendered(tag),
+    }
+}
+
+// An element that only a block can be, whose opening tag Pandoc does not
+// take for a tag, because of a name in it. The whole element is raw HTML.
+priv fn strict_html_block(mut p: Markdown, mut blocks: Vec<Block>) -> bool {
+    let start = p.at
+    let .Some(tag) = html_scan(mut p, start) else { return false }
+    if tag.kind != HTML_OPEN || is_inline_tag(tag) || is_html_void_name(tag.name) { return false }
+    let .Some(end) = html_element_end(mut p, start, tag.name, true) else { return false }
+    p.at = end
+    blocks.push(raw_html_block(template_text(p.chars[start..end])))
+    skip_spaces(mut p)
+    blank_lines(mut p)
+    true
+}
+
+// A block that starts with an HTML tag. The content of `<pre>`, `<style>`,
+// `<script>` and `<textarea>` is kept as it is. In any other element the
+// tags are raw HTML and what is between them is Markdown.
+priv fn html_block(mut p: Markdown, mut blocks: Vec<Block>) -> bool {
+    let start = p.at
+    let .Some(tag) = html_tag(mut p, start) else { return strict_html_block(mut p, mut blocks) }
+    if !is_block_tag(tag) { return false }
+    if tag.kind != HTML_OPEN {
+        p.at = tag.end
+        blocks.push(raw_html_block(template_text(p.chars[start..tag.end])))
+        skip_spaces(mut p)
+        blank_lines(mut p)
+        return true
+    }
+    if is_verbatim_name(tag.name) {
+        if html_element_end(mut p, start, tag.name, false) is .Some(end) {
+            p.at = end
+            blocks.push(raw_html_block(template_text(p.chars[start..end])))
+            return true
+        }
+    }
+    let raw = template_text(p.chars[start..tag.end])
+    p.at = tag.end
+    skip_spaces(mut p)
+    let indent: u64 = 0
+    if blank_line(mut p) {
+        while peek(p, 0) == ' ' {
+            p.at += 1
+            indent += 1
+        }
+    }
+    let outer = std.mem.replace(mut p.html_block, tag.name.clone())
+    // The opening tag is written out again if a closing tag is found.
+    let opening = blocks.len()
+    blocks.push(raw_html_block(raw))
+    if !raw.ends_with("/>") && !is_html_void_name(tag.name) && p.depth < MARKDOWN_DEPTH {
+        blocks_to_end(mut p, mut blocks, false, indent)
+    }
+    let before = p.at
+    let taken: u64 = 0
+    while taken < indent && peek(p, 0) == ' ' {
+        p.at += 1
+        taken += 1
+    }
+    if html_closer(mut p) is .Some(closer) {
+        blocks[opening] = raw_html_block(reopened(mut p, tag, start))
+        blocks.push(raw_html_block(template_text(p.chars[p.at..closer.end])))
+        p.at = closer.end
+    } else {
+        p.at = before
+    }
+    p.html_block = move outer
+    true
+}
+
+// `<span>` with inlines in it, up to `</span>`.
+priv fn html_span(mut p: Markdown) -> Option<Inline> {
+    let start = p.at
+    let key = memo_key(p, start, 8)
+    if !may_nest(p) { return .None }
+    if p.failed.contains(key) {
+        p.span_failed = start
+        p.span_chunk = p.chunk
+        return .None
+    }
+    let .Some(tag) = html_tag(mut p, start) else { return .None }
+    if tag.kind != HTML_OPEN || tag.name != "span" { return .None }
+    let word = p.last_word_end
+    p.at = tag.end
+    p.depth += 1
+    let items: Vec<Inline> = []
+    let closed = false
+    loop {
+        if peek(p, 0) == '<' {
+            if html_tag(mut p, p.at) is .Some(closer) {
+                if closer.kind == HTML_CLOSE && closer.name == "span" {
+                    p.at = closer.end
+                    closed = true
+                    break
+                }
+            }
+        }
+        let here = p.at
+        // A `<span>` inside this one that is too deep to be read: give
+        // up on this one, rather than read on to an end that may not be
+        // its own.
+        if peek(p, 0) == '<' && !may_nest(p) {
+            if html_tag(mut p, here) is .Some(inner) {
+                if inner.kind == HTML_OPEN && inner.name == "span" { break }
+            }
+        }
+        if !markdown_inline(mut p, mut items) { break }
+        // A `<span>` right here that has no end reads what this one
+        // would read, so this one has no end either.
+        if p.span_failed == here && p.span_chunk == p.chunk { break }
+    }
+    p.depth -= 1
+    if !closed {
+        p.span_failed = start
+        p.span_chunk = p.chunk
+        p.effort += p.at - start
+        p.at = start
+        p.last_word_end = word
+        p.failed.insert(key, true)
+        return .None
+    }
+    .Some(wrapped_span(html_attr(tag), move items))
+}
+
+// A tag among inlines.
+priv fn raw_html_inline_end(mut p: Markdown) -> Option<u64> {
+    let .Some(tag) = html_tag(mut p, p.at) else { return .None }
+    if !is_inline_tag(tag) { return .None }
+    if tag.kind == HTML_CLOSE && tag.name == p.html_block { return .None }
+    .Some(tag.end)
+}
+
+// What a `<` that starts no link is: a `<span>`, a tag, or the character
+// itself. Before a tag that only a block can be, it is nothing, and the
+// paragraph ends.
+priv fn html_inline(mut p: Markdown, mut out: Vec<Inline>) -> bool {
+    if html_span(mut p) is .Some(span) {
+        add_inline(mut out, move span)
+        return true
+    }
+    if raw_html_inline_end(mut p) is .Some(end) {
+        add_inline(mut out, .RawInline { content: Pair { first: "html", second: template_text(p.chars[p.at..end]) } })
+        p.at = end
+        return true
+    }
+    if html_tag(mut p, p.at) is .Some(tag) {
+        if is_block_tag(tag) || (tag.kind == HTML_CLOSE && tag.name == p.html_block) { return false }
+    }
+    p.at += 1
+    add_inline(mut out, .Str { text: "<" })
+    true
+}

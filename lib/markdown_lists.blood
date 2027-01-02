@@ -379,7 +379,7 @@ priv fn list_item(mut p: Markdown, expected: Option<Marker>) -> Option<Vec<Block
     }
     // The rest of the first paragraph.
     loop {
-        if at_list_start(mut p) || at_blank_line(p) || at_fenced_code(mut p) { break }
+        if at_list_start(mut p) || at_blank_line(p) || at_fenced_code(mut p) || at_division_end(mut p) { break }
         let here = p.at
         let indented = has_spaces(p, indent)
         if indented {
@@ -399,7 +399,7 @@ priv fn list_item(mut p: Markdown, expected: Option<Marker>) -> Option<Vec<Block
     // Further blocks of the item, each run starting with an indented line.
     loop {
         let here = p.at
-        if at_blank_line(p) || !has_spaces(p, indent) { break }
+        if at_blank_line(p) || at_division_end(mut p) || !has_spaces(p, indent) { break }
         p.at += indent
         if !take_line(mut p, mut text) {
             p.at = here
@@ -407,7 +407,7 @@ priv fn list_item(mut p: Markdown, expected: Option<Marker>) -> Option<Vec<Block
         }
         loop {
             let line = p.at
-            if at_blank_line(p) { break }
+            if at_blank_line(p) || at_division_end(mut p) { break }
             if has_spaces(p, indent) {
                 p.at += indent
             } else if at_list_start(mut p) {

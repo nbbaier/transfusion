@@ -64,6 +64,7 @@ priv fn markdown_inline(mut p: Markdown, mut out: Vec<Inline>) -> bool {
             add_inline(mut out, move link)
             return true
         }
+        return html_inline(mut p, mut out)
     } else if c == '~' {
         if strikeout(mut p) is .Some(struck) {
             add_inline(mut out, move struck)
@@ -142,7 +143,7 @@ priv fn markdown_space(mut p: Markdown, mut out: Vec<Inline>) {
 priv fn line_ending(mut p: Markdown, mut out: Vec<Inline>) -> bool {
     if peek(p, 0) != '\n' || !p.allow_breaks { return false }
     p.at += 1
-    if at_blank_line(p) || (p.in_list && at_list_start(mut p)) || (peek(p, 0) == '`' && at_fenced_code(mut p)) {
+    if at_blank_line(p) || (p.in_list && at_list_start(mut p)) || (peek(p, 0) == '`' && at_fenced_code(mut p)) || at_division_end(mut p) {
         p.at -= 1
         return false
     }
