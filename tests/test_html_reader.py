@@ -58,6 +58,10 @@ DIFFERENCES = {
     "<dl><dt>t</dt><dd>d</dd><p>after</p></dl>": "<p>t</p>\n<p>d</p>\n<p>after</p>\n",
     # Pandoc reads an empty first item from `script` before the first `li`.
     "<ol><script>setup()</script><li>First</li></ol>": "<ol>\n<li>First</li>\n</ol>\n",
+    # Pandoc reads a task only from `type="checkbox"` in lower case.
+    '<ul><li><input type="CHECKBOX" checked>done</li></ul>': '<ul class="task-list">\n<li><label><input type="checkbox" checked="" />done</label></li>\n</ul>\n',
+    # Pandoc leaves text after a paragraph plain when the item has an `id`.
+    '<ul><li id="x"><p>first</p>second</li></ul>': '<ul>\n<li><div id="x">\n<p>first</p>\n<p>second</p>\n</div></li>\n</ul>\n',
     # Limitations: MathML without TeX, SVG, and the base address.
     "<p><math><mi>x</mi><mo>+</mo><mn>1</mn></math></p>": '<p><span class="math">x+1</span></p>\n',
     '<p>a <svg width="4" height="4"><circle r="2"/></svg> b</p>': "<p>a b</p>\n",
