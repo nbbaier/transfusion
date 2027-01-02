@@ -1,0 +1,182 @@
+namespace html5
+
+/// Where `blood test` finds the stored html5lib tests: from the workspace
+/// root or from this package.
+priv const H5_ROOTS: [str; 2] = ["html5/tests/html5lib/", "tests/html5lib/"]
+
+priv const H5_TOKENIZER_FILES: [str; 14] = [
+    "contentModelFlags.test", "domjs.test", "entities.test", "escapeFlag.test", "namedEntities.test",
+    "numericEntities.test", "pendingSpecChanges.test", "test1.test", "test2.test", "test3.test", "test4.test",
+    "unicodeChars.test", "unicodeCharsProblematic.test", "xmlViolation.test",
+]
+
+priv fn h5_read(name: str) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
+    for root in H5_ROOTS {
+        let path = "$root$name"
+        if std.sys.Fs.exists(path)? { return std.sys.Fs.read(path)? }
+    }
+    std.sys.Fs.read("${H5_ROOTS[0]}$name")?
+}
+
+/// The tests listed as not passing: `file<TAB>description<TAB>reason` lines.
+/// `*` as the description lists a whole file.
+priv fn h5_listed(name: str) -> Set<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let listed: Set<str> = []
+    let text = std.text.from_utf8_lossy(h5_read(name)?)
+    for line in text.lines() {
+        if line.is_empty() || line.starts_with("#") { continue }
+        let fields = line.split("\t")
+        if fields.len() >= 2 { listed.insert("${fields[0]}\t${fields[1]}") }
+    }
+    listed
+}
+
+/// Undo the second level of `\uXXXX` escapes. A surrogate without its pair
+/// has no UTF-8 form, so such a test cannot run.
+priv fn h5_unescape(text: str) -> Option<str> {
+    let out = ""
+    let at: u64 = 0
+    while at < text.len() {
+        let next = text.find_from("\\u", at) ?? text.len()
+        out.push(text[at..next])
+        if next >= text.len() { break }
+        let unit = h5_hex(text, next + 2)?
+        at = next + 6
+        if unit >= 0xd800 && unit < 0xdc00 && text[at..].starts_with("\\u") {
+            let low = h5_hex(text, at + 2)?
+            if low < 0xdc00 || low > 0xdfff { return .None }
+            unit = 0x10000 + ((unit - 0xd800) << 10) + (low - 0xdc00)
+            at += 6
+        } else if unit >= 0xd800 && unit <= 0xdfff {
+            return .None
+        }
+        std.text.push_char(mut out, std.text.Char.check(unit)?)
+    }
+    .Some(move out)
+}
+
+priv fn h5_hex(text: str, at: u64) -> Option<u32> {
+    if at + 4 > text.len() { return .None }
+    let value: u32 = 0
+    for i in at..at + 4 {
+        let digit = std.enc.HEX_VALUES[text.byte(i).to_u64()]
+        if digit >= 16 { return .None }
+        value = value * 16 + digit.to_u32()
+    }
+    .Some(value)
+}
+
+priv fn h5_text(value: Option<view std.json.Value>, double: bool) -> Option<str> {
+    let .Some(inner) = value else { return .None }
+    let text = inner.as_str()?
+    if double { h5_unescape(text) } else { .Some(move text) }
+}
+
+priv fn h5_sorted(move attrs: Vec<Attribute>) -> Vec<Attribute> {
+    attrs.sort_by { a, b => a.name.cmp(b.name) }
+    attrs
+}
+
+/// One expected token, or `.None` when the test cannot be expressed.
+priv fn h5_expected(item: std.json.Value, double: bool) -> Option<Token> {
+    let kind = h5_text(item.at_view(0), false)?
+    if kind == "DOCTYPE" {
+        let correct = item.at_view(4)?.as_bool()?
+        let name: Option<str> = if item.at_view(1)?.is_null() { .None } else { .Some(h5_text(item.at_view(1), double)?) }
+        let public_id: Option<str> = if item.at_view(2)?.is_null() { .None } else { .Some(h5_text(item.at_view(2), double)?) }
+        let system_id: Option<str> = if item.at_view(3)?.is_null() { .None } else { .Some(h5_text(item.at_view(3), double)?) }
+        return .Some(.Doctype { name: move name, public_id: move public_id, system_id: move system_id, force_quirks: !correct })
+    }
+    let first = h5_text(item.at_view(1), double)?
+    if kind == "EndTag" { return .Some(.EndTag { name: move first }) }
+    if kind == "Comment" { return .Some(.Comment { text: move first }) }
+    if kind == "Character" { return .Some(.Text { text: move first }) }
+    if kind == "ProcessingInstruction" { return .Some(.ProcessingInstruction { target: move first, data: h5_text(item.at_view(2), double)? }) }
+    if kind != "StartTag" { return .None }
+    let attrs: Vec<Attribute> = []
+    if item.at_view(2)? is .Object { keys, values } {
+        for i in 0..keys.len() {
+            let value = h5_text(.Some(values[i]), double)?
+            attrs.push(Attribute { name: h5_unescape_or(keys[i], double)?, value: move value })
+        }
+    }
+    let self_closing = item.len() > 3
+    .Some(.StartTag { name: move first, attrs: h5_sorted(move attrs), self_closing: self_closing })
+}
+
+priv fn h5_unescape_or(text: str, double: bool) -> Option<str> {
+    if double { h5_unescape(text) } else { .Some(text.clone()) }
+}
+
+priv fn h5_mode(state: str) -> Option<TextMode> {
+    if state == "Data state" { return .Some(.Data) }
+    if state == "PLAINTEXT state" { return .Some(.Plaintext) }
+    if state == "RCDATA state" { return .Some(.Rcdata) }
+    if state == "RAWTEXT state" { return .Some(.Rawtext) }
+    if state == "Script data state" { return .Some(.ScriptData) }
+    if state == "CDATA section state" { return .Some(.Cdata) }
+    .None
+}
+
+/// Tokenize as the tests expect: from a given state, with no tree builder
+/// to switch states, and without the final `Eof`.
+priv fn h5_tokens(input: str, mode: TextMode, last_start: str) -> Vec<Token> {
+    let tokenizer = Tokenizer.new(input)
+    tokenizer.switch_to(mode, last_start)
+    let tokens: Vec<Token> = []
+    while true {
+        let token = tokenizer.next()
+        if token is .Eof { break }
+        if token is .StartTag { name, attrs, self_closing } {
+            tokens.push(.StartTag { name: name.clone(), attrs: h5_sorted(attrs.clone()), self_closing: self_closing })
+        } else {
+            tokens.push(move token)
+        }
+    }
+    tokens
+}
+
+/// Whether the tokenizer gives the test's output from each of its states.
+priv fn h5_passes(case: std.json.Value) -> bool {
+    let double = if case.get_view("doubleEscaped") is .Some(flag) { flag.as_bool() ?? false } else { false }
+    let .Some(input) = h5_text(case.get_view("input"), double) else { return false }
+    let .Some(output) = case.get_view("output") else { return false }
+    let expected: Vec<Token> = []
+    for i in 0..output.len() {
+        let .Some(item) = output.at_view(i) else { return false }
+        let .Some(token) = h5_expected(item, double) else { return false }
+        expected.push(move token)
+    }
+    let last_start = h5_text(case.get_view("lastStartTag"), false) ?? ""
+    let .Some(states) = case.get_view("initialStates") else { return h5_tokens(input, .Data, last_start) == expected }
+    for i in 0..states.len() {
+        let .Some(mode) = h5_mode(h5_text(states.at_view(i), false) ?? "") else { return false }
+        if h5_tokens(input, mode, last_start) != expected { return false }
+    }
+    true
+}
+
+test "the html5lib tokenizer tests pass or are listed" {
+    provide { std.sys.Host } {
+        let listed = h5_listed("tokenizer-not-passing.tsv")?
+        let ran: u64 = 0
+        let unlisted = ""
+        let stale = ""
+        for file in H5_TOKENIZER_FILES {
+            if listed.contains("$file\t*") { continue }
+            let suite = std.json.Value.parse_bytes(h5_read("tokenizer/$file")?)?
+            let tests = suite.get("tests")?
+            for i in 0..tests.len() {
+                let case = tests.at(i)?
+                let key = "$file\t${h5_text(case.get_view("description"), false) ?? ""}"
+                ran += 1
+                if h5_passes(case) == listed.contains(key) {
+                    if listed.contains(key) { stale.push("$key\n") } else { unlisted.push("$key\n") }
+                }
+            }
+        }
+        assert ran > 6000
+        assert unlisted == ""
+        assert stale == ""
+    }
+}

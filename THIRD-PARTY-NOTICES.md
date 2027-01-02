@@ -184,3 +184,26 @@ specification, by John MacFarlane, and from GitHub Flavored Markdown 0.29,
 GitHub's version of it. Both are licensed under
 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). See the
 [fixture notes](tests/fixtures/spec/README.md).
+
+## html5lib-tests
+
+[html5/tests/html5lib](html5/tests/html5lib) holds test data copied from
+[html5lib-tests](https://github.com/html5lib/html5lib-tests). It is used
+for testing only and is not part of the built program.
+
+Copyright (c) 2006-2013 James Graham, Geoffrey Sneddon, and other
+contributors
+
+Licensed under the MIT license. See
+[html5/tests/html5lib/LICENSE](html5/tests/html5lib/LICENSE).
+
+## WHATWG HTML Standard
+
+`html5/entities.blood` is generated from the named character reference
+list of the [HTML Standard](https://html.spec.whatwg.org/entities.json).
+The tokenizer in `html5` implements the standard's tokenization rules.
+
+Copyright © WHATWG (Apple, Google, Mozilla, Microsoft)
+
+Licensed under the
+[Creative Commons Attribution 4.0 International License](https://creativecommons.org/licenses/by/4.0/).
