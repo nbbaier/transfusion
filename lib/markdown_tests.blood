@@ -162,6 +162,29 @@ test "read pipe tables in Pandoc Markdown" {
     assert rows[0].values.second[1].blocks.items.is_empty()
 }
 
+test "read simple and multiline tables in Pandoc Markdown" {
+    let simple = read_text("  Right Left\n------- ------\n     12 12\n")
+    let .Table { table } = simple.blocks[0] else {
+        assert false
+        return
+    }
+    assert table.columns.len() == 2
+    assert table.columns[0].first is .AlignRight
+    assert table.columns[1].first is .AlignLeft
+    assert table.columns[0].second is .ColWidthDefault
+    assert table.head.values.second.len() == 1
+    assert table.bodies[0].rows.len() == 1
+    let multiline = read_text("----- -----\n  a     b\n  c\n\n  d     e\n----- -----\n")
+    let .Table { table: wide } = multiline.blocks[0] else {
+        assert false
+        return
+    }
+    assert wide.head.values.second.is_empty()
+    assert wide.bodies[0].rows.len() == 2
+    assert wide.columns[0].second == .ColWidth { width: 6.0 / 72.0 }
+    assert wide.bodies[0].rows[0].values.second[0].blocks.items == [.Plain { inlines: Inlines { items: [.Str { text: "a" }, .SoftBreak, .Str { text: "c" }] } }]
+}
+
 test "a long line gives a pipe table column widths" {
     let options = markdown_options()
     options.columns = 10

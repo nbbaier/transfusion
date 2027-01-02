@@ -75,8 +75,10 @@ priv fn note_block(mut p: Markdown) -> bool {
     text.push(std.text.Char(0x0a))
     blank_lines(mut p)
     p.in_note = true
+    p.note_left = -1
     let blocks = blocks_from(mut p, text)
     p.in_note = false
+    p.note_left = -1
     if !p.notes.contains(label) { p.note_labels.push(label.clone()) }
     p.notes.insert(move label, move blocks)
     true
@@ -91,6 +93,12 @@ priv fn note_reference(mut p: Markdown) -> Option<Inline> {
     p.note_number += 1
     let number = p.note_number
     .Some(.RawInline { content: Pair { first: NOTE, second: "$number $label" } })
+}
+
+// Whether citations here are inside a note. Pandoc takes the end of a
+// note inside a note for the end of the outer one too.
+priv fn inside_note(p: Markdown) -> bool {
+    p.in_note && (p.note_left < 0 || p.note_number < p.note_left)
 }
 
 // `^[text]`, a note written where it is referred to.
@@ -115,10 +123,16 @@ priv fn inline_note(mut p: Markdown) -> Option<Inline> {
     }
     let quote = p.quote
     p.quote = 0
+    let inside = inside_note(p)
+    let was = p.in_note
+    let left = p.note_left
     p.in_note = true
+    p.note_left = -1
     p.note_number += 1
+    let counted = p.note_number
     let inlines = inlines_between(mut p, start + 2, end - 1, false)
-    p.in_note = false
+    p.in_note = was
+    p.note_left = if inside { counted } else { left }
     p.quote = quote
     p.at = end
     .Some(.Note { blocks: [.Para { inlines: Inlines { items: move inlines } }] })

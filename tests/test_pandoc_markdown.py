@@ -1,6 +1,7 @@
 """Read Pandoc's Markdown without Pandoc, then check the stored references against Pandoc 3.15."""
 
 import json
+import re
 import shutil
 import subprocess
 import time
@@ -30,7 +31,7 @@ def blocks(text):
 
 class PandocMarkdown(unittest.TestCase):
     def test_stored_documents(self):
-        self.assertGreaterEqual(len(sources()), 35)
+        self.assertGreaterEqual(len(sources()), 37)
         for source in sources():
             with self.subTest(source=source.name):
                 result = subprocess.run([CLI, "-f", "markdown", "-t", "json", str(source)], capture_output=True)
@@ -420,6 +421,64 @@ class PandocMarkdown(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertNotIn("Table", [block["t"] for block in blocks(text)])
 
+    def test_citation_in_note_after_failed_brackets(self):
+        # A bracket that comes to nothing does not end the note early.
+        numbers = lambda text: re.findall(rb'"citationNoteNum":(\d+)', read(text).stdout)
+        self.assertEqual(numbers("[^a]: [@a^[x]\n\n[^a]\n"), [b"2"])
+        self.assertEqual(numbers("[^a]: ^[x] @a\n\nx[^a]\n"), [b"3"])
+
+    def test_simple_tables(self):
+        word = lambda text: {"t": "Str", "c": text}
+        none = ["", [], []]
+        cell = lambda *inlines: [none, {"t": "AlignDefault"}, 1, 1, [{"t": "Plain", "c": list(inlines)}] if inlines else []]
+        row = lambda *cells: [none, list(cells)]
+        table = blocks("  Right Left    Center  Default\n------- ------ -------- -------\n     12 12        12    12\n")[0]
+        self.assertEqual(table["t"], "Table")
+        self.assertEqual([column[0]["t"] for column in table["c"][2]], ["AlignRight", "AlignLeft", "AlignCenter", "AlignDefault"])
+        self.assertEqual([column[1]["t"] for column in table["c"][2]], ["ColWidthDefault"] * 4)
+        self.assertEqual(table["c"][3][1], [row(cell(word("Right")), cell(word("Left")), cell(word("Center")), cell(word("Default")))])
+        self.assertEqual(table["c"][4][0][3], [row(cell(word("12")), cell(word("12")), cell(word("12")), cell(word("12")))])
+        # Without a header, the first row aligns and a line of dashes ends it.
+        headless = blocks("--- ---\n  1 2\n--- ---\n")[0]
+        self.assertEqual(headless["c"][3][1], [])
+        self.assertEqual([column[0]["t"] for column in headless["c"][2]], ["AlignRight", "AlignLeft"])
+        self.assertNotEqual(blocks("--- ---\n  1 2\n")[0]["t"], "Table")
+        # Text past the last column stays in the last cell.
+        self.assertEqual(blocks("a   b\n--- ---\n1   2   3\n4\n")[0]["c"][4][0][3], [row(cell(word("1")), cell(word("2"), {"t": "Space"}, word("3"))), row(cell(word("4")), cell())])
+        # Wide characters take two columns.
+        self.assertEqual(blocks("a    b\n---- ---\n\u65e5\u672c x\n")[0]["c"][4][0][3], [row(cell(word("\u65e5\u672c")), cell(word("x")))])
+        # A combining mark takes no column.
+        self.assertEqual(blocks("\u0301}\n -\n]\n")[0]["c"][3][1], [])
+        # Inside a list item a table needs a blank line or dashes after it.
+        self.assertEqual(blocks("- a   b\n  --- ---\n  1   2\n- c\n")[0]["c"][0][0]["t"], "Plain")
+        self.assertEqual(blocks("- a   b\n  --- ---\n  1   2\n\n- c\n")[0]["c"][0][0]["t"], "Table")
+        for text in ("a   b\n--- ---\n", "text\na   b\n--- ---\n1   2\n", "    a   b\n    --- ---\n    1   2\n"):
+            with self.subTest(text=text):
+                self.assertNotIn("Table", [block["t"] for block in blocks(text)])
+
+    def test_multiline_tables(self):
+        word = lambda text: {"t": "Str", "c": text}
+        text = "-------------\n First  Second\n  one   col\n------- -----\n  a     b\n  c\n\n  d     e\n-------------\n"
+        table = blocks(text)[0]
+        self.assertEqual(table["t"], "Table")
+        self.assertEqual([column[0]["t"] for column in table["c"][2]], ["AlignCenter", "AlignLeft"])
+        self.assertEqual([column[1] for column in table["c"][2]], [{"t": "ColWidth", "c": 8 / 72}, {"t": "ColWidth", "c": 8 / 72}])
+        head = table["c"][3][1][0][1]
+        self.assertEqual(head[0][4], [{"t": "Plain", "c": [word("First"), {"t": "SoftBreak"}, word("one")]}])
+        rows = table["c"][4][0][3]
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0][1][0][4], [{"t": "Plain", "c": [word("a"), {"t": "SoftBreak"}, word("c")]}])
+        # `--columns` sets the line that the widths are shares of.
+        narrow = json.loads(read(text, "--columns=20").stdout)["blocks"][0]
+        self.assertEqual([column[1]["c"] for column in narrow["c"][2]], [8 / 20, 8 / 20])
+        # Without a header, and with a caption.
+        headless = blocks("----- -----\n  a     b\n\n  c     d\n----- -----\n\n: cap\n")[0]
+        self.assertEqual(headless["c"][3][1], [])
+        self.assertEqual(len(headless["c"][4][0][3]), 2)
+        self.assertEqual(headless["c"][1][1], [{"t": "Plain", "c": [word("cap")]}])
+        # A multiline table needs its last line of dashes.
+        self.assertNotIn("Table", [block["t"] for block in blocks("-------\na   b\n\n3   4\n\ntext\n")])
+
     def test_table_captions(self):
         word = lambda text: {"t": "Str", "c": text}
         text = "| a |\n|---|\n| 1 |\n"
@@ -610,6 +669,16 @@ class PandocMarkdown(unittest.TestCase):
             "backticks in a row": "| " + "`a " * 20000 + "|\n|---|\n",
             "tags in a row": "| " + "<a " * 20000 + "|\n|---|\n",
             "code open over rows": "| `a |\n|---|\n" + "| b |\n" * 30000,
+            "a long simple table": "a   b\n--- ---\n" + "1   2\n" * 30000,
+            "a wide simple table": "a " * 5000 + "\n" + "- " * 5000 + "\n" + ("1 " * 5000 + "\n") * 10,
+            "many simple tables": "a   b\n--- ---\n1   2\n\n" * 15000,
+            "lines of dash groups": "--- ---\n" * 50000,
+            "dashes under text": "text\n--- ---\n" * 30000,
+            "a long multiline table": "-------\na   b\n--- ---\n" + "1   2\n\n" * 30000 + "-------\n",
+            "a multiline table with no end": "-------\na   b\n--- ---\n" + "1   2\n\n" * 30000,
+            "a headless table with no end": "--- ---\n" + "1   2\n" * 30000,
+            "headings with no dashes": ("-------\n" + "a   b\n" * 200 + "\n") * 150,
+            "wide characters in a table": "\u65e5\u672c   \u8a9e\n---- ----\n" + "\u65e5\u672c\u8a9e \u65e5\u672c\u8a9e\n" * 20000,
             "metadata blocks": "---\na: b\n---\n\n" * 20000,
             "open metadata blocks": "---\na: b\n" * 30000,
             "a long list in metadata": "---\na:\n" + "  - x\n" * 50000 + "---\n",
@@ -628,6 +697,8 @@ class PandocMarkdown(unittest.TestCase):
             "open comments": "<!-- a\n" * 50000,
             "less than": "a<b " * 100000,
             "cells": "<td>x" * 40000,
+            "cells with pipes": "<td>x|" * 40000,
+            "cells over dashes": "<td>x" * 40000 + "\n" + "- " * 40000 + "\n",
             "open fences": "::: a\n" * 30000,
             "sections": "<section>\nx\n</section>\n" * 20000,
             "odd opening tags": "<p @x>a" * 20000,
@@ -692,6 +763,7 @@ class PandocMarkdown(unittest.TestCase):
                      "</span>", "<pre>", "<pre", "</pre>", "<script>", "<a &", "<a b=&#", "<a b=&#x", "<a b=&x", ":::", "::: a", "::: {", ":::\n:::", "<div>\n</div", "<a><![CDATA[", "<a/",
                      "[^", "[^a", "[^a]", "[^a]:", "[^a]: ", "[^]:", "^[", "^[a", "^[]", "[^a]:\n\n    ", "@a", "-@", "-@a", "@{", "@{a", "@{}", "[@", "[@a", "[@a;", "[@a; ", "[-@",
                      "@a [", "@a [p", "@a []", "[;@a]", "@*", "@a [^b]", "[@a]:", "@a\n[", "[\n@a\n]",
+                     "-", "--\n", "- -\n", "a\n-", "a\n-\n", "a\n-\nb", "-\na\n-", "-\na\n-\nb\n-", "--- ---\n", "--- ---\n\n--- ---", "a  b\n-- --\n\u65e5", "\u65e5\n-\n\u65e5",
                      "|", "||", "|\n|", "|\n|-", "|\n|-|", "a|\n-|", "|a\n|-\n|", "|\n|-|\n|", "Table:", ":", ": {", "Table: {#i}", "|a|\n|-|\n:", "|`\n|-|", "|$\n|-|", "|\\\n|-|", "|<\n|-|",
                      "---", "---\n", "---\na", "---\na:", "---\n---", "---\n...", "---\na: b\n---", "---\n:\n---\n", "---\n?\n---\n", "%", "% ", "%\n%", "%\n%\n%", "%;", "%\n%;;", "% a\n ",
                      ":", ": ", "a\n:", "a\n: ", "a\n\n:", "~", "a\n~ ", "|", "| ", "|\n|", "| a\n ", "@", "(@", "(@)", "(@) ", "@.", "@a", "(@a)", "9999999999999999999999@. a", "@a-", "a\n: \n: "):
