@@ -274,6 +274,15 @@ For well-formed HTML the reader differs in these cases:
 - **`script` before the first list item.** Pandoc reads
   `<ol><script>…</script><li>a</li></ol>` as an empty item and then `a`.
   Here `script` and `style` there are no item.
+- **The case of `type="checkbox"`.** The value is matched without
+  regard to case, as the standard says. Pandoc reads a task only from
+  lower case.
+- **An item with an `id`.** In `<li id="x"><p>first</p>second</li>` the
+  text after the paragraph becomes a paragraph, as it does without the
+  `id`. Pandoc leaves it plain there.
+- **A column span below one.** `colspan="0"` and a negative `colspan`
+  count as one column. Pandoc counts them as given when it sizes the
+  table, so a table whose widest row has such a cell loses cells.
 
 ## Test against Pandoc
 

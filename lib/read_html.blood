@@ -122,7 +122,7 @@ priv fn rh_kind(node: html5.Node) -> HtmlKind {
         "dl" => .Definitions,
         "table" => .Table,
         "figure" => .Figure,
-        "input" => if (rh_source_attr(node.attrs, "type") ?? "") == "checkbox" { .Inline } else { .Transparent },
+        "input" => if std.text.lower(rh_source_attr(node.attrs, "type") ?? "") == "checkbox" { .Inline } else { .Transparent },
         "script" => if rh_tex_script(node) { .Inline } else { .Hidden },
         _ => {
             let key = " ${node.name} "
