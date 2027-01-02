@@ -46,6 +46,10 @@ priv fn markdown_inline(mut p: Markdown, mut out: Vec<Inline>) -> bool {
             return true
         }
     } else if c == '[' {
+        if note_reference(mut p) is .Some(note) {
+            add_inline(mut out, move note)
+            return true
+        }
         if bracketed_span(mut p) is .Some(span) {
             add_inline(mut out, move span)
             return true
@@ -75,6 +79,10 @@ priv fn markdown_inline(mut p: Markdown, mut out: Vec<Inline>) -> bool {
             return true
         }
     } else if c == '^' {
+        if inline_note(mut p) is .Some(note) {
+            add_inline(mut out, move note)
+            return true
+        }
         if raised_or_lowered(mut p, c) is .Some(raised) {
             add_inline(mut out, move raised)
             return true
@@ -489,7 +497,7 @@ priv fn joined_inlines(first: Inlines, second: Inlines) -> Inlines {
 }
 
 priv fn is_pending(item: Inline) -> bool {
-    if item is .RawInline { content } { return content.first == PENDING }
+    if item is .RawInline { content } { return content.first == PENDING || content.first == EXAMPLE || content.first == NOTE }
     false
 }
 

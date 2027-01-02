@@ -116,6 +116,7 @@ priv struct Label {
 // `[text]`, read as inlines.
 priv fn reference(mut p: Markdown) -> Option<Label> {
     let from = p.at
+    if note_marker_end(p, from) is .Some(_) { return .None }
     let .Some(to) = bracket_end(mut p) else { return .None }
     if !may_nest(p) { return .None }
     let inlines = trimmed_inlines(inlines_between(mut p, from + 1, to - 1, false))
@@ -502,6 +503,7 @@ priv fn reference_link(mut p: Markdown, label: Label, image: bool) -> Option<Inl
 priv fn bracketed_span(mut p: Markdown) -> Option<Inline> {
     let start = p.at
     let word = p.last_word_end
+    if note_marker_end(p, start) is .Some(_) { return .None }
     let .Some(end) = bracket_end(mut p) else { return .None }
     if end >= p.chars.len() || p.chars[end] != '{' || !may_nest(p) { return .None }
     let inner = inlines_between(mut p, start + 1, end - 1, false)

@@ -12,6 +12,7 @@ pub fn read_markdown(source: str) -> Document fails { MacroLoop } {
     let p = new_markdown(source)
     let parsed = markdown_blocks(mut p)
     if !p.macro_loop.is_empty() { fail MacroLoop { name: p.macro_loop.clone() } }
+    resolve_notes(mut p)
     let blocks = resolved_blocks(p, parsed)
     Document { version: [1, 24], meta: Map.new(), blocks: move blocks }
 }
@@ -40,6 +41,16 @@ priv struct Markdown {
     // Where each piece of the raw TeX block found last ends, and where
     // the space after it does.
     tex_pieces: Vec<u64>,
+    // The text of each note by its label as it was read, the labels in
+    // the order they were first defined, and the text with its links and
+    // references resolved, which is filled in at the end of the document.
+    notes: Map<str, Vec<Block>>,
+    note_labels: Vec<str>,
+    finished_notes: Map<str, Vec<Block>>,
+    // Whether the text of a note is being read, and how many notes and
+    // citations have come so far. Both are for numbering citations.
+    in_note: bool,
+    note_number: i64,
     // The numbers of the labelled examples, the number the next example
     // gets, and the label and number written in the example marker read
     // last. The number is -1 when none is written.
@@ -154,7 +165,7 @@ priv fn new_markdown(source: str) -> Markdown {
     let budget = chars.len() * 64 + 1000000
     Markdown {
         chars: move chars, at: 0, last_word_end: NOWHERE, allow_breaks: true,
-        identifiers: Map.new(), code_failed: [], fences: no_fences(), tex_pieces: [], examples: Map.new(), next_example: 1, example_label: "", example_given: -1, term_chunk: NOWHERE, term_from: 0, term_to: 0, plain_chunk: NOWHERE, plain_from: 0, plain_to: 0, span_failed: NOWHERE, span_chunk: NOWHERE, html_block: "", div_level: 0, macro_loop: "", tex: new_tex(), depth: 0, entities: Map.new(),
+        identifiers: Map.new(), code_failed: [], fences: no_fences(), tex_pieces: [], notes: Map.new(), note_labels: [], finished_notes: Map.new(), in_note: false, note_number: 0, examples: Map.new(), next_example: 1, example_label: "", example_given: -1, term_chunk: NOWHERE, term_from: 0, term_to: 0, plain_chunk: NOWHERE, plain_from: 0, plain_to: 0, span_failed: NOWHERE, span_chunk: NOWHERE, html_block: "", div_level: 0, macro_loop: "", tex: new_tex(), depth: 0, entities: Map.new(),
         allow_links: true, in_list: false, quote: 0, keys: Map.new(), heading_keys: Map.new(), pending: [],
         effort: 0, budget, base: 0, nesting: 0, chunk: 0, chunks: 0, failed: Map.new(),
     }
@@ -262,6 +273,7 @@ priv fn markdown_block(mut p: Markdown, mut blocks: Vec<Block>) -> bool {
         blocks.push(move list)
         return true
     }
+    if first == '[' && offset < 4 && note_block(mut p) { return true }
     if first == '[' && reference_key(mut p) { return true }
     markdown_paragraph(mut p, mut blocks)
     p.at > start

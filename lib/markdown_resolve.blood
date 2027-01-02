@@ -79,6 +79,19 @@ priv fn resolved_inlines(p: Markdown, items: [Inline], keyed: bool) -> Vec<Inlin
                 seam = false
                 continue
             }
+            if content.first == NOTE {
+                let found: Option<Vec<Block>> = if keyed { p.finished_notes.lookup(content.second) } else { .None }
+                if found is .Some(blocks) {
+                    out.push(.Note { blocks: blocks.clone() })
+                    joining = false
+                } else {
+                    let label = content.second
+                    add_inline(mut out, .Str { text: "[^$label]" })
+                    joining = true
+                }
+                seam = false
+                continue
+            }
             if content.first == EXAMPLE {
                 add_inline(mut out, .Str { text: example_text(p, content.second, keyed) })
                 joining = true
@@ -102,6 +115,7 @@ priv fn resolved_inlines(p: Markdown, items: [Inline], keyed: bool) -> Vec<Inlin
             .Image { content } => .Image {
                 content: Triple { first: content.first.clone(), second: resolved_within(p, content.second, keyed), third: content.third.clone() },
             },
+            .Note { blocks } => inline_note_resolved(p, blocks),
             _ => item.clone(),
         }
         if joining {
@@ -218,4 +232,14 @@ priv fn implicit_figure(attr: Attr, caption: Inlines, target: Pair<str, str>) ->
             third: Blocks { items: move body },
         },
     }
+}
+
+// A note written in the text is one paragraph. Its spaces stay, and an
+// image alone in it is no figure.
+priv fn inline_note_resolved(p: Markdown, blocks: [Block]) -> Inline {
+    let out: Vec<Block> = []
+    for block in blocks {
+        if block is .Para { inlines } { out.push(.Para { inlines: Inlines { items: resolved_inlines(p, inlines.items, true) } }) }
+    }
+    .Note { blocks: move out }
 }
