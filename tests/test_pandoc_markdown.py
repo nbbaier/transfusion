@@ -30,7 +30,7 @@ def blocks(text):
 
 class PandocMarkdown(unittest.TestCase):
     def test_stored_documents(self):
-        self.assertGreaterEqual(len(sources()), 33)
+        self.assertGreaterEqual(len(sources()), 35)
         for source in sources():
             with self.subTest(source=source.name):
                 result = subprocess.run([CLI, "-f", "markdown", "-t", "json", str(source)], capture_output=True)
@@ -389,6 +389,60 @@ class PandocMarkdown(unittest.TestCase):
         document = blocks("@a[^n] x[^n]\n\n[^n]: [@b]\n")[0]["c"]
         self.assertEqual([item["c"][0]["c"][0]["c"][0][0]["citationNoteNum"] for item in document if item["t"] == "Note"], [2, 3])
 
+    def test_pipe_tables(self):
+        word = lambda text: {"t": "Str", "c": text}
+        none = ["", [], []]
+        cell = lambda *inlines: [none, {"t": "AlignDefault"}, 1, 1, [{"t": "Plain", "c": list(inlines)}] if inlines else []]
+        row = lambda *cells: [none, list(cells)]
+        def table(aligns, head, rows, caption=(), attr=none, widths=None):
+            columns = [[{"t": align}, {"t": "ColWidth", "c": widths[index]} if widths else {"t": "ColWidthDefault"}] for index, align in enumerate(aligns)]
+            return {"t": "Table", "c": [attr, [None, [{"t": "Plain", "c": list(caption)}] if caption else []], columns, [none, head], [[none, 0, [], rows]], [none, []]]}
+        default = "AlignDefault"
+        self.assertEqual(blocks("| a | b |\n|---|---|\n| 1 | 2 |\n"), [table([default, default], [row(cell(word("a")), cell(word("b")))], [row(cell(word("1")), cell(word("2")))])])
+        self.assertEqual(blocks("a|b\n-|-\n1|2\n"), blocks("| a | b |\n|---|---|\n| 1 | 2 |\n"))
+        aligned = blocks("|a|b|c|d|\n|:-|-:|:-:|-|\n")[0]["c"][2]
+        self.assertEqual([column[0]["t"] for column in aligned], ["AlignLeft", "AlignRight", "AlignCenter", default])
+        # No header when the first row is empty, and rows fit the columns.
+        self.assertEqual(blocks("| | |\n|-|-|\n|1|\n|1|2|3|\n"), [table([default, default], [], [row(cell(word("1")), cell()), row(cell(word("1")), cell(word("2")))])])
+        # A pipe in code or after a backslash parts no cells.
+        self.assertEqual(blocks("| `a|b` | c \\| d |\n|---|---|\n")[0]["c"][3][1], [row(cell({"t": "Code", "c": [none, "a|b"]}), cell(word("c"), {"t": "Space"}, word("|"), {"t": "Space"}, word("d")))])
+        # One column needs an outer pipe.
+        self.assertEqual(blocks("|a|\n|-|\n")[0]["t"], "Table")
+        self.assertNotEqual(blocks("a\n-\n")[0]["t"], "Table")
+        # A line longer than 72 columns, or than `--columns`, gives widths.
+        long = "| " + "a" * 80 + " | b |\n|---|------|\n"
+        self.assertEqual([column[1] for column in blocks(long)[0]["c"][2]], [{"t": "ColWidth", "c": 1 / 3}, {"t": "ColWidth", "c": 2 / 3}])
+        short = "| aaaa | bbbb |\n|--|--|\n"
+        self.assertEqual(blocks(short)[0]["c"][2][0][1], {"t": "ColWidthDefault"})
+        narrow = json.loads(read(short, "--columns=10").stdout)["blocks"]
+        self.assertEqual(narrow[0]["c"][2][0][1], {"t": "ColWidth", "c": 0.5})
+        for text in ("| a | b |\n| c | d |\n", "    | a |\n    |---|\n", "text\n| a |\n|---|\n", "| a |\n|===|\n"):
+            with self.subTest(text=text):
+                self.assertNotIn("Table", [block["t"] for block in blocks(text)])
+
+    def test_table_captions(self):
+        word = lambda text: {"t": "Str", "c": text}
+        text = "| a |\n|---|\n| 1 |\n"
+        caption = lambda block: block["c"][1][1]
+        plain = lambda *inlines: [{"t": "Plain", "c": list(inlines)}]
+        self.assertEqual(caption(blocks(text + "\nTable: cap\n")[0]), plain(word("cap")))
+        self.assertEqual(caption(blocks("Table: cap\n\n" + text)[0]), plain(word("cap")))
+        self.assertEqual(caption(blocks(text + "\n: *cap*\n  more\n")[0]), plain({"t": "Emph", "c": [word("cap")]}, {"t": "SoftBreak"}, word("more")))
+        self.assertEqual(caption(blocks(text + ": cap\n")[0]), plain(word("cap")))
+        self.assertEqual(caption(blocks(": first\n\n" + text + "\n: second\n")[0]), plain(word("first")))
+        attributed = blocks(text + "\nTable: cap {#i .c k=v}\n")[0]
+        self.assertEqual(attributed["c"][0], ["i", ["c"], [["k", "v"]]])
+        self.assertEqual(caption(attributed), plain(word("cap")))
+        # A caption with no table is a paragraph.
+        self.assertEqual(blocks("Table: cap\n")[0]["t"], "Para")
+        # After a blank line, a caption for a table is not a definition.
+        self.assertEqual([block["t"] for block in blocks("Term\n\n: cap\n\n" + text)], ["Para", "Table"])
+        self.assertEqual([block["t"] for block in blocks("Term\n: def\n\n" + text)], ["DefinitionList", "Table"])
+        # Links and notes in cells and captions are resolved.
+        resolved = blocks("| [x] |\n|---|\n\n: see [x]\n\n[x]: /u\n")[0]
+        self.assertEqual(resolved["c"][3][1][0][1][0][4][0]["c"][0]["t"], "Link")
+        self.assertEqual(caption(resolved)[0]["c"][2]["t"], "Link")
+
     def test_yaml_metadata(self):
         word = lambda text: {"t": "Str", "c": text}
         inlines = lambda *items: {"t": "MetaInlines", "c": list(items)}
@@ -544,6 +598,18 @@ class PandocMarkdown(unittest.TestCase):
             "a long prefix": "[" + "see " * 50000 + "@a",
             "open braces in keys": "@{" * 100000,
             "addresses": "a@b.c " * 100000,
+            "a long table": "| a | b |\n|---|---|\n" + "| 1 | 2 |\n" * 30000,
+            "a wide table": "|" + " a |" * 5000 + "\n|" + "---|" * 5000 + "\n" + ("|" + " 1 |" * 5000 + "\n") * 10,
+            "many tables": "| a |\n|---|\n| 1 |\n\n" * 15000,
+            "rows without a line of dashes": "| a | b |\n" * 50000,
+            "pipes": "|" * 100000,
+            "lines of dashes": "|---|\n" * 50000,
+            "captions": "Table: x\n\n" * 30000,
+            "captions after terms": "Term\n\n: x\n\n" * 20000,
+            "a long caption": "Table: " + "word " * 100000 + "\n",
+            "backticks in a row": "| " + "`a " * 20000 + "|\n|---|\n",
+            "tags in a row": "| " + "<a " * 20000 + "|\n|---|\n",
+            "code open over rows": "| `a |\n|---|\n" + "| b |\n" * 30000,
             "metadata blocks": "---\na: b\n---\n\n" * 20000,
             "open metadata blocks": "---\na: b\n" * 30000,
             "a long list in metadata": "---\na:\n" + "  - x\n" * 50000 + "---\n",
@@ -626,6 +692,7 @@ class PandocMarkdown(unittest.TestCase):
                      "</span>", "<pre>", "<pre", "</pre>", "<script>", "<a &", "<a b=&#", "<a b=&#x", "<a b=&x", ":::", "::: a", "::: {", ":::\n:::", "<div>\n</div", "<a><![CDATA[", "<a/",
                      "[^", "[^a", "[^a]", "[^a]:", "[^a]: ", "[^]:", "^[", "^[a", "^[]", "[^a]:\n\n    ", "@a", "-@", "-@a", "@{", "@{a", "@{}", "[@", "[@a", "[@a;", "[@a; ", "[-@",
                      "@a [", "@a [p", "@a []", "[;@a]", "@*", "@a [^b]", "[@a]:", "@a\n[", "[\n@a\n]",
+                     "|", "||", "|\n|", "|\n|-", "|\n|-|", "a|\n-|", "|a\n|-\n|", "|\n|-|\n|", "Table:", ":", ": {", "Table: {#i}", "|a|\n|-|\n:", "|`\n|-|", "|$\n|-|", "|\\\n|-|", "|<\n|-|",
                      "---", "---\n", "---\na", "---\na:", "---\n---", "---\n...", "---\na: b\n---", "---\n:\n---\n", "---\n?\n---\n", "%", "% ", "%\n%", "%\n%\n%", "%;", "%\n%;;", "% a\n ",
                      ":", ": ", "a\n:", "a\n: ", "a\n\n:", "~", "a\n~ ", "|", "| ", "|\n|", "| a\n ", "@", "(@", "(@)", "(@) ", "@.", "@a", "(@a)", "9999999999999999999999@. a", "@a-", "a\n: \n: "):
             with self.subTest(text=text):

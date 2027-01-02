@@ -141,6 +141,42 @@ test "read footnotes and citations in Pandoc Markdown" {
     assert doc.blocks.len() == 2
 }
 
+test "read pipe tables in Pandoc Markdown" {
+    let doc = read_text("| a | b |\n|:--|--:|\n| 1 |\n\nTable: cap {#t}\n")
+    assert doc.blocks.len() == 1
+    let .Table { table } = doc.blocks[0] else {
+        assert false
+        return
+    }
+    assert table.attr.identifier == "t"
+    assert table.caption.values.second.items == [.Plain { inlines: Inlines { items: [.Str { text: "cap" }] } }]
+    assert table.columns.len() == 2
+    assert table.columns[0].first is .AlignLeft
+    assert table.columns[1].first is .AlignRight
+    assert table.columns[0].second is .ColWidthDefault
+    assert table.head.values.second.len() == 1
+    let rows = table.bodies[0].rows
+    assert rows.len() == 1
+    assert rows[0].values.second.len() == 2
+    assert rows[0].values.second[0].blocks.items == [.Plain { inlines: Inlines { items: [.Str { text: "1" }] } }]
+    assert rows[0].values.second[1].blocks.items.is_empty()
+}
+
+test "a long line gives a pipe table column widths" {
+    let options = markdown_options()
+    options.columns = 10
+    let doc = read_markdown_with("| aaaa | bbbb |\n|--|------|\n", options) catch {
+        MacroLoop { .. } => Document { version: [1, 24], meta: Map.new(), blocks: [] },
+        BadMetadata { .. } => Document { version: [1, 24], meta: Map.new(), blocks: [] },
+    }
+    let .Table { table } = doc.blocks[0] else {
+        assert false
+        return
+    }
+    assert table.columns[0].second == .ColWidth { width: 0.25 }
+    assert table.columns[1].second == .ColWidth { width: 0.75 }
+}
+
 test "read metadata in Pandoc Markdown" {
     let doc = read_text("% T\n% A; B\n\n---\ntitle: U *v*\nflag: true\ncount: 1.50\ntext: |\n  x\nskip_: y\n---\n\nbody\n")
     assert doc.blocks == [.Para { inlines: Inlines { items: [.Str { text: "body" }] } }]

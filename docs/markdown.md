@@ -59,6 +59,8 @@ grammars differ. For example, `a_b_c` has no emphasis here, and
 | Line blocks | Lines that start with `| ` keep their line division and the spaces they start with. A line that starts with a space goes on with the line before it |
 | Footnotes | `[^label]` refers to a note whose text is defined anywhere as `[^label]: text`. The text may go on in blocks indented by four spaces. `^[text]` is a note written where it stands. A reference with no definition stays as text |
 | Citations | `[@key]`, `[see @key, p. 3; -@other]`, `@key` and `@key [p. 3]` become `Cite` elements with their prefix, suffix, mode and note number. `@{a key}` takes any key without spaces. Nothing is looked up or formatted: that is planned for v0.10 |
+| Pipe tables | Rows of cells parted by `\|`, with a line of dashes under the first row. Colons in that line align a column: `:--` left, `--:` right, `:-:` centre. The outer pipes may be left out where there are two columns or more. A first row of empty cells gives a table without a header. A `\|` in code, in math, in a tag or after a backslash parts no cells. Where a line of the table is longer than `--columns` (72 unless set), the columns get relative widths in the proportions of the line of dashes |
+| Table captions | A paragraph that starts with `Table:` or `:`, before or after the table. Attributes in braces at its end, such as `{#id .class}`, go to the table |
 | Metadata | A block of YAML between a line of `---` and a line of `---` or `...`, anywhere in the document. A blank line after the opening `---` makes it a rule instead. Blood's `yaml` package reads the YAML. Text on one line becomes `MetaInlines`, text that ends with a line ending (a `\|` or `>` block) becomes `MetaBlocks`, and both are read as Markdown. `true` and `false` are booleans, lists and mappings keep their shape, a number is written out as text, and an empty value or `null` is an empty string. A field whose name ends with `_` is left out. Where two blocks set a field, the later one wins |
 | Title block | Up to three lines that start with `%` at the very start of the document: the title, the authors and the date. A line that starts with a space continues the one before. Authors are parted by `;` or by a line ending |
 | Raw HTML | A tag in a paragraph is raw HTML. A block that starts with the tag of a block element has its tags as raw HTML and its content read as Markdown. The content of `<pre>`, `<script>`, `<style>` and `<textarea>` is kept as it is. Comments are raw HTML |
@@ -76,13 +78,14 @@ Pandoc's extensions for these are `auto_identifiers`, `header_attributes`,
 `fenced_code_attributes`, `raw_attribute`, `tex_math_dollars`, `raw_tex`,
 `latex_macros`, `footnotes`, `inline_notes`, `citations`,
 `definition_lists`, `example_lists`, `line_blocks`,
-`yaml_metadata_block`, `pandoc_title_block`,
+`yaml_metadata_block`, `pandoc_title_block`, `pipe_tables`,
+`table_captions`, `table_attributes`,
 `raw_html`, `markdown_in_html_blocks`, `native_divs`,
 `fenced_divs` and `native_spans`. They cannot be switched off yet.
 
 ## What is not read yet
 
-Tables. Each kind has an issue in the
+Simple, multiline and grid tables. Each has an issue in the
 [v0.7 milestone](https://github.com/nbbaier/transfusion/milestone/7).
 
 ## Differences from Pandoc
