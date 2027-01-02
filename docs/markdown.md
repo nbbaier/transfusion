@@ -54,6 +54,9 @@ grammars differ. For example, `a_b_c` has no emphasis here, and
 | Math | `$…$` in a line and `$$…$$` for display. The opening `$` has no space after it, the closing one no space before it and no digit after it, so `$5 and $10` is text. Braces hide a `$`, and `\$` is not a delimiter. Math does not cross a blank line |
 | Raw TeX | A command such as `\foo[option]{argument}` in a paragraph, and `\begin{name} … \end{name}` or a command alone as a block, pass through as raw TeX. ConTeXt's `\startname … \stopname` does too. Nothing inside is read as Markdown |
 | TeX macros | `\newcommand`, `\renewcommand`, `\providecommand`, `\def`, `\let`, `\DeclareMathOperator`, `\DeclareRobustCommand` and `\newenvironment` define macros. They are expanded in math and in raw TeX from there on. The definition stays in the output as raw TeX. A macro that expands to itself without end is an error, with exit code 91 as in Pandoc |
+| Raw HTML | A tag in a paragraph is raw HTML. A block that starts with the tag of a block element has its tags as raw HTML and its content read as Markdown. The content of `<pre>`, `<script>`, `<style>` and `<textarea>` is kept as it is. Comments are raw HTML |
+| Divisions | `<div>` with Markdown in it, up to `</div>`, with its `id`, `class` and other attributes. A fenced division between lines of three or more colons, with a class name or attributes in braces after the opening colons |
+| HTML spans | `<span>` with inlines in it, up to `</span>`, with its attributes. The classes `smallcaps`, `ul` and `underline` become small caps and underline |
 | Smart punctuation | Straight quotes become quotations, `--` an en dash, `---` an em dash and `...` an ellipsis. A quote that opens nothing is an apostrophe or a closing mark. A space after an abbreviation such as `Mr.` or `e.g.` becomes a non-breaking space |
 
 Pandoc's extensions for these are `auto_identifiers`, `header_attributes`,
@@ -63,14 +66,14 @@ Pandoc's extensions for these are `auto_identifiers`, `header_attributes`,
 `bracketed_spans`, `implicit_figures`, `strikeout`, `superscript`,
 `subscript`, `smart`, `fancy_lists`, `startnum`, `task_lists`,
 `blank_before_blockquote`, `fenced_code_blocks`, `backtick_code_blocks`,
-`fenced_code_attributes`, `raw_attribute`, `tex_math_dollars`, `raw_tex`
-and `latex_macros`. They cannot be switched off
-yet.
+`fenced_code_attributes`, `raw_attribute`, `tex_math_dollars`, `raw_tex`,
+`latex_macros`, `raw_html`, `markdown_in_html_blocks`, `native_divs`,
+`fenced_divs` and `native_spans`. They cannot be switched off yet.
 
 ## What is not read yet
 
-Definition lists, example lists, line blocks, footnotes, citations, raw
-HTML, divisions, HTML spans, metadata and tables. Each has an issue in the
+Definition lists, example lists, line blocks, footnotes, citations,
+metadata and tables. Each has an issue in the
 [v0.7 milestone](https://github.com/nbbaier/transfusion/milestone/7).
 
 ## Differences from Pandoc
@@ -117,6 +120,15 @@ HTML, divisions, HTML spans, metadata and tables. Each has an issue in the
   Transfusion keeps them, but not for the text before the definition, and
   keeps only the last definition a macro had before. A macro defined
   three times in such a stretch can so expand differently.
+
+- What is a tag follows the TagSoup library, as in Pandoc, with its odd
+  cases. A tag that ends with `/>` and has a `>` in an attribute value
+  ends at that `>`. A block element whose opening tag has an attribute
+  name that does not start with a letter, such as `@click`, is raw HTML
+  as a whole and no Markdown is read in it.
+- `<div>`, `<span>`, fenced divisions and HTML blocks nest 200 deep. A
+  deeper one is raw HTML or text.
+- Pandoc warns about a division that is not closed. Transfusion does not.
 
 ## Test against Pandoc
 

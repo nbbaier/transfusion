@@ -32,6 +32,9 @@ Changes that affect people who use Transfusion. The newest release is first.
   commands in general use. A macro that expands to itself without end is
   an error with exit code 91. See
   [the differences](docs/markdown.md#differences-from-pandoc).
+- `-f markdown` reads raw HTML, Markdown inside HTML block elements,
+  `<div>` and `<span>` with their attributes, and fenced divisions
+  between lines of colons.
 
 ## v0.6.0 — 2027-01-01
 

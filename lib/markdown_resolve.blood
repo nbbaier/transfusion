@@ -6,9 +6,7 @@ priv fn resolved_blocks(p: Markdown, move blocks: Vec<Block>) -> Vec<Block> {
     let out: Vec<Block> = []
     // Blocks inside blocks are taken out of them, not copied, so that deep
     // nesting costs nothing.
-    blocks.reverse()
-    while !blocks.is_empty() {
-        let block = blocks.pop() ?? .HorizontalRule
+    for block in move blocks {
         match move block {
             .Para { inlines } => out.push(figure_or(resolved_text(p, inlines.items), true)),
             .Plain { inlines } => out.push(figure_or(resolved_text(p, inlines.items), false)),
@@ -30,9 +28,7 @@ priv fn resolved_blocks(p: Markdown, move blocks: Vec<Block>) -> Vec<Block> {
 // A list's items, with check boxes, and tight or loose as a whole.
 priv fn resolved_items(p: Markdown, move items: Vec<Blocks>) -> Vec<Blocks> {
     let out: Vec<Blocks> = []
-    items.reverse()
-    while !items.is_empty() {
-        let item = items.pop() ?? Blocks { items: [] }
+    for item in move items {
         out.push(Blocks { items: with_check_box(resolved_blocks(p, move item.items)) })
     }
     compact_items(move out)

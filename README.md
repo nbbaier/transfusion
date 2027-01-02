@@ -71,8 +71,8 @@ Pandoc write. See [HTML input](docs/html-reader.md).
 printf '<h1>Menu</h1><p>A <em>café</em>.</p>' | ./transfusion -f html -t typst
 ```
 
-`-f markdown` reads Pandoc's own Markdown. It is being built and reads
-paragraphs, headings with attributes, emphasis and code spans so far. See
+`-f markdown` reads Pandoc's own Markdown. It is being built and does not
+read footnotes, citations, metadata, tables or definition lists yet. See
 [Pandoc Markdown support](docs/markdown.md).
 
 ## Render HTML fragments
