@@ -44,8 +44,7 @@ attributes and inlines. It can collect information or edit levels in place.
 
 <!-- Readers in lib/commonmark*.blood, options in cli/main.blood -->
 Choose formats with `-f` (`--from`) and `-t` (`--to`), as in Pandoc. Both
-default to `json`. Transfusion reads `json`, `commonmark`, `gfm`, `html` and part
-of Pandoc's `markdown`, and
+default to `json`. Transfusion reads `json`, `markdown`, `commonmark`, `gfm` and `html`, and
 writes `json`, `html`, `latex` and `typst`. None of the commands below runs Pandoc.
 
 ```sh
@@ -72,7 +71,9 @@ printf '<h1>Menu</h1><p>A <em>café</em>.</p>' | ./transfusion -f html -t typst
 ```
 
 `-f markdown` reads Pandoc's own Markdown, with the extensions that are
-on by default. Each can be switched off, as in `-f markdown-smart`. See
+on by default. Each can be switched off, as in `-f markdown-smart`. It
+is what a Markdown file is read as without `-f`. Use `-f gfm` for text
+written for GitHub and `-f commonmark` for plain CommonMark. See
 [Pandoc Markdown support](docs/markdown.md).
 
 ## Render HTML fragments
@@ -122,13 +123,11 @@ in order as one document, and `-` is standard input.
 ```
 
 Without `-f` or `-t`, the file extension chooses the format, and files
-are converted to HTML when nothing else says. Two things differ from
-Pandoc:
+are converted to HTML when nothing else says. Markdown files (`.md`,
+`.markdown`, `.txt` and Pandoc's other Markdown extensions) are read as
+`markdown`, as are standard input named `-` and a file with an unknown
+extension. One thing differs from Pandoc:
 
-- Markdown files (`.md`, `.markdown`, `.txt` and Pandoc's other Markdown
-  extensions) are read as `gfm`. Pandoc reads them as its own Markdown,
-  which `-f markdown` reads only in part so far. An unknown extension also
-  falls back to `gfm`.
 - With no file arguments and no options, Transfusion stays a JSON filter.
   A single argument without a dot or slash is taken as the format name
   Pandoc passes to a filter, so name such a file `./notes`.

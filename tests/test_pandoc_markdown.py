@@ -1,9 +1,11 @@
 """Read Pandoc's Markdown without Pandoc, then check the stored references against Pandoc 3.15."""
 
 import json
+from pathlib import Path
 import re
 import shutil
 import subprocess
+import tempfile
 import time
 import unittest
 
@@ -776,18 +778,58 @@ class PandocMarkdown(unittest.TestCase):
     def test_formats_are_selected(self):
         listed = subprocess.run([CLI, "--list-input-formats"], capture_output=True).stdout.decode().split()
         self.assertIn("markdown", listed)
-        # Pandoc's Markdown is asked for by name. Until the reader is
-        # complete, a Markdown file without `-f` is still read as GFM.
         text = "# A\n\n~~gone~~ H~2~O\n"
         named = subprocess.run([CLI, "--from=markdown", "-t", "json"], input=text.encode(), capture_output=True)
         self.assertEqual(json.loads(named.stdout)["blocks"], blocks(text))
         self.assertIn("Subscript", named.stdout.decode())
         by_gfm = subprocess.run([CLI, "--from=gfm", "-t", "json"], input=text.encode(), capture_output=True)
         self.assertNotIn("Subscript", by_gfm.stdout.decode())
+        # A Markdown file without `-f` is Pandoc's Markdown, as is
+        # standard input named `-`, and a file Transfusion cannot place.
         source = ROOT / "tests/fixtures/markdown/headings.md"
-        by_extension = subprocess.run([CLI, "-t", "json", str(source)], capture_output=True)
+        by_name = subprocess.run([CLI, "-f", "markdown", "-t", "json", str(source)], capture_output=True)
         by_gfm = subprocess.run([CLI, "-f", "gfm", "-t", "json", str(source)], capture_output=True)
-        self.assertEqual(by_extension.stdout, by_gfm.stdout)
+        self.assertNotEqual(by_name.stdout, by_gfm.stdout)
+        with tempfile.TemporaryDirectory() as folder:
+            for extension in (".md", ".markdown", ".mdown", ".mdwn", ".mkd", ".mkdn", ".rmd", ".Rmd", ".text", ".txt", ".MD", ".unknown"):
+                with self.subTest(extension=extension):
+                    copy = Path(folder) / ("headings" + extension)
+                    copy.write_bytes(source.read_bytes())
+                    by_extension = subprocess.run([CLI, "-t", "json", str(copy)], capture_output=True)
+                    self.assertEqual(by_extension.stdout, by_name.stdout)
+        piped = subprocess.run([CLI, "-t", "json", "-"], input=source.read_bytes(), capture_output=True)
+        self.assertEqual(piped.stdout, by_name.stdout)
+
+    def test_what_pandocs_own_tests_showed(self):
+        raw = lambda text: {"t": "RawBlock", "c": ["tex", text]}
+        word = lambda text: {"t": "Str", "c": text}
+        # Between `\makeatletter` and `\makeatother`, `@` belongs to a name.
+        section = "\\makeatletter\n\\beamer@ignorenonframefalse\n\\makeatother"
+        self.assertEqual(blocks(section + "\n"), [raw(section)])
+        self.assertEqual(blocks("\\makeatletter\n\\a@b\n")[0]["t"], "RawBlock")
+        self.assertEqual(len(blocks("\\makeatletter\n\\a@b\n")), 2)
+        # `\write` takes a stream and a group, `\titleformat` its own arguments.
+        self.assertEqual(blocks("\\write18{git --version}\n"), [raw("\\write18{git --version}")])
+        self.assertEqual(blocks("\\write\\foo{x}\n"), [raw("\\write\\foo{x}")])
+        title = "\\titleformat{\\chapter}[display]{\\bfseries}{\\thechapter{}}{20pt}{\\Huge}"
+        self.assertEqual(blocks(title + "\n"), [raw(title)])
+        self.assertEqual(blocks("\\titleformat*{\\section}{\\bfseries} x\n"), [raw("\\titleformat*{\\section}{\\bfseries}"), {"t": "Para", "c": [word("x")]}])
+        self.assertEqual(blocks("\\titleformat{a}\n"), [{"t": "Para", "c": [word("\\titleformat{a}")]}])
+        # `\hypertarget` takes a name and then one thing more, even a letter.
+        self.assertEqual(blocks("x \\hypertarget{a} etc\n")[0]["c"][2:], [{"t": "RawInline", "c": ["tex", "\\hypertarget{a} e"]}, word("tc")])
+        # A font switch ends before a brace that is never closed.
+        self.assertEqual(blocks("\\em a { b\n")[0]["c"][0], {"t": "RawInline", "c": ["tex", "\\em a "]})
+        # Two quotes are an empty value, and a third is no value at all.
+        self.assertEqual(blocks('[a]{t="" u=""}\n')[0]["c"], [{"t": "Span", "c": [["", [], [["t", ""], ["u", ""]]], [word("a")]]}])
+        self.assertEqual(blocks('[a]{t="""}\n')[0]["c"][0]["t"], "Str")
+        # A table can start a definition at the very end of the text.
+        for end in ("", "\n", "\n\nx\n"):
+            with self.subTest(end=end):
+                listed = blocks("g\n\n: a  b\n-- --\n1  2" + end)[0]
+                self.assertEqual(listed["c"][0][1][0][0]["t"], "Table")
+        # A kind of table that fails leaves the count of citations alone.
+        table = blocks("a  b\n-- --\n@c 2\n\n@d\n")
+        self.assertEqual(table[1]["c"][0]["c"][0][0]["citationNoteNum"], 2)
 
     def test_hard_input_is_quick(self):
         cases = {

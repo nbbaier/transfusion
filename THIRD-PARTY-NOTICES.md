@@ -11,7 +11,10 @@ Transfusion's readers and writers are ports of parts of
 output under `tests/fixtures` was written by Pandoc.
 `data/abstract-titles.tsv` is taken from Pandoc's translation files.
 `tests/fixtures/markdown/pandoc-citations.md` is Pandoc's
-`test/markdown-citations.txt`.
+`test/markdown-citations.txt`. The documents under
+`tests/fixtures/pandoc-markdown` are copied unchanged from Pandoc's
+`test` folder, and the inputs in its `commands.json` are taken from
+the files in `test/command`.
 
 Copyright (C) 2006-2025 John MacFarlane
 

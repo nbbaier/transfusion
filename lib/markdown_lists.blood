@@ -11,6 +11,10 @@ priv fn blocks_from(mut p: Markdown, text: Vec<std.text.Char>) -> Vec<Block> {
     let fences = std.mem.take(mut p.fences)
     p.fences = no_fences()
     p.base = p.chars.len()
+    // What was learned about the last line of the text around this one
+    // may reach to where this text starts.
+    p.pipeless_from = NOWHERE
+    p.line_from = NOWHERE
     for c in text { p.chars.push(c) }
     p.at = p.base
     p.chunks += 1

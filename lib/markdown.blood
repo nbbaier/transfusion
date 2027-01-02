@@ -699,13 +699,14 @@ priv fn attribute_value_text(mut p: Markdown) -> str {
     if quote == '"' || quote == '\'' {
         let start = p.at
         p.at += 1
-        // Pandoc does not accept a space right after the quote.
+        // Pandoc does not accept a space right after the quote, and
+        // two quotes in a row are an empty value.
         let first = peek(p, 0)
-        if first != NO_CHAR && !is_space_code(first) {
+        if first != NO_CHAR && first != quote && !is_space_code(first) {
             let value = ""
             let found = false
             while p.at < p.chars.len() {
-                if peek(p, 0) == quote && !value.is_empty() {
+                if peek(p, 0) == quote {
                     p.at += 1
                     found = true
                     break

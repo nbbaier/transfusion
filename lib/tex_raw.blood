@@ -182,10 +182,75 @@ priv fn tex_any_arguments(mut t: Tex, source: [std.text.Char], name: str) {
     while tex_group(mut t, source) is .Some(_) {}
 }
 
+priv fn is_tex_number(text: str) -> bool {
+    for c in text.chars() {
+        if !is_number(c) { return false }
+    }
+    true
+}
+
+// `\titleformat{command}[shape]{format}{label}{sep}{before}[after]` of
+// the `titlesec` package, or `\titleformat*{command}{format}`.
+priv fn tex_title_format(mut t: Tex, source: [std.text.Char], starred: bool) -> bool {
+    let groups: u64 = if starred { 2 } else { 5 }
+    for i in 0..groups {
+        if tex_braced(mut t, source) is .None { return false }
+        if i == 0 && !starred { tex_options(mut t, source) }
+    }
+    if !starred { tex_options(mut t, source) }
+    true
+}
+
+// What is between `\makeatletter` and `\makeatother`: macro
+// definitions, environments and block commands, with `@` as a letter in
+// their names.
+priv fn tex_at_letter_section(mut t: Tex, source: [std.text.Char]) -> bool {
+    tex_take(mut t, source)
+    loop {
+        let node = tex_peek(mut t, source)
+        if node == TEX_END { return false }
+        let kind = tex_kind(t, node)
+        if kind == TEX_SPACES || kind == TEX_NEWLINE {
+            tex_take(mut t, source)
+            continue
+        }
+        if kind != TEX_CTRL { return false }
+        let name = tex_name(t, node)
+        if name == "makeatother" {
+            tex_take(mut t, source)
+            return true
+        }
+        if is_tex_definition(name) {
+            if tex_definition(mut t, source, false) { continue }
+        }
+        if name == "begin" {
+            tex_take(mut t, source)
+            let .Some(named) = tex_braced(mut t, source) else { return false }
+            if !tex_until_end(mut t, source, tex_text(named), true) { return false }
+            continue
+        }
+        if !tex_block_command(mut t, source) { return false }
+    }
+    false
+}
+
 // The arguments of a command that Pandoc's LaTeX reader knows, by its
 // entry in the table of commands.
 priv fn tex_known_arguments(mut t: Tex, source: [std.text.Char], name: str, shape: TexShape) -> bool {
     if shape.arguments == TEX_NEVER { return false }
+    if name == "write" {
+        // The stream, which is a number or a command, and the text.
+        tex_space(mut t, source)
+        let first = tex_peek(mut t, source)
+        let command = first != TEX_END && tex_kind(t, first) == TEX_CTRL
+        if command { tex_take(mut t, source) }
+        while !command {
+            let node = tex_peek(mut t, source)
+            if node == TEX_END || tex_kind(t, node) != TEX_WORD || !is_tex_number(tex_string(t, node)) { break }
+            tex_take(mut t, source)
+        }
+        return tex_braced(mut t, source) is .Some(_)
+    }
     if name == "hskip" || name == "vskip" || name == "mskip" {
         // A length, and what it may stretch and shrink by.
         if !tex_dimension(mut t, source) { return false }
@@ -219,8 +284,8 @@ priv fn tex_known_arguments(mut t: Tex, source: [std.text.Char], name: str, shap
         return true
     }
     if shape.arguments == TEX_REST {
-        // Everything up to the end of the group or of the paragraph.
-        let depth: u64 = 0
+        // Everything up to the end of the group or of the paragraph,
+        // or up to a brace that is never closed or a macro parameter.
         loop {
             let node = tex_peek(mut t, source)
             if node == TEX_END { break }
@@ -231,12 +296,14 @@ priv fn tex_known_arguments(mut t: Tex, source: [std.text.Char], name: str, shap
                 let blank = tex_blank_line(mut t, source) || tex_peek(mut t, source) == TEX_END
                 tex_back(mut t, here)
                 if blank { break }
+            } else if kind == TEX_ARG {
+                break
             } else if kind == TEX_SYMBOL {
                 let text = tex_string(t, node)
-                if text == "{" { depth += 1 }
-                if text == "}" {
-                    if depth == 0 { break }
-                    depth -= 1
+                if text == "}" { break }
+                if text == "{" {
+                    if tex_group(mut t, source) is .Some(_) { continue }
+                    break
                 }
             }
             if tex_take(mut t, source) == TEX_END { break }
@@ -305,7 +372,16 @@ priv fn tex_inline_body(mut t: Tex, source: [std.text.Char]) -> bool {
     if is_tex_alphanumeric(name) && tex_symbol(mut t, source, "*") { tex_space(mut t, source) }
     tex_overlay(mut t, source)
     let shape = tex_shape(name)
-    if shape.block && !shape.inline { return false }
+    if (shape.block && !shape.inline) || name == "titleformat" { return false }
+    if name == "hypertarget" {
+        // The name in braces, then a group, a command or one character.
+        if tex_braced(mut t, source) is .None { return false }
+        tex_spaces(mut t, source)
+        if tex_group(mut t, source) is .Some(_) { return true }
+        let next = tex_peek(mut t, source)
+        if next != TEX_END && tex_kind(t, next) == TEX_CTRL { return tex_inline_command(mut t, source) }
+        return tex_single(mut t, source) is .Some(_)
+    }
     tex_known_arguments(mut t, source, name, shape)
 }
 
@@ -363,7 +439,9 @@ priv fn tex_block_command_body(mut t: Tex, source: [std.text.Char]) -> bool {
     if is_tex_inline_symbol(name) { return false }
     if is_tex_definition(name) { return tex_definition(mut t, source, false) }
     tex_take(mut t, source)
-    if tex_symbol(mut t, source, "*") { tex_space(mut t, source) }
+    let starred = tex_symbol(mut t, source, "*")
+    if starred { tex_space(mut t, source) }
+    if name == "titleformat" { return tex_title_format(mut t, source, starred) }
     let shape = tex_shape(name)
     if shape.block {
         if !tex_known_arguments(mut t, source, name, shape) { return false }
@@ -405,6 +483,11 @@ priv fn tex_block_body(mut t: Tex, source: [std.text.Char]) -> bool {
     let name = tex_name(t, node)
     if is_tex_definition(name) {
         if tex_definition(mut t, source, false) { return true }
+    }
+    if name == "makeatletter" {
+        let mark = tex_mark(t)
+        if tex_at_letter_section(mut t, source) { return true }
+        tex_back(mut t, mark)
     }
     if name == "include" || name == "input" || name == "subfile" || name == "usepackage" {
         let mark = tex_mark(t)
