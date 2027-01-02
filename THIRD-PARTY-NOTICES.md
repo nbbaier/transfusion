@@ -184,3 +184,39 @@ specification, by John MacFarlane, and from GitHub Flavored Markdown 0.29,
 GitHub's version of it. Both are licensed under
 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). See the
 [fixture notes](tests/fixtures/spec/README.md).
+
+## html5lib-tests
+
+[html5/tests/html5lib](html5/tests/html5lib) holds test data copied from
+[html5lib-tests](https://github.com/html5lib/html5lib-tests). It is used
+for testing only and is not part of the built program.
+
+Copyright (c) 2006-2013 James Graham, Geoffrey Sneddon, and other
+contributors
+
+Licensed under the MIT license. See
+[html5/tests/html5lib/LICENSE](html5/tests/html5lib/LICENSE).
+
+## web-platform-tests
+
+[html5/tests/wpt](html5/tests/wpt) holds the HTML tree-construction tests
+copied from [web-platform-tests](https://github.com/web-platform-tests/wpt).
+They are used for testing only and are not part of the built program.
+
+Copyright © web-platform-tests contributors
+
+Licensed under the 3-Clause BSD License. See
+[html5/tests/wpt/LICENSE.md](html5/tests/wpt/LICENSE.md).
+
+## WHATWG HTML Standard
+
+`html5/entities.blood` is generated from the named character reference
+list of the [HTML Standard](https://html.spec.whatwg.org/entities.json).
+The tokenizer and the tree builder in `html5` implement the standard's
+parsing rules, and `html5/quirks.blood` holds its list of doctypes that
+select quirks mode.
+
+Copyright © WHATWG (Apple, Google, Mozilla, Microsoft)
+
+Licensed under the
+[Creative Commons Attribution 4.0 International License](https://creativecommons.org/licenses/by/4.0/).

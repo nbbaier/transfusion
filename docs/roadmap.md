@@ -1,7 +1,7 @@
 # Roadmap
 
 Each release takes over one more part of the conversion pipeline from Pandoc.
-v0.1 to v0.5 are released. Later milestones are proposals. Track individual
+v0.1 to v0.6 are released. Later milestones are proposals. Track individual
 tasks in [GitHub Issues](https://github.com/nbbaier/transfusion/issues).
 
 The goal is a 1.0 that other people can adopt in place of Pandoc for four
@@ -100,6 +100,8 @@ stay `gfm`, and `-f markdown` reads [what is built so far](markdown.md).
 23. Read HTML into the document tree. Blood's `html` package builds and
     escapes HTML but does not parse it, so this needs a tokenizer and tree
     builder. Offer them to Blood if they are useful on their own.
+    `-f html` does this: HTML is a supported input. See [HTML input](html-reader.md).
+    The tokenizer and tree builder are the [html5 package](../html5/README.md#offer-the-package-to-blood).
 24. Write Markdown, CommonMark and GFM. HTML and LaTeX can then become
     Markdown, and a Markdown file can be normalized.
 

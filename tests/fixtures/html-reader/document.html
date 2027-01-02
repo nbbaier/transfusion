@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  p { margin: 0 }
+</style>
+<script>
+  if (1 < 2) { document.title = "<p>not a paragraph</p>" }
+</script>
+</head>
+<body>
+<!-- The first document the reader reads. -->
+<h1>Tea and coffee</h1>
+<p>Tea is <em>steeped</em>. Coffee is <strong>brewed</strong>.</p>
+<p>Some like it <b>strong</b>, some like it <i>weak</i>,<br>
+and some take <strong><em>both</em></strong>.</p>
+<h2 id="serving" class="note wide" data-level="two" lang="en">Serving</h2>
+<p>Serve hot.</p>
+<script>var hidden = "</p><p>";</script>
+</body>
+</html>

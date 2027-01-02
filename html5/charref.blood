@@ -1,0 +1,112 @@
+namespace html5
+
+/// Decode the character references in `raw`, as the character reference
+/// states of the tokenizer do. In an attribute value a named reference
+/// without its `;` stays text when `=` or a letter or digit follows, so that
+/// `?a=1&copy=2` keeps its `&copy`. Text that is no reference is kept.
+pub fn decode_references(raw: str, in_attribute: bool) -> str {
+    let out = ""
+    let at: u64 = 0
+    while at < raw.len() {
+        let amp = tk_find(raw, at, '&')
+        out.push(raw[at..amp])
+        if amp >= raw.len() { break }
+        at = cr_reference(raw, amp, in_attribute, mut out)
+    }
+    out
+}
+
+/// Decode the reference whose `&` is at `amp`, or keep the `&`. Returns where
+/// reading continues.
+priv fn cr_reference(raw: str, amp: u64, in_attribute: bool, mut out: str) -> u64 {
+    let n = raw.len()
+    let start = amp + 1
+    let first: u8 = if start < n { raw.byte(start) } else { ' ' }
+    if first == '#' { return cr_numeric(raw, amp, mut out) }
+    let end = start
+    while end < n && cr_alnum(raw.byte(end)) { end += 1 }
+    if end > start && end < n && raw.byte(end) == ';' {
+        if cr_index(raw[start..end].clone()) is .Some(index) {
+            out.push(ENTITY_VALUES[index])
+            return end + 1
+        }
+    }
+    // The longest name that needs no `;` wins, even when it then stays text.
+    let length = std.num.min(end - start, ENTITY_LEGACY_MAX)
+    while length >= 2 {
+        let name = raw[start..start + length].clone()
+        if cr_search(ENTITY_LEGACY, name) is .Some(_) {
+            let after: u8 = if start + length < n { raw.byte(start + length) } else { ' ' }
+            if in_attribute && (after == '=' || cr_alnum(after)) { break }
+            if cr_index(name) is .Some(index) { out.push(ENTITY_VALUES[index]) }
+            return start + length
+        }
+        length -= 1
+    }
+    out.push("&")
+    start
+}
+
+/// `&#1234;` and `&#x4d2;`. The `;` is optional. Digits are required.
+priv fn cr_numeric(raw: str, amp: u64, mut out: str) -> u64 {
+    let n = raw.len()
+    let at = amp + 2
+    let hex = at < n && (raw.byte(at) == 'x' || raw.byte(at) == 'X')
+    if hex { at += 1 }
+    let digits = at
+    let base: u32 = if hex { 16 } else { 10 }
+    let value: u32 = 0
+    while at < n {
+        let digit = std.enc.HEX_VALUES[raw.byte(at).to_u64()].to_u32()
+        if digit >= base { break }
+        // Past the last code point every value is as wrong as the next.
+        if value <= 0x10ffff { value = value * base + digit }
+        at += 1
+    }
+    if at == digits {
+        out.push("&")
+        return amp + 1
+    }
+    if at < n && raw.byte(at) == ';' { at += 1 }
+    std.text.push_char(mut out, std.text.Char(cr_scalar(value)))
+    at
+}
+
+/// The code point a numeric reference stands for. Zero, surrogates and
+/// numbers past U+10FFFF become U+FFFD. 0x80 to 0x9F are read as Windows-1252.
+priv fn cr_scalar(value: u32) -> u32 {
+    if value == 0 || value > 0x10ffff || (value >= 0xd800 && value <= 0xdfff) { return 0xfffd }
+    if value >= 0x80 && value <= 0x9f {
+        let mapped = CR_WINDOWS_1252[(value - 0x80).to_u64()]
+        if mapped != 0 { return mapped }
+    }
+    value
+}
+
+priv const CR_WINDOWS_1252: [u32; 32] = [
+    0x20ac, 0, 0x201a, 0x0192, 0x201e, 0x2026, 0x2020, 0x2021, 0x02c6, 0x2030, 0x0160, 0x2039, 0x0152, 0, 0x017d, 0,
+    0, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014, 0x02dc, 0x2122, 0x0161, 0x203a, 0x0153, 0, 0x017e, 0x0178,
+]
+
+priv fn cr_index(name: str) -> Option<u64> {
+    cr_search(ENTITY_NAMES, name)
+}
+
+/// Binary search in a table sorted by bytes.
+priv fn cr_search(names: [str], name: str) -> Option<u64> {
+    let low: u64 = 0
+    let high = names.len()
+    while low < high {
+        let middle = low + (high - low) / 2
+        match names[middle].cmp(name) {
+            .Less => low = middle + 1,
+            .Greater => high = middle,
+            .Equal => return .Some(middle),
+        }
+    }
+    .None
+}
+
+priv fn cr_alnum(c: u8) -> bool {
+    tk_alpha(c) || (c >= '0' && c <= '9')
+}
