@@ -19,6 +19,7 @@ In Blood, call `transfusion.read_gfm(source)`.
 | Strikethrough | `~~text~~` and `~text~` |
 | Task lists | `- [ ]` and `- [x]` in bullet lists, at any depth |
 | Extended autolinks | `www.` addresses, `http`, `https` and `ftp` URLs, and email addresses |
+| Footnotes | `[^label]` refers to a note that is defined as `[^label]: text`. See [Footnotes](#footnotes) |
 | Heading identifiers | GitHub's rules: lower case, spaces to hyphens, punctuation removed. A repeated identifier gets `-1`, `-2` and so on |
 
 Tested nesting includes tables in list items and quotations, and task
@@ -32,10 +33,46 @@ turns that into a checkbox. Two more rules follow Pandoc.
   list can become several.
 - Ordered lists have no tasks. `1. [x] done` keeps `[x]` as text.
 
+## Footnotes
+
+```markdown
+GitHub reads notes[^1] too.
+
+[^1]: The text of the note.
+
+    A second paragraph, indented four columns.
+```
+
+The `md` package has no footnotes, so this reader finds them itself and
+follows Pandoc's `gfm` reader.
+
+- A definition starts with `[^label]:`, indented at most three columns.
+  It may follow a line of a paragraph directly. Lines indented four
+  columns or more belong to it, so a note can hold several paragraphs,
+  lists, code blocks and tables. A line that is not indented goes on
+  with the paragraph before it.
+- A definition can stand in a quotation, in a list item or in another
+  definition. Where it stands does not matter: a note can be referred
+  to from anywhere.
+- Labels are compared without regard to case or to the amount of white
+  space. The first definition of a label wins.
+- A reference with no definition stays as text. A definition that
+  nothing refers to is left out.
+- A reference is read before links, so `[^1](url)` is a note followed
+  by `(url)`. It is not read in code, in raw HTML or in the address of
+  an autolink, and `\[^1]` is text.
+- A note cannot hold itself. In a note, a reference to the note itself
+  stays as text and a reference to another note is left empty, as in
+  Pandoc.
+- A heading in a note gets no identifier.
+
+`-f commonmark` has no footnotes. There `[^1]` is a link label like any
+other.
+
 ## Limitations
 
-- Footnotes, math, attributes and other Pandoc Markdown syntax are not
-  read. The `md` package does not parse them yet.
+- Math, attributes and other Pandoc Markdown syntax are not read. The
+  `md` package does not parse them yet.
 - YAML front matter is not read as metadata. Its `---` lines become a
   thematic break and a setext heading. Remove it before converting.
 - Emoji in a heading are dropped from its identifier. Pandoc writes their
@@ -67,6 +104,17 @@ apply too.
 - An extended autolink keeps an unbalanced `)` inside its query, as in
   `www.example.com/search?q=(a))+b`. Pandoc ends the link before it.
 
+Three more differences concern [footnotes](#footnotes). The differences
+above and the CommonMark ones also apply to the text of a note.
+
+- A tab between the colon of a definition and raw HTML is written as
+  spaces. Pandoc keeps the tab.
+- When a note and the text outside it define the same link label, the
+  note's definition is used. Pandoc uses the one that comes first.
+- When a note ends inside a code block or an HTML block that has no
+  end, a link label defined in a note is not known outside it, and a
+  label defined outside is not known in a note.
+
 ## Test against Pandoc
 
 The [specification test](../tests/test_spec.py) reads all 672 examples of
@@ -78,3 +126,10 @@ The [fixture tests](../tests/test_markdown.py) treat the [fixtures](../tests/fix
 like the CommonMark ones. Regenerate the stored output with the
 [CommonMark commands](commonmark.md#test-against-pandoc), using
 `tests/fixtures/gfm/*.md` and `-f gfm`.
+
+Footnotes have a fixture of their own and 149 short
+[cases](../tests/fixtures/gfm/footnote-cases.json), each stored with the
+blocks that Pandoc reads. They cover definitions in quotations, list
+items and other definitions, lines that go on with a note, references
+in code, links and tables, and notes in notes. To add a case, add its
+source to the file and run `python3 -B tests/footnote_fixtures.py`.

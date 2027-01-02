@@ -18,6 +18,11 @@ Changes that affect people who use Transfusion. The newest release is first.
 
 ### Added
 
+- `-f gfm` reads footnotes, as Pandoc's `gfm` does: `[^label]` and its
+  definition `[^label]: text`, with continuation lines, several blocks in
+  a note, and definitions in quotations and list items. Before,
+  `[^label]` was read as a link or as text. `-f commonmark` does not
+  change. See [GFM footnotes](docs/gfm.md#footnotes).
 - `-f html` reads HTML. The source is parsed as the HTML standard
   specifies, and paragraphs, headings, inline formatting, links, images,
   code, lists, quotations, tables, figures, footnotes, divisions and metadata become the tree

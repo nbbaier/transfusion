@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import unittest
 
+from footnote_fixtures import cases as footnote_cases
 from pandoc_json import structural_json, tagged_nodes
 
 
@@ -32,6 +33,14 @@ COMMONMARK_DIFFERENCES = {
     UNNORMALIZED: "<p>e\u0301</p>\n",
 }
 
+NOTE_START = (
+    '<p>x<a href="#fn1" class="footnote-ref" id="fnref1" role="doc-noteref"><sup>1</sup></a></p>\n'
+    '<section id="footnotes" class="footnotes footnotes-end-of-document" role="doc-endnotes">\n'
+    '<hr />\n<ol>\n<li id="fn1">'
+)
+NOTE_BACK = ' href="#fnref1" class="footnote-back" role="doc-backlink">\u21a9\ufe0e'
+NOTE_END = "</li>\n</ol>\n</section>\n"
+
 TABLE = "<table>\n<thead>\n<tr>\n<th>a</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>b</td>\n</tr>\n"
 
 # Documented in docs/gfm.md. The parser follows GitHub's specification here.
@@ -45,6 +54,12 @@ GFM_DIFFERENCES = {
     ),
     "# Tea \u2615\n": '<h1 id="tea-">Tea \u2615</h1>\n',
     "# " + UNNORMALIZED: '<h1 id="e\u0301">e\u0301</h1>\n',
+    # Footnotes. A tab before raw HTML, and a link label that a note and
+    # the text both define.
+    "[^1]:\t<p>\n\nx[^1]\n": NOTE_START + "   <p>\n\n<a" + NOTE_BACK + "</a>" + NOTE_END,
+    "x[^1] [y]\n\n[y]: text\n\n[^1]: n\n\n    [y]: note\n": (
+        NOTE_START.replace("</p>", ' <a href="note">y</a></p>') + "<p>n<a" + NOTE_BACK + "</a></p>" + NOTE_END
+    ),
 }
 
 DIFFERENCES = {"commonmark": COMMONMARK_DIFFERENCES, "gfm": GFM_DIFFERENCES}
@@ -81,6 +96,16 @@ class StandaloneReader(unittest.TestCase):
                 expected = source.with_suffix(".html").read_bytes()
                 html = convert(source.read_bytes(), "html", dialect)
                 self.assertEqual(html.decode(), expected.decode())
+
+    def test_footnote_cases(self):
+        for source, blocks in footnote_cases().items():
+            with self.subTest(source=source):
+                document = json.loads(convert(source.encode(), "json", "gfm"))
+                self.assertEqual(document["blocks"], blocks)
+
+    def test_commonmark_has_no_footnotes(self):
+        html = convert(b"a[^1]\n\n[^1]: n\n", "html")
+        self.assertEqual(html.decode(), '<p>a<a href="n">^1</a></p>\n')
 
     def test_every_dialect_has_fixtures(self):
         for dialect in DIALECTS:
@@ -140,6 +165,12 @@ class PandocReference(unittest.TestCase):
                 expected = structural_json(source.with_suffix(".json").read_bytes())
                 reference = pandoc(source.read_bytes(), dialect, "-t", "json")
                 self.assertEqual(structural_json(reference), expected)
+
+    def test_footnote_cases_match_the_reader(self):
+        for source, blocks in footnote_cases().items():
+            with self.subTest(source=source):
+                reference = json.loads(pandoc(source.encode(), "gfm", "-t", "json"))
+                self.assertEqual(reference["blocks"], blocks)
 
     def test_documented_differences_still_differ(self):
         for dialect, source in cases(DIFFERENCES):

@@ -19,7 +19,10 @@ list when a difference is added or fixed.
   [CommonMark differences](commonmark.md#differences-from-pandoc).
 - **GFM**: tables can interrupt a paragraph, `~text~` is struck out, an
   empty task stays an item, `mailto:` and `xmpp:` autolinks link whole,
-  and an unbalanced `)` stays in an autolink. See
+  and an unbalanced `)` stays in an autolink. In footnotes, a tab before
+  raw HTML becomes spaces, a link label defined in a note and outside it
+  takes the note's definition, and a note that ends in an unclosed code
+  or HTML block shares no link labels. See
   [GFM differences](gfm.md#differences-from-pandoc).
 - **Pandoc Markdown** (`-f markdown`) reads the default grammar. Its
   extensions can be switched off, and those that Pandoc leaves off

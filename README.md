@@ -189,7 +189,7 @@ python3 -B -m unittest discover -s tests
 <!-- Project planning documents in docs/ -->
 - [Roadmap](docs/roadmap.md) lists released milestones and the formats planned next.
 - [CommonMark support](docs/commonmark.md) lists the syntax the reader accepts.
-- [GFM support](docs/gfm.md) covers tables, task lists and the other GitHub extensions.
+- [GFM support](docs/gfm.md) covers tables, task lists, footnotes and the other GitHub extensions.
 - [HTML input](docs/html-reader.md) lists the elements the HTML reader accepts.
 - [Pandoc Markdown support](docs/markdown.md) lists what `-f markdown` reads so far.
 - [LaTeX output](docs/latex.md) lists the packages a fragment needs and the differences from Pandoc.
