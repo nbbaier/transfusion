@@ -4,6 +4,70 @@ The initial reference is Pandoc 3.15, which emits `pandoc-api-version`
 `[1,24]`. Record both versions with fixtures. The executable version and
 the document schema version are separate.
 
+## Differences from Pandoc
+
+This is the index of every known difference. Each entry gives a short
+summary and links to the section that describes it in full. Update this
+list when a difference is added or fixed.
+
+### Markdown input
+
+- **CommonMark**: the reader follows the specification where Pandoc 3.15
+  does not, for unclosed fences, single inline tags in lists and quotes,
+  lone carriage returns and backticks in info strings. Code keeps tabs.
+  Nested image labels lose the inner image. See
+  [CommonMark differences](commonmark.md#differences-from-pandoc).
+- **GFM**: tables can interrupt a paragraph, `~text~` is struck out, an
+  empty task stays an item, `mailto:` and `xmpp:` autolinks link whole,
+  and an unbalanced `)` stays in an autolink. See
+  [GFM differences](gfm.md#differences-from-pandoc).
+- **Markdown files** are read as `gfm`, not Pandoc's Markdown, which is
+  planned for v0.7. See [Convert files](../README.md#convert-files).
+
+### JSON input and limits
+
+- Nesting deeper than 128 arrays or objects along one path fails, because
+  of Blood 0.0.22. See [Filter limits](#filter-limits).
+- Input that is not UTF-8 exits with 92. Pandoc reads it as Latin-1 with a
+  warning. See [exit codes](options.md#exit-codes).
+
+### HTML output
+
+- Matches `pandoc -t html --math-method=mathjax --syntax-highlighting=none`
+  on the fixtures, except for the cases listed under
+  [Output rules and differences](#output-rules-and-differences). Those
+  include nested notes, duplicate footnote identifiers, attribute names
+  that break out of a tag, media elements and `wrapper="1"` divisions.
+
+### LaTeX output
+
+- Code is never highlighted. A code block containing `\end{verbatim}` is
+  refused. Headings with `lang` load Babel. `csquotes: false` means false.
+  Beamer, `--listings`, `--natbib`, `--biblatex`, `--number-sections` and
+  `--top-level-division` are not supported. See
+  [LaTeX differences](latex.md#differences-from-pandoc).
+
+### Typst output
+
+- Math stays TeX source. Tracked in [#35](https://github.com/nbbaier/transfusion/issues/35).
+- A bibliography file name is not escaped, and `data:` images keep the
+  address as their path. See [Typst differences](typst.md#differences-from-pandoc).
+
+### Templates
+
+- The `left`, `right` and `center` pipes are not supported
+  ([#59](https://github.com/nbbaier/transfusion/issues/59)).
+- HTML math defaults to TeX in `math` spans, not MathML.
+- Variables that Pandoc's default templates read, such as `toc`, `lang`
+  and `tables`, are not set. `pandoc-version` and `curdir` are not set.
+- A template compile error exits with 5, as in Pandoc, with different
+  wording. See [template differences](templates.md#differences-from-pandoc).
+
+### Command line
+
+- An option Transfusion lacks fails with "is not supported yet". The
+  planned options are listed in [Planned](options.md#planned).
+
 ## Run the compatibility suite
 
 From the repository root with Blood 0.0.22, Clang 17, Python 3 and
