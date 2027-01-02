@@ -35,6 +35,12 @@ Changes that affect people who use Transfusion. The newest release is first.
 - `-f markdown` reads raw HTML, Markdown inside HTML block elements,
   `<div>` and `<span>` with their attributes, and fenced divisions
   between lines of colons.
+- `-f markdown` reads metadata: blocks of YAML between `---` lines,
+  anywhere in the document, and Pandoc's title block of `%` lines.
+  YAML that cannot be read ends the run with exit code 64.
+- `--metadata-file` reads metadata from a YAML or JSON file, for any
+  input format. The document's own metadata wins over it, and `-M` over
+  both.
 - `-f markdown` reads footnotes, notes written in the text as `^[text]`,
   and citations such as `[see @key, p. 3]` and `@key [p. 3]`. Citations
   become `Cite` elements and are not formatted.

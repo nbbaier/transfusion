@@ -16,6 +16,12 @@ def read(text, *options):
     return subprocess.run([CLI, "-f", "markdown", "-t", "json", *options], input=text.encode(), capture_output=True, timeout=30)
 
 
+def meta(text):
+    result = read(text)
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)["meta"]
+
+
 def blocks(text):
     result = read(text)
     assert result.returncode == 0, result.stderr
@@ -24,7 +30,7 @@ def blocks(text):
 
 class PandocMarkdown(unittest.TestCase):
     def test_stored_documents(self):
-        self.assertGreaterEqual(len(sources()), 30)
+        self.assertGreaterEqual(len(sources()), 33)
         for source in sources():
             with self.subTest(source=source.name):
                 result = subprocess.run([CLI, "-f", "markdown", "-t", "json", str(source)], capture_output=True)
@@ -383,6 +389,104 @@ class PandocMarkdown(unittest.TestCase):
         document = blocks("@a[^n] x[^n]\n\n[^n]: [@b]\n")[0]["c"]
         self.assertEqual([item["c"][0]["c"][0]["c"][0][0]["citationNoteNum"] for item in document if item["t"] == "Note"], [2, 3])
 
+    def test_yaml_metadata(self):
+        word = lambda text: {"t": "Str", "c": text}
+        inlines = lambda *items: {"t": "MetaInlines", "c": list(items)}
+        self.assertEqual(meta("---\ntitle: A *b*\n---\n"), {"title": inlines(word("A"), {"t": "Space"}, {"t": "Emph", "c": [word("b")]})})
+        # A string that ends with a line ending is blocks.
+        self.assertEqual(meta("---\na: |\n  x\n---\n"), {"a": {"t": "MetaBlocks", "c": [{"t": "Para", "c": [word("x")]}]}})
+        self.assertEqual(meta("---\na: |-\n  x\n---\n"), {"a": inlines(word("x"))})
+        # The scalars of YAML 1.2: `yes` is text.
+        self.assertEqual(meta("---\na: true\nb: FALSE\nc: yes\nd: ~\ne:\nf: 'true'\n---\n"), {
+            "a": {"t": "MetaBool", "c": True}, "b": {"t": "MetaBool", "c": False}, "c": inlines(word("yes")),
+            "d": {"t": "MetaString", "c": ""}, "e": {"t": "MetaString", "c": ""}, "f": inlines(word("true")),
+        })
+        for written, shown in (("1", "1"), ("1.50", "1.5"), ("1e3", "1000"), ("0x1F", "31"), ("0o17", "15"), ("010", "10"), ("-3", "-3"), ("+4", "4"),
+                               (".5", "0.5"), ("1e100", "1.0e100"), ("0.05", "5.0e-2"), ("12345678.5", "1.23456785e7"), ("1234567.5", "1234567.5"),
+                               ("9223372036854775807", "9223372036854775807"), ("9223372036854775808", "9.223372036854775808e18"),
+                               (".inf", "+inf"), ("-.INF", "-inf"), ("1_000", "1_000"), ("2020-01-02", "2020-01-02")):
+            with self.subTest(written=written):
+                self.assertEqual(meta(f"---\na: {written}\n---\n"), {"a": inlines(word(shown))})
+        self.assertEqual(meta("---\na: .nan\n---\n"), {"a": {"t": "MetaString", "c": ""}})
+        self.assertEqual(meta("---\na: [x, {b: true}]\n---\n"), {"a": {"t": "MetaList", "c": [inlines(word("x")), {"t": "MetaMap", "c": {"b": {"t": "MetaBool", "c": True}}}]}})
+        # A field whose name ends with an underscore is left out.
+        self.assertEqual(meta("---\na_: 1\nb: 2\n---\n"), {"b": inlines(word("2"))})
+        self.assertEqual(meta("---\na: &x v\nb: *x\n---\n"), {"a": inlines(word("v")), "b": inlines(word("v"))})
+        # The later of two blocks wins, and a block can end with dots.
+        self.assertEqual(meta("---\na: 1\nb: 1\n---\n\nx\n\n---\na: 2\n...\n"), {"a": inlines(word("2")), "b": inlines(word("1"))})
+        # Links and notes in metadata are resolved with the document's.
+        self.assertEqual(meta("---\na: '[x]'\n---\n\n[x]: /u\n")["a"]["c"][0]["t"], "Link")
+        self.assertEqual(meta("---\na: 'x[^n]'\n---\n\n[^n]: note\n")["a"]["c"][1]["t"], "Note")
+        # Comments alone, or nothing, set nothing.
+        self.assertEqual(json.loads(read("---\n# c\n---\n").stdout)["blocks"], [])
+        self.assertEqual(json.loads(read("---\n---\n").stdout)["blocks"], [])
+
+    def test_what_is_not_metadata(self):
+        rule = {"t": "HorizontalRule"}
+        # A blank line after it, no closing line, text before it, or YAML
+        # that is not a mapping.
+        for text in ("---\n\na: 1\n---\n", "---\na: 1\n", "x\n---\na: 1\n---\n", " ---\na: 1\n---\n", "---\n- a\n---\n", "---\nscalar\n---\n"):
+            with self.subTest(text=text):
+                result = json.loads(read(text).stdout)
+                self.assertEqual(result["meta"], {})
+                self.assertNotEqual(result["blocks"], [])
+        self.assertEqual(blocks("---\n\na\n")[0], rule)
+
+    def test_bad_yaml_fails(self):
+        for text, line in (("---\na: [\n---\n", 3), ("x\n\n---\na: 1\na: 2\n---\n", 5), ("---\na: *b\n---\n", 2), ("---\n? [a]\n: b\n---\n", 1),
+                           ("---\na: !!bool x\n---\n", 1), ("---\na: &n [*n]\n---\n", 1), ("---\na: 'x\n---\n", 3)):
+            with self.subTest(text=text):
+                result = read(text)
+                self.assertEqual(result.returncode, 64)
+                self.assertEqual(result.stdout, b"")
+                self.assertTrue(result.stderr.decode().startswith(f"Error parsing YAML metadata at line {line}, column "), result.stderr)
+
+    def test_title_block(self):
+        word = lambda text: {"t": "Str", "c": text}
+        inlines = lambda *items: {"t": "MetaInlines", "c": list(items)}
+        self.assertEqual(meta("% T\n% A; B\n% D\n"), {"title": inlines(word("T")), "author": {"t": "MetaList", "c": [inlines(word("A")), inlines(word("B"))]}, "date": inlines(word("D"))})
+        # A line that starts with a space continues, and parts two authors.
+        self.assertEqual(meta("% T\n  u\n% A\n  B\n"), {"title": inlines(word("T"), {"t": "SoftBreak"}, word("u")), "author": {"t": "MetaList", "c": [inlines(word("A")), inlines(word("B"))]}})
+        self.assertEqual(meta("%\n% A\n"), {"author": {"t": "MetaList", "c": [inlines(word("A"))]}})
+        # A semicolon inside code does not part authors.
+        self.assertEqual(len(meta("% T\n% `a;b`; c\n")["author"]["c"]), 2)
+        # Only at the very start.
+        self.assertEqual(meta("\n% T\n"), {})
+        self.assertEqual(meta("% T\n\n---\ntitle: U\n---\n"), {"title": inlines(word("U"))})
+
+    def test_metadata_files(self):
+        import tempfile
+        from pathlib import Path
+        word = lambda text: {"t": "Str", "c": text}
+        inlines = lambda *items: {"t": "MetaInlines", "c": list(items)}
+        with tempfile.TemporaryDirectory() as folder:
+            first = Path(folder) / "first.yaml"
+            second = Path(folder) / "second.yaml"
+            first.write_text("title: '*F*'\nk: first\nonly: |\n  f\n")
+            second.write_text("---\nk: second\n...\n")
+            text = "---\ntitle: D\n---\n"
+            result = json.loads(read(text, "--metadata-file", str(first), f"--metadata-file={second}", "-M", "m=cli").stdout)["meta"]
+            # A later file wins over an earlier one, the document over
+            # both, and `-M` over all.
+            self.assertEqual(result, {"title": inlines(word("D")), "k": inlines(word("second")), "only": {"t": "MetaBlocks", "c": [{"t": "Para", "c": [word("f")]}]},
+                                      "m": {"t": "MetaString", "c": "cli"}})
+            result = json.loads(read(text, "--metadata-file", str(first), "-M", "title=cli").stdout)["meta"]
+            self.assertEqual(result["title"], {"t": "MetaString", "c": "cli"})
+            # It applies whatever the input format is.
+            html = subprocess.run([CLI, "-f", "html", "-t", "json", "--metadata-file", str(second)], input=b"<p>x</p>", capture_output=True)
+            self.assertEqual(json.loads(html.stdout)["meta"], {"k": inlines(word("second"))})
+            missing = read("x\n", "--metadata-file", str(Path(folder) / "none.yaml"))
+            self.assertEqual(missing.returncode, 98)
+            self.assertEqual(missing.stderr.decode(), f"Could not find metadata file '{Path(folder) / 'none.yaml'}'\n")
+            first.write_text("- a\n")
+            self.assertEqual(read("x\n", "--metadata-file", str(first)).returncode, 64)
+            first.write_text("a: [\n")
+            bad = read("x\n", "--metadata-file", str(first))
+            self.assertEqual(bad.returncode, 64)
+            self.assertTrue(bad.stderr.decode().startswith(f'Error parsing YAML metadata at "{first}" (line '), bad.stderr)
+            first.write_text("")
+            self.assertEqual(json.loads(read("x\n", "--metadata-file", str(first)).stdout)["meta"], {})
+
     def test_line_endings_and_tabs(self):
         self.assertEqual(blocks("a\r\nb\r\n"), blocks("a\nb\n"))
         self.assertEqual(blocks("a\tb"), blocks("a b\n"))
@@ -440,6 +544,15 @@ class PandocMarkdown(unittest.TestCase):
             "a long prefix": "[" + "see " * 50000 + "@a",
             "open braces in keys": "@{" * 100000,
             "addresses": "a@b.c " * 100000,
+            "metadata blocks": "---\na: b\n---\n\n" * 20000,
+            "open metadata blocks": "---\na: b\n" * 30000,
+            "a long list in metadata": "---\na:\n" + "  - x\n" * 50000 + "---\n",
+            "a long text in metadata": "---\na: |\n" + "  line *x*\n" * 50000 + "---\n",
+            "rules": "---\n\n" * 50000,
+            "authors": "% t\n% " + "a; " * 50000 + "\n",
+            "a long title": "% t\n" + " x\n" * 50000,
+            "quotations in metadata": "---\na: '" + "> " * 3000 + "x'\n---\n",
+            "the same heading": "# x\n\n" * 70000,
             "open divisions": "<div>\n" * 30000,
             "open divisions on a line": "<div>" * 50000,
             "open spans": "<span>a " * 50000,
@@ -513,6 +626,7 @@ class PandocMarkdown(unittest.TestCase):
                      "</span>", "<pre>", "<pre", "</pre>", "<script>", "<a &", "<a b=&#", "<a b=&#x", "<a b=&x", ":::", "::: a", "::: {", ":::\n:::", "<div>\n</div", "<a><![CDATA[", "<a/",
                      "[^", "[^a", "[^a]", "[^a]:", "[^a]: ", "[^]:", "^[", "^[a", "^[]", "[^a]:\n\n    ", "@a", "-@", "-@a", "@{", "@{a", "@{}", "[@", "[@a", "[@a;", "[@a; ", "[-@",
                      "@a [", "@a [p", "@a []", "[;@a]", "@*", "@a [^b]", "[@a]:", "@a\n[", "[\n@a\n]",
+                     "---", "---\n", "---\na", "---\na:", "---\n---", "---\n...", "---\na: b\n---", "---\n:\n---\n", "---\n?\n---\n", "%", "% ", "%\n%", "%\n%\n%", "%;", "%\n%;;", "% a\n ",
                      ":", ": ", "a\n:", "a\n: ", "a\n\n:", "~", "a\n~ ", "|", "| ", "|\n|", "| a\n ", "@", "(@", "(@)", "(@) ", "@.", "@a", "(@a)", "9999999999999999999999@. a", "@a-", "a\n: \n: "):
             with self.subTest(text=text):
                 result = read(text)
