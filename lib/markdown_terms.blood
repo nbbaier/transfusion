@@ -1,0 +1,172 @@
+namespace transfusion
+
+// Definition lists, line blocks and references to numbered examples.
+
+// The format of the raw block that marks a tight definition until the
+// end of the document, when its paragraphs become plain.
+priv const TIGHT: str = "\u{1}tight"
+
+// The format of the raw inline that stands for `@label` until the end of
+// the document, when every example has its number. Its text is the label.
+priv const EXAMPLE: str = "\u{1}example"
+
+// Whether a definition follows the line that starts here, with at most
+// one blank line between.
+priv fn definition_follows(mut p: Markdown) -> bool {
+    let start = p.at
+    if p.term_chunk == p.chunk && start >= p.term_from && start < p.term_to { return false }
+    while peek(p, 0) != '\n' && peek(p, 0) != NO_CHAR { p.at += 1 }
+    let line_end = p.at
+    p.at += 1
+    blank_line(mut p)
+    let found = definition_start(mut p)
+    p.at = start
+    if !found {
+        p.term_chunk = p.chunk
+        p.term_from = start
+        p.term_to = line_end
+    }
+    found
+}
+
+// A term on a line of its own and its definitions, each after `:` or `~`:
+//
+//     Term
+//     :   Definition
+priv fn definition_list(mut p: Markdown) -> Option<Block> {
+    if p.depth >= MARKDOWN_DEPTH || !definition_follows(mut p) { return .None }
+    let entries: Vec<Pair<Inlines, Vec<Blocks>>> = []
+    loop {
+        let start = p.at
+        let word = p.last_word_end
+        let line: Vec<std.text.Char> = []
+        if !take_line(mut p, mut line) { break }
+        line.pop() ?? std.text.Char(0x0a)
+        let term = trimmed_inlines(inlines_from(mut p, line, true))
+        let tight = !blank_lines(mut p)
+        let definitions: Vec<Blocks> = []
+        loop {
+            let .Some(item) = list_item(mut p, .None, true) else { break }
+            let content: Vec<Block> = []
+            if tight { content.push(.RawBlock { content: Pair { first: TIGHT, second: "" } }) }
+            for block in move item { content.push(move block) }
+            definitions.push(Blocks { items: move content })
+        }
+        if definitions.is_empty() {
+            p.at = start
+            p.last_word_end = word
+            break
+        }
+        blank_lines(mut p)
+        entries.push(Pair { first: Inlines { items: move term }, second: move definitions })
+    }
+    if entries.is_empty() { return .None }
+    .Some(.DefinitionList { entries: move entries })
+}
+
+// Lines that start with `| `, kept as lines. Spaces at the start of a
+// line are kept too, and a line that starts with a space goes on with the
+// line before it.
+priv fn line_block(mut p: Markdown) -> Option<Block> {
+    let start = p.at
+    let lines: Vec<Inlines> = []
+    loop {
+        if peek(p, 0) != '|' { break }
+        let here = p.at
+        p.at += 1
+        if blank_line(mut p) {
+            lines.push(Inlines { items: [] })
+            continue
+        }
+        if peek(p, 0) != ' ' {
+            p.at = here
+            break
+        }
+        p.at += 1
+        let text: Vec<std.text.Char> = []
+        while is_blank_char(peek(p, 0)) {
+            text.push(std.text.Char(0xa0))
+            p.at += 1
+        }
+        if peek(p, 0) == '\n' || !take_line(mut p, mut text) {
+            p.at = here
+            break
+        }
+        text.pop() ?? std.text.Char(0x0a)
+        while peek(p, 0) == ' ' {
+            let before = p.at
+            p.at += 1
+            let more: Vec<std.text.Char> = []
+            if !take_line(mut p, mut more) {
+                p.at = before
+                break
+            }
+            more.pop() ?? std.text.Char(0x0a)
+            text.push(std.text.Char(0x20))
+            for c in more { text.push(c) }
+        }
+        lines.push(Inlines { items: trimmed_inlines(inlines_from(mut p, text, true)) })
+    }
+    if lines.is_empty() {
+        p.at = start
+        return .None
+    }
+    while blank_line(mut p) {}
+    .Some(.LineBlock { lines: move lines })
+}
+
+// `@label`, which stands for the number of the example with that label.
+priv fn example_reference(mut p: Markdown) -> Inline {
+    p.at += 1
+    let from = p.at
+    loop {
+        let c = peek(p, 0)
+        if is_alphanumeric(c) {
+            p.at += 1
+        } else if (c == '_' || c == '-') && is_alphanumeric(peek(p, 1)) {
+            p.at += 2
+        } else {
+            break
+        }
+    }
+    .RawInline { content: Pair { first: EXAMPLE, second: template_text(p.chars[from..p.at]) } }
+}
+
+// The number of the example, or the reference as it is written when no
+// example has the label. A heading's identifier is made before any
+// number is known.
+priv fn example_text(p: Markdown, label: str, numbered: bool) -> str {
+    if numbered {
+        if p.examples.lookup(label) is .Some(number) { return "$number" }
+    }
+    "@$label"
+}
+
+// The blocks of a definition. A tight one has plain text for paragraphs.
+priv fn resolved_definition(p: Markdown, move blocks: Vec<Block>) -> Vec<Block> {
+    let tight = false
+    let kept: Vec<Block> = []
+    let first = true
+    for block in move blocks {
+        if first {
+            first = false
+            if block is .RawBlock { content } {
+                if content.first == TIGHT {
+                    tight = true
+                    continue
+                }
+            }
+        }
+        kept.push(move block)
+    }
+    let resolved = with_check_box(resolved_blocks(p, move kept))
+    if !tight { return resolved }
+    let out: Vec<Block> = []
+    for block in move resolved {
+        match move block {
+            .Para { inlines } => out.push(.Plain { inlines: move inlines }),
+            other => out.push(move other),
+        }
+    }
+    out
+}

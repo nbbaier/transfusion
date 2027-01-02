@@ -19,7 +19,6 @@ MARKDOWN = ROOT / "tests/fixtures/markdown"
 UNBUILT = (
     "footnotes", "inline_notes", "pandoc_title_block", "yaml_metadata_block", "table_captions",
     "simple_tables", "multiline_tables", "grid_tables", "pipe_tables", "citations",
-    "definition_lists", "example_lists", "line_blocks",
 )
 
 # The format name that makes Pandoc read what Transfusion reads today.

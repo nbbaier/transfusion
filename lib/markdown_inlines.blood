@@ -79,6 +79,9 @@ priv fn markdown_inline(mut p: Markdown, mut out: Vec<Inline>) -> bool {
             add_inline(mut out, move raised)
             return true
         }
+    } else if c == '@' {
+        add_inline(mut out, example_reference(mut p))
+        return true
     } else if c == '"' || c == '\'' || c == '-' || c == '.' {
         if smart_punctuation(mut p, c, mut out) { return true }
     }
