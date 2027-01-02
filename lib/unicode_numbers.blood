@@ -54,3 +54,7 @@ priv fn is_space_code(code: u32) -> bool {
     let .Some(c) = std.text.Char.check(code) else { return false }
     is_space_character(c)
 }
+
+priv fn is_unicode_number(c: std.text.Char) -> bool {
+    in_ranges(c, NUMBERS)
+}

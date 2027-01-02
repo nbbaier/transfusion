@@ -1,0 +1,256 @@
+namespace transfusion
+
+test "read an HTML heading and a paragraph" {
+    let doc = read_html("<h2 class=\"a b\" data-k=v>Tea &amp; <i>milk</i></h2>\n<p> Served <b>hot</b>.<br>Always. </p>")
+    let heading: Block = .Header { heading: Triple {
+        first: 2,
+        second: Attr { identifier: "tea-milk", classes: ["a", "b"], attributes: [Pair { first: "k", second: "v" }] },
+        third: Inlines { items: [
+            .Str { text: "Tea" }, .Space, .Str { text: "&" }, .Space,
+            .Emph { inlines: Inlines { items: [.Str { text: "milk" }] } },
+        ] },
+    } }
+    let paragraph: Block = .Para { inlines: Inlines { items: [
+        .Str { text: "Served" }, .Space,
+        .Strong { inlines: Inlines { items: [.Str { text: "hot" }] } },
+        .Str { text: "." }, .LineBreak, .Str { text: "Always." },
+    ] } }
+    assert doc.version == [1, 24]
+    assert doc.blocks == [move heading, move paragraph]
+    assert decode(encode(doc))?.blocks == doc.blocks
+}
+
+test "HTML text outside a paragraph is plain unless a paragraph is beside it" {
+    let plain: Vec<Block> = [.Plain { inlines: Inlines { items: [.Str { text: "a" }, .SoftBreak, .Str { text: "b" }] } }]
+    assert read_html(" a\nb ").blocks == plain
+    let beside: Vec<Block> = [
+        .Para { inlines: Inlines { items: [.Str { text: "a" }] } },
+        .Para { inlines: Inlines { items: [.Str { text: "b" }] } },
+    ]
+    assert read_html("a<p>b</p>").blocks == beside
+    assert read_html("<head><title>t</title><style>s</style></head><!-- c --><script>x</script> ").blocks.is_empty()
+}
+
+test "HTML inlines join as Pandoc's builder joins them" {
+    let items: Vec<Inline> = []
+    ih_text("a ", true, mut items)
+    ih_push(mut items, .SoftBreak)
+    ih_text(" b", true, mut items)
+    ih_text("c", true, mut items)
+    ih_push(mut items, .LineBreak)
+    ih_push(mut items, .Space)
+    ih_push(mut items, .LineBreak)
+    assert items == [.Str { text: "a" }, .SoftBreak, .Str { text: "bc" }, .LineBreak, .LineBreak]
+    let emphasis: Vec<Inline> = []
+    let first: Vec<Inline> = [.Space, .Str { text: "x" }]
+    let second: Vec<Inline> = [.Str { text: "y" }, .Space]
+    let third: Vec<Inline> = [.Space]
+    ih_wrapped(first, mut emphasis, .Emph { inlines: ih_inner(first) })
+    ih_wrapped(second, mut emphasis, .Emph { inlines: ih_inner(second) })
+    ih_wrapped(third, mut emphasis, .Strong { inlines: ih_inner(third) })
+    assert emphasis == [
+        .Space,
+        .Emph { inlines: Inlines { items: [.Str { text: "x" }, .Str { text: "y" }] } },
+        .Space,
+        .Strong { inlines: Inlines { items: [] } },
+        .Space,
+    ]
+}
+
+test "HTML heading identifiers are unique" {
+    let doc = read_html("<h1>A b</h1><h1 id=\"a-b-1\">x</h1><h1>A  B!</h1><h1>1.</h1><h1>section</h1><h1>É²_.-</h1>")
+    let identifiers: Vec<str> = []
+    for block in doc.blocks {
+        if block is .Header { heading } { identifiers.push(heading.second.identifier.clone()) }
+    }
+    assert identifiers == ["a-b", "a-b-1", "a-b-2", "section", "section-1", "é²_.-"]
+}
+
+test "HTML that is cut short or deeply nested is read" {
+    let source = "<!DOCTYPE html><h1 id=a class='b c'>T<em>i</em></h1><p>a<b>b<i>c</i></b><br>d&amp;e<!-- f --><foo>g</foo></p><script>h</script>"
+    for end in 0..source.len() + 1 { assert read_html(source[0..end]).version == [1, 24] }
+    let deep = ""
+    for _ in 0..20000 { deep.push("<em><b><h1><p><x>") }
+    deep.push("deep")
+    assert encode(read_html(deep)).contains("\"deep\"")
+}
+
+test "read HTML links, images and code" {
+    let doc = read_html("<p><a href=\"a b\" title=\"T\" id=\"i\" class=\"c\"> go </a><img src=\"i.png\" alt=\"a b\" width=\"3\"><code class=\"x\">a <b>b</b></code></p>")
+    let link: Inline = .Link { content: Triple {
+        first: Attr { identifier: "i", classes: ["c"], attributes: [] },
+        second: Inlines { items: [.Str { text: "go" }] },
+        third: Pair { first: "a%20b", second: "T" },
+    } }
+    let image: Inline = .Image { content: Triple {
+        first: Attr { identifier: "", classes: [], attributes: [Pair { first: "width", second: "3" }] },
+        second: Inlines { items: [.Str { text: "a" }, .Space, .Str { text: "b" }] },
+        third: Pair { first: "i.png", second: "" },
+    } }
+    let attr = Attr { identifier: "", classes: ["x"], attributes: [] }
+    let code: Inline = .Code { content: Pair { first: attr.clone(), second: "a " } }
+    let bold: Inline = .Strong { inlines: Inlines { items: [.Code { content: Pair { first: move attr, second: "b" } }] } }
+    let expected: Vec<Block> = [.Para { inlines: Inlines { items: [move link, .Space, move image, move code, move bold] } }]
+    assert doc.blocks == expected
+}
+
+test "read HTML code blocks and divisions" {
+    let doc = read_html("<pre id=\"p\" class=\"a\"><code class=\"language-b\">x &lt; y<br>z\n</code></pre><section id=\"s\"><h2 id=\"s\">T</h2>text</section>")
+    let code: Block = .CodeBlock { content: Pair { first: Attr { identifier: "p", classes: ["a"], attributes: [] }, second: "x < y\nz" } }
+    let heading: Block = .Header { heading: Triple { first: 2, second: no_attr(), third: Inlines { items: [.Str { text: "T" }] } } }
+    let section: Block = .Div { division: Pair {
+        first: Attr { identifier: "s", classes: ["section"], attributes: [] },
+        second: Blocks { items: [move heading, .Plain { inlines: Inlines { items: [.Str { text: "text" }] } }] },
+    } }
+    assert doc.blocks == [move code, move section]
+}
+
+test "read the main element and HTML metadata" {
+    let doc = read_html("<html lang=en><head><title> My  title </title><meta name=author content=A><meta name=author content=\"B C\"></head><body><p>out</p><main><p>in</p></main>")
+    let expected: Vec<Block> = [.Para { inlines: Inlines { items: [.Str { text: "in" }] } }]
+    assert doc.blocks == expected
+    let title: MetaValue = .MetaInlines { inlines: Inlines { items: [.Str { text: "My" }, .Space, .Str { text: "title" }] } }
+    assert doc.meta.lookup("title") == .Some(move title)
+    let .Some(.MetaList { list }) = doc.meta.lookup("author") else { fail std.NotFound {} }
+    assert list.items.len() == 2
+    let lang: MetaValue = .MetaInlines { inlines: Inlines { items: [.Str { text: "en" }] } }
+    assert doc.meta.lookup("lang") == .Some(move lang)
+}
+
+test "read style properties as Pandoc does" {
+    assert rh_style("color: red; font-variant : small-caps ;", ["font-variant"]) == .Some("small-caps")
+    assert rh_style("width:1px;height:2px", ["height", "width"]) == .Some("2px")
+    assert rh_style("font-variant:small-caps; broken", ["font-variant"]) == .None
+    assert rh_style("", ["width"]) == .None
+    assert rh_escaped_uri("a b|é\u{a0}c") == "a%20b%7Cé%C2%A0c"
+}
+
+test "read HTML lists, tasks and quotations" {
+    let doc = read_html("<ol start=3 type=a><li id=i>one<li><p>two</p>text<ul><li><input type=checkbox checked>done</ul></ol><blockquote>q<p>r</p></blockquote>")
+    let first: Vec<Block> = [.Plain { inlines: Inlines { items: [.Span { content: Pair {
+        first: Attr { identifier: "i", classes: [], attributes: [] },
+        second: Inlines { items: [.Str { text: "one" }] },
+    } }] } }]
+    let task: Vec<Blocks> = [Blocks { items: [.Plain { inlines: Inlines { items: [.Str { text: "☒" }, .Space, .Str { text: "done" }] } }] }]
+    let second: Vec<Block> = [
+        .Para { inlines: Inlines { items: [.Str { text: "two" }] } },
+        .Para { inlines: Inlines { items: [.Str { text: "text" }] } },
+        .BulletList { items: move task },
+    ]
+    let list: Block = .OrderedList { list: Pair {
+        first: ListAttributes { values: Triple { first: 3, second: .LowerAlpha, third: .DefaultDelim } },
+        second: [Blocks { items: move first }, Blocks { items: move second }],
+    } }
+    let quote: Block = .BlockQuote { blocks: Blocks { items: [
+        .Para { inlines: Inlines { items: [.Str { text: "q" }] } },
+        .Para { inlines: Inlines { items: [.Str { text: "r" }] } },
+    ] } }
+    assert doc.blocks == [move list, move quote]
+}
+
+test "read HTML definition lists" {
+    let doc = read_html("<dl><dt>a<dt>b<dd>c<dd><p>d</p></dl><dl><dd>no term</dl>")
+    let term = Inlines { items: [.Str { text: "a" }, .LineBreak, .Str { text: "b" }] }
+    let definitions: Vec<Blocks> = [
+        Blocks { items: [.Plain { inlines: Inlines { items: [.Str { text: "c" }] } }] },
+        Blocks { items: [.Para { inlines: Inlines { items: [.Str { text: "d" }] } }] },
+    ]
+    let list: Block = .DefinitionList { entries: [Pair { first: move term, second: move definitions }] }
+    // Definitions without a term are not a list. Beside one they are a paragraph.
+    let loose: Block = .Para { inlines: Inlines { items: [.Str { text: "no" }, .Space, .Str { text: "term" }] } }
+    assert doc.blocks == [move list, move loose]
+    assert rh_integer(" -12 ") == .Some(-12)
+    assert rh_integer("0x10") == .None
+    assert rh_integer("") == .None
+}
+
+test "read HTML tables" {
+    let doc = read_html("<table id=t><caption>c</caption><col width=25%><col width=3*><tr><th>a<th>b<tr><td align=right rowspan=5>1<td colspan=4 style='color: red; text-align: center'>2</table>")
+    let .Table { table } = doc.blocks[0] else {
+        assert false
+        return
+    }
+    assert table.attr.identifier == "t"
+    assert table.caption.values.second.items == [.Plain { inlines: Inlines { items: [.Str { text: "c" }] } }]
+    assert table.columns.len() == 5
+    assert table.columns[0] == Pair { first: .AlignRight, second: .ColWidth { width: 0.25 } }
+    assert table.columns[1] == Pair { first: .AlignCenter, second: .ColWidth { width: 0.75 } }
+    assert table.columns[4] == Pair { first: .AlignCenter, second: .ColWidthDefault }
+    // The head row is padded to five columns.
+    assert table.head.values.second[0].values.second.len() == 5
+    assert table.head.values.second.len() == 1
+    assert table.bodies.len() == 1 && table.bodies[0].row_header_columns == 0
+    let cells = table.bodies[0].rows[0].values.second
+    assert cells.len() == 2
+    assert cells[0].row_span == 1 && cells[1].col_span == 4
+    assert cells[1].alignment == .AlignCenter
+    assert cells[1].attr.attributes == [Pair { first: "style", second: "color: red" }]
+}
+
+test "read HTML table bodies, row headers and what is not a table" {
+    let doc = read_html("<table><tbody class=b><tr><th>h<th>i<tr><th>r<td>1<tr><th>s<td>2<tfoot><tr><td>f</table><table><caption>c</caption></table>")
+    let .Table { table } = doc.blocks[0] else {
+        assert false
+        return
+    }
+    assert table.head.values.second.is_empty()
+    assert table.bodies[0].attr.classes == ["b"]
+    assert table.bodies[0].head.len() == 1 && table.bodies[0].rows.len() == 2
+    assert table.bodies[0].row_header_columns == 1
+    assert table.foot.values.second.len() == 1
+    // The foot is padded to two columns.
+    assert table.foot.values.second[0].values.second.len() == 2
+    assert doc.blocks[1] == .Plain { inlines: Inlines { items: [.Str { text: "c" }] } }
+    // Text outside the cells is kept by reading no table.
+    let loose = read_html("<table>Important<tr><td>x</td></tr></table>")
+    assert loose.blocks == [
+        .Plain { inlines: Inlines { items: [.Str { text: "Important" }] } },
+        .Plain { inlines: Inlines { items: [.Str { text: "x" }] } },
+    ]
+}
+
+test "read HTML figures" {
+    let doc = read_html("<figure id=f><figcaption>one</figcaption><p>x</p><figcaption>two</figcaption></figure>")
+    let caption: Vec<Block> = [
+        .Plain { inlines: Inlines { items: [.Str { text: "one" }] } },
+        .Plain { inlines: Inlines { items: [.Str { text: "two" }] } },
+    ]
+    assert doc.blocks == [.Figure { figure: Triple {
+        first: Attr { identifier: "f", classes: [], attributes: [] },
+        second: Caption { values: Pair { first: .None, second: Blocks { items: move caption } } },
+        third: Blocks { items: [.Para { inlines: Inlines { items: [.Str { text: "x" }] } }] },
+    } }]
+}
+
+test "read HTML notes at their references" {
+    let doc = read_html("<p>a<a href='#n1' role=doc-noteref><sup>1</sup></a></p><section role=doc-endnotes><hr><ol><li id=n1><p>one</p><p>two<a href='#r1' role=doc-backlink>back</a></p></li></ol></section>")
+    let note: Vec<Block> = [
+        .Para { inlines: Inlines { items: [.Str { text: "one" }] } },
+        .Para { inlines: Inlines { items: [.Str { text: "two" }] } },
+    ]
+    assert doc.blocks == [.Para { inlines: Inlines { items: [.Str { text: "a" }, .Note { blocks: move note }] } }]
+}
+
+test "read what HTML notes leave behind" {
+    // Without a note the reference is an empty note. Outside the notes a
+    // back link is a link, and other content of the section stays.
+    let doc = read_html("<p><a href='#x' role=doc-noteref>1</a><a href='#y' role=doc-backlink>b</a></p><div id=n role=doc-endnotes><p>kept</p><ol><li id=z>unused</li></ol></div>")
+    let .Para { inlines } = doc.blocks[0] else {
+        assert false
+        return
+    }
+    assert inlines.items[0] == .Note { blocks: [] }
+    assert inlines.items[1] is .Link { .. }
+    assert doc.blocks[1] == .Div { division: Pair {
+        first: Attr { identifier: "n", classes: [], attributes: [Pair { first: "role", second: "doc-endnotes" }] },
+        second: Blocks { items: [.Para { inlines: Inlines { items: [.Str { text: "kept" }] } }] },
+    } }
+    assert doc.blocks.len() == 2
+}
+
+test "read an HTML note inside a note" {
+    let doc = read_html("<p><a href='#a' role=doc-noteref>1</a></p><section role=doc-endnotes><ol><li id=a>x<a href='#b' role=doc-noteref>2</a></li><li id=b>y<a href='#a' role=doc-noteref>1</a></li></ol></section>")
+    let last: Vec<Block> = [.Plain { inlines: Inlines { items: [.Str { text: "y" }, .Note { blocks: [] }] } }]
+    let first: Vec<Block> = [.Plain { inlines: Inlines { items: [.Str { text: "x" }, .Note { blocks: move last }] } }]
+    assert doc.blocks == [.Para { inlines: Inlines { items: [.Note { blocks: move first }] } }]
+}

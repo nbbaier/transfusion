@@ -1,0 +1,192 @@
+namespace html5
+
+/// The dump of the body's children, without the `| ` and the body's indent.
+priv fn tb_body(source: str) -> str {
+    let dump = parse(source).dump()
+    let start = (dump.find("|   <body>\n") ?? 0) + 11
+    let body = dump[start..].clone()
+    body.replace("|     ", "").replace("\n", " ").trim().clone()
+}
+
+/// The deepest node of the tree, counting the document as zero, after
+/// checking that every child names its parent.
+priv fn tb_depth(tree: Tree) -> u64 {
+    let deepest: u64 = 0
+    let pending: Vec<u64> = [0]
+    let depths: Vec<u64> = [0]
+    while !pending.is_empty() {
+        let id = pending.pop() ?? 0
+        let depth = depths.pop() ?? 0
+        if depth > deepest { deepest = depth }
+        for child in tree.nodes[id].children {
+            assert tree.nodes[child].parent == id
+            pending.push(child)
+            depths.push(depth + 1)
+        }
+    }
+    deepest
+}
+
+test "html, head and body are implied" {
+    let tree = parse("<!--c--><p class=a id='b'>one")
+    assert tree.dump() == "| <!-- c -->\n| <html>\n|   <head>\n|   <body>\n|     <p>\n|       class=\"a\"\n|       id=\"b\"\n|       \"one\"\n"
+    assert tree.quirks
+    assert tree.left_out.is_empty()
+    let p = tree.child(tree.body(), "p") ?? 0
+    assert tree.attr(p, "id") == .Some("b")
+    assert tree.attr(p, "title") == .None
+    assert tree.text_content(tree.html()) == "one"
+    assert parse("").dump() == "| <html>\n|   <head>\n|   <body>\n"
+}
+
+test "a document with all its tags" {
+    let tree = parse("<!DOCTYPE html>\n<html lang=en>\n<head>\n<meta charset=utf-8>\n<title>T &amp; t</title>\n</head>\n<body>\n<p>x</p>\n</body>\n</html>\n")
+    assert !tree.quirks
+    assert tree.attr(tree.html(), "lang") == .Some("en")
+    assert tree.text_content(tree.child(tree.head(), "title") ?? 0) == "T & t"
+    assert tree.text_content(tree.body()) == "\nx\n\n\n"
+    assert tree.left_out.is_empty()
+}
+
+test "end tags are implied" {
+    assert tb_body("<p>one<p>two") == "<p>   \"one\" <p>   \"two\""
+    assert tb_body("<ul><li>a<li>b</ul>c") == "<ul>   <li>     \"a\"   <li>     \"b\" \"c\""
+    assert tb_body("<dl><dt>a<dd>b<dt>c</dl>") == "<dl>   <dt>     \"a\"   <dd>     \"b\"   <dt>     \"c\""
+    assert tb_body("<select><option>a<option>b</select>") == "<select>   <option>     \"a\"   <option>     \"b\""
+    assert tb_body("<p>a<div>b</div>") == "<p>   \"a\" <div>   \"b\""
+    assert tb_body("<p>a<h1>b<h2>c") == "<p>   \"a\" <h1>   \"b\" <h2>   \"c\""
+}
+
+test "table sections, rows and cells are implied" {
+    let table = tb_body("<table><tr><td>a<td>b<tr><th>c</table>d")
+    assert table == "<table>   <tbody>     <tr>       <td>         \"a\"       <td>         \"b\"     <tr>       <th>         \"c\" \"d\""
+    let sections = tb_body("<table><caption>t<thead><tr><th>h<tbody><tr><td>x<tfoot><tr><td>f</table>")
+    assert sections == "<table>   <caption>     \"t\"   <thead>     <tr>       <th>         \"h\"   <tbody>     <tr>       <td>         \"x\"   <tfoot>     <tr>       <td>         \"f\""
+    assert tb_body("<table><col><tr><td><p>a</table>") == "<table>   <colgroup>     <col>   <tbody>     <tr>       <td>         <p>           \"a\""
+    assert parse("<table><tr><td>a<td>b<tr><th>c</table>d").left_out.is_empty()
+}
+
+test "void elements take no children" {
+    assert tb_body("a<br>b<img src=x>c<hr>d<input>e</br>f") == "\"a\" <br> \"b\" <img>   src=\"x\" \"c\" <hr> \"d\" <input> \"e\" <br> \"f\""
+    assert tb_body("<p>a<wbr/>b</p>") == "<p>   \"a\"   <wbr>   \"b\""
+    assert tb_body("<div/>a") == "<div>   \"a\""
+}
+
+test "raw text and RCDATA elements hold text" {
+    let tree = parse("<title>a<b>&lt;</title><style>p > a { }</style><script>if (a<b) \"</p>\"</script><body><textarea>\n<p>&amp;</textarea><pre>\n\nx</pre><xmp><i></xmp>")
+    assert tree.text_content(tree.child(tree.head(), "title") ?? 0) == "a<b><"
+    assert tree.text_content(tree.child(tree.head(), "style") ?? 0) == "p > a { }"
+    assert tree.text_content(tree.child(tree.head(), "script") ?? 0) == "if (a<b) \"</p>\""
+    assert tree.text_content(tree.child(tree.body(), "textarea") ?? 0) == "<p>&"
+    assert tree.text_content(tree.child(tree.body(), "pre") ?? 0) == "\nx"
+    assert tree.text_content(tree.child(tree.body(), "xmp") ?? 0) == "<i>"
+    assert tree.nodes[tree.body()].children.len() == 3
+    assert tb_body("<plaintext></plaintext><p>") == "<plaintext>   \"</plaintext><p>\""
+}
+
+test "a stray end tag is ignored and open elements close at the end" {
+    assert tb_body("a</div>b</span></li></td></table>c") == "\"abc\""
+    assert tb_body("<div><span>a</div>b") == "<div>   <span>     \"a\" \"b\""
+    assert tb_body("<div><em>a") == "<div>   <em>     \"a\""
+    assert tb_body("a</p>b") == "\"a\" <p> \"b\""
+    assert tb_body("</body>a</html>b<!--c-->") == "\"ab\" <!-- c -->"
+}
+
+test "content after the head or before the body finds its place" {
+    assert parse("<head></head><meta name=a><p>x").dump() == "| <html>\n|   <head>\n|     <meta>\n|       name=\"a\"\n|   <body>\n|     <p>\n|       \"x\"\n"
+    assert parse("<html a=1><body b=2><html a=3 c=4><body d=5>").dump() == "| <html>\n|   a=\"1\"\n|   c=\"4\"\n|   <head>\n|   <body>\n|     b=\"2\"\n|     d=\"5\"\n"
+    assert parse("<?xml version=\"1.0\"?><!DOCTYPE html><?pi x?>").dump() == "| <!-- ?xml version=\"1.0\"? -->\n| <!DOCTYPE html>\n| <?pi x?>\n| <html>\n|   <head>\n|   <body>\n"
+}
+
+test "formatting elements close in order without rearranging" {
+    let plain = parse("<p><b>a<i>b</i>c</b>d</p>")
+    assert plain.left_out.is_empty()
+    // The standard gives `y` a new `b`. The builder leaves it plain and says so.
+    let reopened = parse("<p><b>x<p>y")
+    assert tb_body("<p><b>x<p>y") == "<p>   <b>     \"x\" <p>   \"y\""
+    assert reopened.left_out == [Rule.Reconstruction]
+    // The standard moves the `p` out of the `b`. The builder closes both.
+    assert tb_body("<b><p>x</b>y") == "<b>   <p>     \"x\" \"y\""
+    assert parse("<b><p>x</b>y").left_out == [Rule.AdoptionAgency]
+    assert tb_body("<a href=1>a<a href=2>b") == "<a>   href=\"1\"   \"a\" <a>   href=\"2\"   \"b\""
+}
+
+test "the rules that are left out are recorded" {
+    assert tb_body("<table>a<tr><td>b</table>") == "<table>   \"a\"   <tbody>     <tr>       <td>         \"b\""
+    assert parse("<table>a<tr><td>b</table>").left_out == [Rule.FosterParenting]
+    assert tb_body("<template><p>a</template>b") == "\"b\""
+    assert parse("<template><p>a</template>b").dump().contains("|     <template>\n|       <p>\n|         \"a\"\n")
+    assert parse("<template><p>a</template>b").left_out == [Rule.Template]
+    assert tb_body("<p><svg viewBox=1><circle/><title>t<b>u</b></title></svg><math><mi>x</mi></math>") == "<p>   <svg svg>     viewbox=\"1\"     <svg circle>     <svg title>       \"t\"       <b>         \"u\"   <math math>     <math mi>       \"x\""
+    assert parse("<svg></svg>").left_out == [Rule.ForeignContent]
+    assert tb_body("<frameset><frame></frameset>a") == "\"a\""
+    assert parse("<frameset>").left_out == [Rule.Frameset]
+}
+
+test "an end tag at the depth limit keeps the body open" {
+    let source = ""
+    for _ in 0..MAX_DEPTH { source.push("<div>") }
+    source.push("</p>tail")
+    let tree = parse(source)
+    assert tree.text_content(tree.body()) == "tail"
+    let cells = ""
+    for _ in 0..MAX_DEPTH { cells.push("<div>") }
+    cells.push("<table><tr><td>x</td></tr></table>tail")
+    let table = parse(cells)
+    assert table.text_content(table.body()) == "xtail"
+    // Raw text that is not opened does not close the element around it.
+    let raw = ""
+    for _ in 0..MAX_DEPTH - 2 { raw.push("<div>") }
+    raw.push("<textarea>x</textarea>tail")
+    let text = parse(raw)
+    let inner = text.nodes[text.nodes.len() - 1].parent
+    assert text.nodes[text.nodes.len() - 1].text == "xtail"
+    assert text.is_element(inner, "div")
+}
+
+test "nesting past the depth limit stays flat" {
+    let source = ""
+    for _ in 0..MAX_DEPTH * 4 { source.push("<div><b>") }
+    source.push("x")
+    for _ in 0..MAX_DEPTH * 4 { source.push("</b></div>") }
+    let tree = parse(source)
+    assert tb_depth(tree) == MAX_DEPTH + 1
+    assert tree.text_content(0) == "x"
+    assert tree.left_out.contains(Rule.DepthLimit)
+    assert tree.dump().len() > 0
+    let lists = ""
+    for _ in 0..100000 { lists.push("<ul><li><table><td><a><i>") }
+    assert tb_depth(parse(lists)) <= MAX_DEPTH + 1
+    let unclosed = ""
+    for _ in 0..100000 { unclosed.push("<p><b x>a</p>") }
+    assert tb_depth(parse(unclosed)) == 5
+}
+
+test "every truncation of a document builds a tree" {
+    let source = "<!DOCTYPE html><html><head><title>a</title><style>b</style></head><body><p>a<b>b<table><caption>c<colgroup><col><thead><tr><th>d<tbody><tr><td>e<select><option>f</select></table><ul><li>g<svg><desc><p>h</svg><math><mi>i</math><template><td>j</template><pre>\nk</pre><textarea>l</textarea><!--m--><?n o?></body></html>"
+    for end in 0..source.len() + 1 {
+        let tree = parse(source[0..end])
+        assert tb_depth(tree) >= 2
+        assert tree.head() != 0 && tree.body() != 0
+    }
+}
+
+test "arbitrary tag soup builds a tree" (seed: u64) {
+    let pieces: [str; 48] = [
+        "<html>", "<head>", "<body>", "<p>", "</p>", "<b>", "</b>", "<i>", "<a>", "</a>", "<div>", "</div>", "<ul>", "<li>",
+        "</ul>", "<table>", "</table>", "<tr>", "<td>", "<th>", "</td>", "<caption>", "<colgroup>", "<col>", "<tbody>",
+        "</tbody>", "<select>", "<option>", "</select>", "<template>", "</template>", "<svg>", "</svg>", "<math>", "<mi>",
+        "<desc>", "<title>", "</title>", "<script>", "</script>", "<textarea>", "<frameset>", "<form>", "</form>", "<br>",
+        "text", " ", "<!--c-->",
+    ]
+    let state = seed
+    let source = ""
+    for _ in 0..600 {
+        state = tk_step(state)
+        source.push(pieces[(state >> 33) % pieces.len()])
+    }
+    let tree = parse(source)
+    assert tb_depth(tree) <= MAX_DEPTH + 1
+    assert tree.head() != 0 && tree.body() != 0
+    assert tree.dump().len() > 0
+}
