@@ -227,6 +227,29 @@ test "a long line gives a pipe table column widths" {
     assert table.columns[1].second == .ColWidth { width: 0.75 }
 }
 
+test "read Pandoc Markdown without an extension" {
+    assert markdown_extensions().len() == 47
+    let options = markdown_options()
+    options.disabled = ["smart", "strikeout", "subscript"]
+    let doc = read_markdown_with("\"a\" ~~b~~ ~c~\n", options) catch {
+        MacroLoop { .. } => Document { version: [1, 24], meta: Map.new(), blocks: [] },
+        BadMetadata { .. } => Document { version: [1, 24], meta: Map.new(), blocks: [] },
+    }
+    let expected: Vec<Inline> = [.Str { text: "\"a\"" }, .Space, .Str { text: "~~b~~" }, .Space, .Str { text: "~c~" }]
+    assert doc.blocks == [.Para { inlines: Inlines { items: move expected } }]
+    // A name that is no extension changes nothing.
+    options.disabled = ["nothing"]
+    let same = read_markdown_with("\"a\"\n", options) catch {
+        MacroLoop { .. } => Document { version: [1, 24], meta: Map.new(), blocks: [] },
+        BadMetadata { .. } => Document { version: [1, 24], meta: Map.new(), blocks: [] },
+    }
+    let .Para { inlines } = same.blocks[0] else {
+        assert false
+        return
+    }
+    assert inlines.items[0] is .Quoted { .. }
+}
+
 test "read metadata in Pandoc Markdown" {
     let doc = read_text("% T\n% A; B\n\n---\ntitle: U *v*\nflag: true\ncount: 1.50\ntext: |\n  x\nskip_: y\n---\n\nbody\n")
     assert doc.blocks == [.Para { inlines: Inlines { items: [.Str { text: "body" }] } }]

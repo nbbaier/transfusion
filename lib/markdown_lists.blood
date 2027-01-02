@@ -126,6 +126,22 @@ priv fn ordered_start(mut p: Markdown, expected: Option<Marker>) -> Option<Marke
         // `p. 5` is a page number.
         let page = peek(p, 0) == 'p' && peek(p, 1) == '.' && is_blank_char(peek(p, 2)) && is_digit(peek(p, 3))
         if !page {
+            // Without fancy lists, a number and a full stop mark an item
+            // of any list.
+            if !p.x.fancy_lists {
+                let here = p.at
+                p.example_read = false
+                if decimal_number(mut p) is .Some(found) {
+                    if peek(p, 0) == '.' {
+                        p.at += 1
+                        if after_marker(mut p) { return .Some(Marker { number: found.first, style: .DefaultStyle, delim: .DefaultDelim }) }
+                    }
+                    // Pandoc tries nothing else once it has read digits.
+                    p.at = start
+                    return .None
+                }
+                p.at = here
+            }
             let found = if expected is .Some(list) { expected_marker(mut p, list) } else { any_marker(mut p) }
             if found is .Some(marker) {
                 let space = peek(p, 0) == ' '
@@ -397,9 +413,11 @@ priv fn list_item(mut p: Markdown, expected: Option<Marker>, definition: bool) -
     let example = false
     if definition {
         if !definition_start(mut p) { return .None }
-    } else if expected is .Some(_) {
-        let .Some(marker) = ordered_start(mut p, expected) else { return .None }
-        example = marker.style == .Example
+    } else if expected is .Some(list) {
+        let .Some(_) = ordered_start(mut p, expected) else { return .None }
+        // The list's style counts: without fancy lists, a plain number
+        // can mark an item of an example list.
+        example = list.style == .Example
     } else if !bullet_start(mut p) {
         return .None
     }
@@ -489,6 +507,9 @@ priv fn ordered_list(mut p: Markdown) -> Option<Block> {
     let .Some(first) = ordered_start(mut p, .None) else { return .None }
     p.at = start
     if p.in_list && first.number != 1 { return .None }
+    let plain = (first.style == .DefaultStyle || first.style == .Decimal || first.style == .Example) && (first.delim == .DefaultDelim || first.delim == .Period)
+    if (!plain && !p.x.fancy_lists) || (first.style == .Example && !p.x.example_lists) { return .None }
+    if first.style != .Example && !p.x.startnum { first.number = 1 }
     let items: Vec<Blocks> = []
     loop {
         let .Some(item) = list_item(mut p, .Some(first), false) else { break }

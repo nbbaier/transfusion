@@ -114,7 +114,7 @@ priv fn bracket_end(mut p: Markdown) -> Option<u64> {
                 let end = raw_tex_inline_end(mut p)
                 p.at = if end > p.at { end } else { p.at + 1 }
             }
-        } else if c == '$' {
+        } else if c == '$' && p.x.tex_math_dollars {
             if !skip_math(mut p) { p.at += 1 }
         } else if c == '`' {
             if code_span(mut p) is .None { p.at += 1 }
@@ -145,7 +145,7 @@ priv struct Label {
 // `[text]`, read as inlines.
 priv fn reference(mut p: Markdown) -> Option<Label> {
     let from = p.at
-    if note_marker_end(p, from) is .Some(_) { return .None }
+    if p.x.footnotes && note_marker_end(p, from) is .Some(_) { return .None }
     let .Some(to) = bracket_end(mut p) else { return .None }
     if !may_nest(p) { return .None }
     let inlines = trimmed_inlines(inlines_between(mut p, from + 1, to - 1, false))
@@ -474,7 +474,7 @@ priv fn markdown_link(mut p: Markdown) -> Option<Inline> {
     p.note_number = number
     let .Some(label) = read else { return .None }
     if link_target(mut p) is .Some(target) {
-        let attr = markdown_attributes(mut p) ?? no_attr()
+        let attr = link_attributes(mut p) ?? no_attr()
         return .Some(.Link { content: Triple { first: move attr, second: Inlines { items: label.inlines.clone() }, third: move target } })
     }
     if reference_link(mut p, label, false) is .Some(link) { return .Some(move link) }
@@ -495,13 +495,18 @@ priv fn markdown_image(mut p: Markdown) -> Option<Inline> {
         return .None
     }
     if link_target(mut p) is .Some(target) {
-        let attr = markdown_attributes(mut p) ?? no_attr()
+        let attr = link_attributes(mut p) ?? no_attr()
         return .Some(.Image { content: Triple { first: move attr, second: Inlines { items: label.inlines.clone() }, third: move target } })
     }
     if reference_link(mut p, label, true) is .Some(image) { return .Some(move image) }
     p.at = start
     p.last_word_end = word
     .None
+}
+
+// Attributes after a link, an image or a link definition.
+priv fn link_attributes(mut p: Markdown) -> Option<Attr> {
+    if p.x.link_attributes { markdown_attributes(mut p) } else { .None }
 }
 
 // A link whose address is defined elsewhere. The definition may come
@@ -513,7 +518,7 @@ priv fn reference_link(mut p: Markdown, label: Label, image: bool) -> Option<Inl
         // Brackets that are a citation are no key for this link.
         let number = p.note_number
         let word = p.last_word_end
-        let cited = normal_cite(mut p) is .Some(_)
+        let cited = p.x.citations && normal_cite(mut p) is .Some(_)
         p.at = from
         p.note_number = number
         p.last_word_end = word
@@ -521,7 +526,11 @@ priv fn reference_link(mut p: Markdown, label: Label, image: bool) -> Option<Inl
             if reference(mut p) is .Some(second) { to = second.to }
         }
     }
-    let attr = markdown_attributes(mut p) ?? no_attr()
+    if to == from && !p.x.shortcut_reference_links {
+        p.at = from
+        return .None
+    }
+    let attr = link_attributes(mut p) ?? no_attr()
     let after = p.at
     let own = to == from || to == from + 2
     let key = if own { link_key(template_text(p.chars[label.from..label.to])) } else { link_key(template_text(p.chars[from..to])) }
@@ -546,7 +555,7 @@ priv fn reference_link(mut p: Markdown, label: Label, image: bool) -> Option<Inl
 priv fn bracketed_span(mut p: Markdown) -> Option<Inline> {
     let start = p.at
     let word = p.last_word_end
-    if note_marker_end(p, start) is .Some(_) { return .None }
+    if p.x.footnotes && note_marker_end(p, start) is .Some(_) { return .None }
     let .Some(end) = bracket_end(mut p) else { return .None }
     if end >= p.chars.len() || p.chars[end] != '{' || !may_nest(p) { return .None }
     let inner = inlines_between(mut p, start + 1, end - 1, false)
@@ -638,7 +647,7 @@ priv fn autolink(mut p: Markdown) -> Option<Inline> {
     }
     let extra = from_entities(mut p, template_text(p.chars[from..p.at]))
     p.at += 1
-    let attr = markdown_attributes(mut p) ?? Attr { identifier: "", classes: [class], attributes: [] }
+    let attr = link_attributes(mut p) ?? Attr { identifier: "", classes: [class], attributes: [] }
     let text = "${found.first}$extra"
     let target = Pair { first: "${found.second}${escape_uri(extra)}", second: "" }
     let items: Vec<Inline> = [.Str { text: move text }]
@@ -783,7 +792,7 @@ priv fn reference_key(mut p: Markdown) -> bool {
     }
     // Brackets that are a citation define no link.
     let number = p.note_number
-    let cited = normal_cite(mut p) is .Some(_)
+    let cited = p.x.citations && normal_cite(mut p) is .Some(_)
     p.note_number = number
     if cited {
         p.at = start
@@ -814,7 +823,7 @@ priv fn reference_key(mut p: Markdown) -> bool {
             if peek(p, 0) == '\n' { p.at += 1 }
             skip_spaces(mut p)
             let attr = no_attr()
-            if markdown_attributes(mut p) is .Some(found) {
+            if link_attributes(mut p) is .Some(found) {
                 attr = move found
             } else {
                 p.at = here
@@ -855,7 +864,7 @@ priv fn key_address(mut p: Markdown) -> str {
         let here = p.at
         skip_spaces(mut p)
         let after = p.at
-        let stops = key_title(mut p) is .Some(_) || markdown_attributes(mut p) is .Some(_) || at_reference(mut p)
+        let stops = key_title(mut p) is .Some(_) || link_attributes(mut p) is .Some(_) || at_reference(mut p)
         p.at = after
         let word = ""
         if !stops {

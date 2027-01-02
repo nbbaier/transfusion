@@ -90,7 +90,7 @@ priv fn html_attr(tag: HtmlTag) -> Attr {
 
 // `<div>` with blocks of Markdown in it, up to `</div>` or the end.
 priv fn html_div(mut p: Markdown, mut blocks: Vec<Block>) -> bool {
-    if p.depth >= MARKDOWN_DEPTH { return false }
+    if p.depth >= MARKDOWN_DEPTH || !p.x.native_divs { return false }
     let .Some(tag) = html_tag(mut p, p.at) else { return false }
     if tag.kind != HTML_OPEN || tag.name != "div" { return false }
     p.at = tag.end
@@ -111,7 +111,7 @@ priv fn html_div(mut p: Markdown, mut blocks: Vec<Block>) -> bool {
 //     :::
 priv fn fenced_div(mut p: Markdown, mut blocks: Vec<Block>) -> bool {
     let start = p.at
-    if p.depth >= MARKDOWN_DEPTH || peek(p, 0) != ':' || peek(p, 1) != ':' || peek(p, 2) != ':' { return false }
+    if p.depth >= MARKDOWN_DEPTH || !p.x.fenced_divs || peek(p, 0) != ':' || peek(p, 1) != ':' || peek(p, 2) != ':' { return false }
     while peek(p, 0) == ':' { p.at += 1 }
     skip_spaces(mut p)
     let attr = Attr { identifier: "", classes: [], attributes: [] }
@@ -186,6 +186,7 @@ priv fn strict_html_block(mut p: Markdown, mut blocks: Vec<Block>) -> bool {
 // tags are raw HTML and what is between them is Markdown.
 priv fn html_block(mut p: Markdown, mut blocks: Vec<Block>) -> bool {
     let start = p.at
+    if !p.x.raw_html { return false }
     let .Some(tag) = html_tag(mut p, start) else { return strict_html_block(mut p, mut blocks) }
     if !is_block_tag(tag) { return false }
     if tag.kind != HTML_OPEN {
@@ -201,6 +202,14 @@ priv fn html_block(mut p: Markdown, mut blocks: Vec<Block>) -> bool {
             blocks.push(raw_html_block(template_text(p.chars[start..end])))
             return true
         }
+    }
+    if !p.x.markdown_in_html_blocks {
+        if strict_html_block(mut p, mut blocks) { return true }
+        p.at = tag.end
+        blocks.push(raw_html_block(template_text(p.chars[start..tag.end])))
+        skip_spaces(mut p)
+        blank_lines(mut p)
+        return true
     }
     let raw = template_text(p.chars[start..tag.end])
     p.at = tag.end
@@ -240,7 +249,7 @@ priv fn html_block(mut p: Markdown, mut blocks: Vec<Block>) -> bool {
 priv fn html_span(mut p: Markdown) -> Option<Inline> {
     let start = p.at
     let key = memo_key(p, start, 8)
-    if !may_nest(p) { return .None }
+    if !may_nest(p) || !p.x.native_spans { return .None }
     if p.failed.contains(key) {
         p.span_failed = start
         p.span_chunk = p.chunk
@@ -292,7 +301,9 @@ priv fn html_span(mut p: Markdown) -> Option<Inline> {
 
 // A tag among inlines.
 priv fn raw_html_inline_end(mut p: Markdown) -> Option<u64> {
+    if !p.x.raw_html { return .None }
     let .Some(tag) = html_tag(mut p, p.at) else { return .None }
+    if !p.x.markdown_in_html_blocks { return .Some(tag.end) }
     if !is_inline_tag(tag) { return .None }
     if tag.kind == HTML_CLOSE && tag.name == p.html_block { return .None }
     .Some(tag.end)
@@ -311,6 +322,11 @@ priv fn html_inline(mut p: Markdown, mut out: Vec<Inline>) -> bool {
     if raw_html_inline_end(mut p) is .Some(end) {
         add_inline(mut out, .RawInline { content: Pair { first: "html", second: template_text(p.chars[p.at..end]) } })
         p.at = end
+        return true
+    }
+    if !p.x.raw_html {
+        p.at += 1
+        add_inline(mut out, .Str { text: "<" })
         return true
     }
     if html_tag(mut p, p.at) is .Some(tag) {

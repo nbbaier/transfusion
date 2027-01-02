@@ -8,8 +8,8 @@ priv fn resolved_blocks(p: Markdown, move blocks: Vec<Block>) -> Vec<Block> {
     // nesting costs nothing.
     for block in move blocks {
         match move block {
-            .Para { inlines } => out.push(figure_or(resolved_text(p, inlines.items), true)),
-            .Plain { inlines } => out.push(figure_or(resolved_text(p, inlines.items), false)),
+            .Para { inlines } => out.push(figure_or(resolved_text(p, inlines.items), true, p.x.implicit_figures)),
+            .Plain { inlines } => out.push(figure_or(resolved_text(p, inlines.items), false, p.x.implicit_figures)),
             .Header { heading } => out.push(.Header {
                 heading: Triple { first: heading.first, second: heading.second.clone(), third: Inlines { items: resolved_text(p, heading.third.items) } },
             }),
@@ -52,7 +52,7 @@ priv fn resolved_blocks(p: Markdown, move blocks: Vec<Block>) -> Vec<Block> {
 priv fn resolved_items(p: Markdown, move items: Vec<Blocks>) -> Vec<Blocks> {
     let out: Vec<Blocks> = []
     for item in move items {
-        out.push(Blocks { items: with_check_box(resolved_blocks(p, move item.items)) })
+        out.push(Blocks { items: if p.x.task_lists { with_check_box(resolved_blocks(p, move item.items)) } else { resolved_blocks(p, move item.items) } })
     }
     compact_items(move out)
 }
@@ -204,8 +204,8 @@ priv fn combined_attr(own: Attr, defined: Attr) -> Attr {
 
 // A paragraph that is one image with a description is a figure, with the
 // description as its caption.
-priv fn figure_or(move items: Vec<Inline>, paragraph: bool) -> Block {
-    if items.len() == 1 {
+priv fn figure_or(move items: Vec<Inline>, paragraph: bool, figures: bool) -> Block {
+    if figures && items.len() == 1 {
         if items[0] is .Image { content } {
             if !content.second.items.is_empty() { return implicit_figure(content.first, content.second, content.third) }
         }
