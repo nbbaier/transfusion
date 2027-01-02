@@ -81,7 +81,7 @@ priv fn latex_setup(meta: Map<str, MetaValue>, variables: TemplateValue, mut sta
                 meta_stringified(value, mut text)
                 text
             }
-            .None => "article",
+            .None => if state.top_level is .Chapter || state.top_level is .Part { "book" } else { "article" },
         },
     }
     if CHAPTER_CLASSES.contains(" $class ") { state.chapters = true }
@@ -292,13 +292,15 @@ priv fn latex_overrides(variables: Filling, fields: Filling) -> Filling {
 }
 
 // The writer's variables. A field or variable of the same name wins.
-priv fn latex_defaults(doc: Document, class: str, state: Latex, variables: Filling, fields: Filling) -> Filling {
+priv fn latex_defaults(doc: Document, class: str, state: Latex, variables: Filling, fields: Filling, options: WriterOptions) -> Filling {
     let meta = doc.meta
     let used = state.used
     let names: Vec<str> = []
     let values: Vec<Filling> = []
-    for name in ["toc", "lof", "lot"] { set_filling(mut names, mut values, name, .Bool { value: false }) }
-    set_filling(mut names, mut values, "toc-depth", simple(if state.chapters { "2" } else { "3" }))
+    set_filling(mut names, mut values, "toc", .Bool { value: options.toc })
+    for name in ["lof", "lot"] { set_filling(mut names, mut values, name, .Bool { value: false }) }
+    // LaTeX counts a chapter as level zero.
+    set_filling(mut names, mut values, "toc-depth", simple("${options.toc_depth - if state.chapters { 1 } else { 0 }}"))
     let title = escape_latex(meta_text(meta, "title"), .Words).replace(",", "{,}")
     set_filling(mut names, mut values, "title-meta", simple(title))
     let subtitle = match meta_field(meta, "subtitle") {
@@ -330,7 +332,7 @@ priv fn latex_defaults(doc: Document, class: str, state: Latex, variables: Filli
     set_filling(mut names, mut values, "cancel", .Bool { value: used.cancel })
     set_filling(mut names, mut values, "strikeout", .Bool { value: used.strikeout })
     set_filling(mut names, mut values, "url", .Bool { value: used.url })
-    set_filling(mut names, mut values, "numbersections", .Bool { value: false })
+    set_filling(mut names, mut values, "numbersections", .Bool { value: options.number_sections })
     set_filling(mut names, mut values, "lhs", .Bool { value: false })
     set_filling(mut names, mut values, "graphics", .Bool { value: used.graphics })
     set_filling(mut names, mut values, "subfigure", .Bool { value: used.subfigure })

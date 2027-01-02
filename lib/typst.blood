@@ -4,12 +4,12 @@ namespace transfusion
 /// does without a template or line wrapping. Raw Typst passes through. Math
 /// keeps its TeX source in a raw element.
 pub fn render_typst(doc: Document) -> str {
-    render_typst_with(doc, WriterOptions { mathjax: MATHJAX_URL, wrap: .None, columns: 0 })
+    render_typst_with(doc, unwrapped_options())
 }
 
 /// Like `render_typst`, with Pandoc's line wrapping.
 pub fn render_typst_with(doc: Document, options: WriterOptions) -> str {
-    let state = Typst { term: false, preserve: options.wrap is .Preserve }
+    let state = new_typst(options)
     let text = render_layout_within(typst_blocks(doc.blocks, mut state), line_length(options))
     if !text.ends_with("\n") { text.push("\n") }
     text
@@ -21,6 +21,14 @@ priv struct Typst {
     term: bool,
     // Whether a soft break stays a line break.
     preserve: bool,
+    // The settings of the last bibliography division, for the template.
+    csl: bool,
+    csl_hanging: bool,
+    csl_spacing: Option<i64>,
+}
+
+priv fn new_typst(options: WriterOptions) -> Typst {
+    Typst { term: false, preserve: options.wrap is .Preserve, csl: false, csl_hanging: false, csl_spacing: .None }
 }
 
 priv fn typst_blocks(blocks: [Block], mut state: Typst) -> Vec<Piece> {
@@ -257,6 +265,14 @@ priv fn typst_division(attr: Attr, blocks: [Block], mut state: Typst) -> Vec<Pie
                 lay_below(mut doc, typst_blocks(blocks[1..blocks.len()], mut state))
                 return doc
             }
+        }
+    }
+    if attr.classes.contains("csl-bib-body") {
+        state.csl = true
+        state.csl_hanging = attr.classes.contains("hanging-indent")
+        state.csl_spacing = match attribute_value(attr, "entry-spacing") {
+            .Some(text) => (try std.num.parse_i64(text)).ok(),
+            .None => .None,
         }
     }
     let attrs = typst_attrs(attr)

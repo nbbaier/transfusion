@@ -104,7 +104,12 @@ priv fn render_section_division(attr: Attr, blocks: [Block], mut html: str, mut 
     for i in 1..attr.classes.len() { classes.push(attr.classes[i].clone()) }
     let own = heading.second
     let named = !own.identifier.is_empty() && !attr.identifier.is_empty() && own.identifier != attr.identifier
-    if named || own.classes != classes || !same_attributes(own.attributes, attr.attributes) {
+    if notes.section_divs || named || own.classes != classes || !same_attributes(own.attributes, attr.attributes) {
+        if notes.section_divs {
+            let levelled: Vec<str> = ["level${heading.first}"]
+            levelled.append_move(move classes)
+            classes = move levelled
+        }
         let section = Attr { identifier: attr.identifier.clone(), classes: move classes, attributes: attr.attributes.clone() }
         html.push("<section${html_attrs(section)}>\n")
         render_heading(heading, "", mut html, mut notes)

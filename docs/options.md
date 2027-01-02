@@ -18,7 +18,7 @@ prints the same list.
 | `-f`, `-r`, `--from`, `--read` | `json`, `commonmark`, `gfm` or [`html`](html-reader.md). Format extensions such as `gfm+emoji` are not read yet |
 | `-t`, `-w`, `--to`, `--write` | `json`, `html` (or `html5`), `latex` or `typst` |
 | `-o`, `--output` | A file, or `-` for standard output |
-| `-s`, `--standalone` | A complete HTML page or LaTeX document from Pandoc's default template. See [Standalone pages](templates.md#standalone-pages). Typst is not supported yet |
+| `-s`, `--standalone` | A complete HTML page, LaTeX document or Typst document from Pandoc's default template. See [Standalone pages](templates.md#standalone-pages) |
 | `--template` | See [Templates](templates.md) |
 | `-D`, `--print-default-template` | Prints the built-in template for `html`, `latex` or `typst` |
 | `-c`, `--css` | A style sheet to link. Repeat it for more. The default styles are then left out |
@@ -30,12 +30,19 @@ prints the same list.
 | `-V`, `--variable` | The same forms |
 | `--wrap` | `auto` breaks lines at spaces and is the default. `none` writes each paragraph on one line. `preserve` keeps the line breaks of the source |
 | `--columns` | The line length for `--wrap=auto`. 72 unless set |
+| `--toc`, `--table-of-contents` | A table of contents in a standalone document. HTML gets a list of links. LaTeX and Typst ask the engine for one |
+| `--toc-depth` | The deepest heading level listed, 1 to 6. 3 unless set |
+| `-N`, `--number-sections` | Numbers headings. `unnumbered` headings are left out |
+| `--number-offset` | The numbers before the first headings, for HTML, as in `--number-offset=1,4`. Implies `-N` |
+| `--section-divs` | Wraps each HTML section in a `section` element |
+| `--top-level-division` | Whether a level-one heading is a `section`, `chapter` or `part` in LaTeX |
+| `--shift-heading-level-by` | Moves every heading by a number of levels. A heading that opens the document and would rise above level one becomes the title. Any other becomes a paragraph |
 | `--list-input-formats`, `--list-output-formats` | The formats that work today |
 | `--quiet` | Hides warnings |
 | `--verbose` | Accepted. There is nothing more to report yet |
 | `--fail-if-warnings` | Exits with 3 and writes nothing when there was a warning |
 | `-v`, `--version`, `-h`, `--help` | |
-| `--promote-headings` | Transfusion's own. Raises every heading by one level |
+| `--promote-headings` | Transfusion's own. Raises every heading by one level and leaves level one alone |
 
 A value follows its option after a space or `=`, or directly after a
 short option, as in `-thtml`. Long options are not abbreviated: write
@@ -69,8 +76,6 @@ planned in the [roadmap](roadmap.md).
 
 | Option | Milestone |
 | --- | --- |
-| `-s` for Typst | v0.6 |
-| `--toc`, `--toc-depth`, `-N`, `--number-sections`, `--number-offset`, `--shift-heading-level-by`, `--section-divs`, `--top-level-division` | v0.6 |
 | `--eol` | v0.6 |
 | `--metadata-file`, `--tab-stop`, `-p`, `--preserve-tabs`, `--file-scope`, format extensions | v0.7 |
 | `--mathml`, `--katex`, the other values of `--math-method` | v0.8 |
