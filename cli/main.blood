@@ -69,9 +69,8 @@ priv fn file_extension(path: str) -> str {
     file[(file.rfind(".") ?? file.len())..file.len()].clone()
 }
 
-// Without `-f`, the first input with a known extension decides. Pandoc
-// reads Markdown files as `markdown`. Transfusion reads only part of that
-// grammar so far, so they are read as `gfm` until the reader is complete.
+// Without `-f`, the first input with a known extension decides. A
+// Markdown file is read as Pandoc's Markdown, as in Pandoc.
 priv fn input_format(mut options: Options) -> str fails { Failure } {
     let extensions: Vec<str> = []
     let named = false
@@ -79,17 +78,16 @@ priv fn input_format(mut options: Options) -> str fails { Failure } {
         if input == "-" { continue }
         named = true
         let format = extension_format(input)
-        if format == "json" || format == "html" { return format }
-        if format == "markdown" { return "gfm" }
+        if format == "json" || format == "html" || format == "markdown" { return format }
         if !format.is_empty() { fail Failure { code: 21, message: "Cannot read $format yet: $input" } }
         extensions.push(file_extension(input))
     }
     // No input at all is a filter's JSON. Standard input named with `-` is
     // Markdown, as in Pandoc.
     if options.inputs.is_empty() { return "json" }
-    if !named { return "gfm" }
-    options.warnings.push("[WARNING] Could not deduce format from file extension ${std.text.join(extensions, " or ")}\n  Defaulting to gfm")
-    "gfm"
+    if !named { return "markdown" }
+    options.warnings.push("[WARNING] Could not deduce format from file extension ${std.text.join(extensions, " or ")}\n  Defaulting to markdown")
+    "markdown"
 }
 
 // Without `-t`, the output file's extension decides. Files are converted

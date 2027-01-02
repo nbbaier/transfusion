@@ -114,7 +114,7 @@ class Options(Workspace):
                 self.assertEqual((result.returncode, result.stdout, result.stderr), (0, b"<p>tea</p>\n", b""))
 
     def test_warnings(self):
-        warning = b"[WARNING] Could not deduce format from file extension .unknown\n  Defaulting to gfm\n"
+        warning = b"[WARNING] Could not deduce format from file extension .unknown\n  Defaulting to markdown\n"
         result = self.run_tool("tea.unknown", "-t", "html")
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, b"<p>tea</p>\n", warning))
         result = self.run_tool("--quiet", "tea.unknown", "-t", "html")

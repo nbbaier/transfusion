@@ -86,8 +86,9 @@ Shipping Pandoc's templates needs a license for this repository first. See
     `gfm-footnotes`.
 
 This is the largest gap for real documents. `.md` files select `markdown`
-from this release on, as in Pandoc. Until the reader is complete they
-stay `gfm`, and `-f markdown` reads [what is built so far](markdown.md).
+from this release on, as in Pandoc, and `-f gfm` and `-f commonmark`
+stay for text written in those grammars. See
+[Pandoc Markdown support](markdown.md).
 
 ## v0.8 — Math
 

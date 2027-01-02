@@ -128,7 +128,7 @@ class InputAndOutputFiles(Files):
     def test_unknown_extensions_fall_back(self):
         result = self.convert("notes.unknown", "-o", "out.xyz")
         self.assertEqual((self.directory / "out.xyz").read_text(), "<p><em>plain</em></p>\n")
-        self.assertIn(b"Could not deduce format from file extension .unknown\n  Defaulting to gfm", result.stderr)
+        self.assertIn(b"Could not deduce format from file extension .unknown\n  Defaulting to markdown", result.stderr)
         self.assertIn(b"Could not deduce format from file extension .xyz\n  Defaulting to html", result.stderr)
 
     def test_template_names_the_files(self):

@@ -12,9 +12,27 @@ In Blood, call `transfusion.read_markdown(source)`. It fails with
 
 The reader reads all the syntax that is on in Pandoc's `markdown` by
 default, and each of those [extensions](#extensions) can be switched
-off. One step is left: a Markdown file without `-f` is still read as
-[`gfm`](gfm.md). It will be read as `markdown`, as in Pandoc. See the
-[tracking issue](https://github.com/nbbaier/transfusion/issues/91).
+off.
+
+## Markdown, GFM or CommonMark
+
+`markdown` is the default for Markdown, as in Pandoc. Without `-f`, a
+file that ends in `.md`, `.markdown`, `.mdown`, `.mdwn`, `.mkd`, `.mkdn`,
+`.rmd`, `.text` or `.txt` is read as `markdown`. So are standard input
+named `-` and, with a warning, a file whose extension says nothing.
+
+| Format | Use it for |
+| --- | --- |
+| `markdown` | Documents written for Pandoc: footnotes, citations, definition lists, metadata blocks, math, raw TeX, attributes and smart punctuation |
+| [`gfm`](gfm.md) | Text written for GitHub, such as a README or an issue: bare URLs become links, `~text~` is struck out, and headings get GitHub's identifiers |
+| [`commonmark`](commonmark.md) | Text that follows the CommonMark specification and nothing more |
+
+The same text can give another tree in each. `a_b_c` is emphasis
+nowhere, but `*a**b*` is emphasis only in `gfm` and `commonmark`. A list
+needs a blank line before it in `markdown`. `"quotes"` and `--` become
+curly quotes and a dash only in `markdown`. See the
+[tracking issue](https://github.com/nbbaier/transfusion/issues/91) for
+what each format reads.
 
 The reader is a port of Pandoc's, not a layer on CommonMark. The two
 grammars differ. For example, `a_b_c` has no emphasis here, and
@@ -169,20 +187,35 @@ All differences are also listed in [Testing Pandoc compatibility](compatibility.
   not in it takes its options and the groups right after it, as in
   Pandoc. About 40 commands with arguments of their own kind end in a
   different place: `\edef`, `\xdef`, `\expandafter`, `\xspace`,
-  `\documentclass`, `\rule`, `\si`, `\unit`, `\titleformat`,
+  `\documentclass`, `\rule`, `\si`, `\unit`,
   `\iftoggle`, `\ifstrequal`, the `xparse` commands such as
   `\NewDocumentEnvironment` and `\IfBooleanTF`, and `\fpeval` and its
   relatives. So does a command that takes one argument, such as
   `\textbf` or `\b`, right before a line break `\\`, an accent, `\(` or
   `\[`.
+- Pandoc reads what is inside the arguments of the commands it knows,
+  and inside environments such as `figure`, `center` and `quote`. A
+  macro parameter such as `#1` there, outside a definition, a blank
+  line, or a brace without its partner, makes the whole command plain text:
+  `\parbox{1em}{#1}` and `\emph{#1}` are text in Pandoc. Transfusion
+  reads nothing inside, so they are raw TeX. A definition command with
+  a symbol in place of a name, such as `\newcommand_{}`, is raw TeX in
+  Pandoc and text here.
 - Of TeX's ways to define a macro, those in the table above are read.
   `\edef`, `\newif`, `\NewDocumentCommand` and macros that TeX itself
-  gives a meaning, such as `\iftrue` and `\xspace`, are not.
+  gives a meaning, such as `\iftrue`, `\ifstrequal` and `\xspace`, are
+  not. Pandoc works out `\ifstrequal{a}{a}{yes}{no}` to `yes`, and adds
+  or drops the space that `\xspace` stands for. Transfusion leaves both
+  as they are written.
 - A macro definition inside a group or an environment holds to the end of
   the outermost one, where Pandoc ends it with the innermost. Pandoc does
   not read a definition at all inside the arguments of a command it does
   not know, or inside a math environment such as `equation`. Transfusion
   reads it there like any other.
+- A macro whose text names a parameter it does not have, such as
+  `\newcommand{\a}{x#1y}`, is left as it was written where it is used.
+  Pandoc writes the text up to that parameter and drops the rest of the
+  math or raw TeX it stands in.
 - One use of a macro that takes more than 200,000 steps to expand is left
   as it was written. Pandoc expands it however long it is, and runs out
   of memory on a loop that grows as it goes round, such as
@@ -226,6 +259,9 @@ All differences are also listed in [Testing Pandoc compatibility](compatibility.
 - `<div>`, `<span>`, fenced divisions and HTML blocks nest 200 deep. A
   deeper one is raw HTML or text.
 - Pandoc warns about a division that is not closed. Transfusion does not.
+- After a `<div>` that is never closed in the cell of a table with an
+  empty caption line before it, the note number that a citation carries
+  can be one higher than in Pandoc.
 
 ## Test against Pandoc
 
@@ -238,4 +274,34 @@ Rebuild them with:
 
 ```sh
 python3 -B tests/markdown_fixtures.py
+```
+
+### Pandoc's own tests
+
+[A second corpus](../tests/fixtures/pandoc-markdown) is taken from
+Pandoc 3.15's test suite: its eight Markdown test documents, and the 722
+cases with Markdown input from its command tests, each with the JSON
+Pandoc reads from it. The [tests](../tests/test_pandoc_corpus.py) need no
+Pandoc. All eight documents and 717 cases give Pandoc's tree. The other
+five are listed above: two use `\ifstrequal`, one `\xspace`, and two a
+macro parameter outside a definition. Another 25 cases are left out,
+because they switch on an extension that Pandoc has off by default.
+The repository's own Markdown documents are compared with Pandoc too.
+Rebuild the corpus from a copy of Pandoc's source with:
+
+```sh
+python3 -B tools/pandoc_markdown_corpus.py PATH_TO_PANDOC
+```
+
+### Damaged input
+
+`tools/fuzz_markdown.py` builds documents from pieces of both corpora,
+then moves, doubles, drops and replaces lines and characters. The reader
+must answer each one in time with a document or with an error it reports
+on purpose. A run of 200,000 found no crash and no input that took long.
+With `--compare` it also counts the results that differ from Pandoc.
+About 1 in 200 did, each one of the raw TeX and macro differences above.
+
+```sh
+python3 -B tools/fuzz_markdown.py --count 50000 --seed 2
 ```

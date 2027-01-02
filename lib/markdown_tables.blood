@@ -729,18 +729,26 @@ priv fn multiline_table(mut p: Markdown, headless: bool) -> Option<TableParts> {
 
 // A table of any kind. Pandoc tries them in this order.
 priv fn any_table(mut p: Markdown) -> Option<TableParts> {
+    // A kind of table that fails after it read cells leaves the count
+    // of citations as it was.
+    let number = p.note_number
     if p.x.pipe_tables {
         if pipe_table(mut p) is .Some(parts) { return .Some(move parts) }
+        p.note_number = number
     }
     if p.x.multiline_tables {
         if multiline_table(mut p, false) is .Some(parts) { return .Some(move parts) }
+        p.note_number = number
     }
     if p.x.simple_tables {
         if simple_table(mut p, true) is .Some(parts) { return .Some(move parts) }
+        p.note_number = number
         if simple_table(mut p, false) is .Some(parts) { return .Some(move parts) }
+        p.note_number = number
     }
     if p.x.multiline_tables {
         if multiline_table(mut p, true) is .Some(parts) { return .Some(move parts) }
+        p.note_number = number
     }
     if p.x.grid_tables { grid_table(mut p) } else { .None }
 }

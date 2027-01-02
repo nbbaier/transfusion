@@ -4,6 +4,18 @@ Changes that affect people who use Transfusion. The newest release is first.
 
 ## Unreleased
 
+### Changed, and may break scripts
+
+- **Markdown files are read as Pandoc's Markdown.** Without `-f`, a
+  `.md`, `.markdown`, `.txt` or other Markdown file, standard input
+  named `-`, and a file with an unknown extension are now read as
+  `markdown`, as in Pandoc. They were read as `gfm`. Pass `-f gfm` for
+  the earlier result. The two differ: Pandoc's Markdown has footnotes,
+  citations, definition lists, metadata blocks, smart punctuation and
+  raw TeX, reads `a_b_c` without emphasis, and gives headings
+  identifiers by other rules. See
+  [Pandoc Markdown support](docs/markdown.md#markdown-gfm-or-commonmark).
+
 ### Added
 
 - `-f html` reads HTML. The source is parsed as the HTML standard
@@ -15,7 +27,7 @@ Changes that affect people who use Transfusion. The newest release is first.
 - `-f markdown` reads the first part of Pandoc's Markdown: paragraphs,
   headings with identifiers and attributes, emphasis, code spans, escapes,
   character references, line breaks and horizontal rules. Other syntax is
-  read as plain text for now, and `.md` files are still read as `gfm`.
+  read as plain text for now.
   See [Pandoc Markdown support](docs/markdown.md).
 - `-f markdown` reads links, images and reference links with their
   definitions, links to headings by their text, autolinks, figures,
@@ -62,6 +74,11 @@ Changes that affect people who use Transfusion. The newest release is first.
   become `Cite` elements and are not formatted.
 - `-f markdown` reads definition lists, example lists that number
   through the document with `@label` references, and line blocks.
+- `-f markdown` is tested against Pandoc's own Markdown tests: its eight
+  test documents and 722 cases from its command tests. All but five
+  cases give the same tree, and those five are
+  [listed](docs/markdown.md#differences-from-pandoc).
+  `tools/fuzz_markdown.py` reads damaged input to look for crashes.
 
 ### Fixed
 

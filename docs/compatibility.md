@@ -28,14 +28,15 @@ list when a difference is added or fixed.
   take Pandoc very long to read is cut short. Errors in YAML metadata
   are worded differently, and a few odd YAML inputs and a `<![CDATA[`
   after a block tag are read differently. Some broken grid tables that
-  stop Pandoc with an error are read. See
+  stop Pandoc with an error are read. Raw TeX ends in another place
+  after some commands, `\xspace` and `\ifstrequal` are not evaluated,
+  and a macro parameter such as `#1` outside a definition does not stop
+  a command from being raw TeX. See
   [Pandoc Markdown differences](markdown.md#differences-from-pandoc).
 - **Format extensions**: `gfm`, `commonmark` and `html` take a switch
   only when it states the format's default, and no output format takes
   another. `--list-extensions` adds a note to each extension that cannot
   be switched. See [Extensions](markdown.md#extensions).
-- **Markdown files** are read as `gfm`, not Pandoc's Markdown, which is
-  planned for v0.7. See [Convert files](../README.md#convert-files).
 
 ### HTML input
 
