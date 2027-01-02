@@ -121,6 +121,8 @@ tracks the decision on translating it.
 
 ## Differences from Pandoc
 
+All differences are also listed in [Testing Pandoc compatibility](compatibility.md#differences-from-pandoc).
+
 Output is otherwise the same, byte for byte, as this command.
 
 ```sh
