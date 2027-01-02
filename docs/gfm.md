@@ -127,7 +127,7 @@ like the CommonMark ones. Regenerate the stored output with the
 [CommonMark commands](commonmark.md#test-against-pandoc), using
 `tests/fixtures/gfm/*.md` and `-f gfm`.
 
-Footnotes have a fixture of their own and 147 short
+Footnotes have a fixture of their own and 149 short
 [cases](../tests/fixtures/gfm/footnote-cases.json), each stored with the
 blocks that Pandoc reads. They cover definitions in quotations, list
 items and other definitions, lines that go on with a note, references
