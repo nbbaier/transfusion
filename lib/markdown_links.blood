@@ -1,0 +1,811 @@
+namespace transfusion
+
+// A position that is equal only to itself: texts read on their own count
+// positions from their own start, as Pandoc's do.
+priv fn word_here(p: Markdown) -> u64 {
+    p.nesting * 0x10000000000 + (p.at - p.base)
+}
+
+// A name for "this kind of opener, here, read this way".
+priv fn memo_key(p: Markdown, at: u64, kind: u64) -> u64 {
+    let flags = kind * 4 + (if p.allow_links { 2 } else { 0 }) + (if p.allow_breaks { 1 } else { 0 })
+    (p.chunk % 0x8000000) * 0x1000000000 + (at - p.base) * 32 + flags
+}
+
+// Whether there is room to read a text within a text.
+priv fn may_nest(p: Markdown) -> bool {
+    p.depth < MARKDOWN_DEPTH && p.effort <= p.budget
+}
+
+// Read the characters `from..to` as inlines of their own, as Pandoc's
+// `parseFromString` does.
+priv fn inlines_between(mut p: Markdown, from: u64, to: u64, fresh: bool) -> Vec<Inline> {
+    let text: Vec<std.text.Char> = []
+    for i in from..to { text.push(p.chars[i]) }
+    inlines_from(mut p, text, fresh)
+}
+
+// Read `text` as inlines of its own. A fresh reading neither sees nor
+// changes where the latest word ended.
+priv fn inlines_from(mut p: Markdown, text: Vec<std.text.Char>, fresh: bool) -> Vec<Inline> {
+    let at = p.at
+    let base = p.base
+    let chunk = p.chunk
+    let word = p.last_word_end
+    let memo = std.mem.take(mut p.code_failed)
+    p.base = p.chars.len()
+    for c in text { p.chars.push(c) }
+    p.at = p.base
+    p.chunks += 1
+    p.chunk = p.chunks
+    p.nesting += 1
+    p.depth += 1
+    p.effort += text.len() + 1
+    if fresh { p.last_word_end = NOWHERE }
+    let out: Vec<Inline> = []
+    while markdown_inline(mut p, mut out) {}
+    p.chars.truncate(p.base)
+    p.at = at
+    p.base = base
+    p.chunk = chunk
+    p.nesting -= 1
+    p.depth -= 1
+    p.code_failed = move memo
+    if fresh { p.last_word_end = word }
+    out
+}
+
+// Where the bracket opened at `p.at` is closed: the position after its
+// `]`. Brackets in code and escaped brackets do not count.
+priv fn bracket_end(mut p: Markdown) -> Option<u64> {
+    let start = p.at
+    if peek(p, 0) != '[' { return .None }
+    if p.failed.contains(memo_key(p, start, 0)) { return .None }
+    let open: Vec<u64> = [start]
+    p.at += 1
+    let closed = false
+    loop {
+        let c = peek(p, 0)
+        if c == NO_CHAR { break }
+        if c == ']' {
+            p.at += 1
+            open.pop() ?? 0
+            if open.is_empty() {
+                closed = true
+                break
+            }
+        } else if c == '[' {
+            open.push(p.at)
+            p.at += 1
+        } else if c == '\\' {
+            if escaped_char(mut p) is .None { p.at += 1 }
+        } else if c == '`' {
+            if code_span(mut p) is .None { p.at += 1 }
+        } else if c == '\n' {
+            let unused: Vec<Inline> = []
+            if !line_ending(mut p, mut unused) { break }
+        } else {
+            p.at += 1
+        }
+    }
+    let end = p.at
+    p.at = start
+    if closed { return .Some(end) }
+    // A bracket that is still open here is open from wherever it is read.
+    for at in open { p.failed.insert(memo_key(p, at, 0), true) }
+    .None
+}
+
+// A link's text: its inlines, and where its brackets are.
+priv struct Label {
+    inlines: Vec<Inline>,
+    from: u64,
+    to: u64,
+}
+
+// `[text]`, read as inlines.
+priv fn reference(mut p: Markdown) -> Option<Label> {
+    let from = p.at
+    let .Some(to) = bracket_end(mut p) else { return .None }
+    if !may_nest(p) { return .None }
+    let inlines = trimmed_inlines(inlines_between(mut p, from + 1, to - 1, false))
+    p.at = to
+    .Some(Label { inlines: move inlines, from, to })
+}
+
+// Whether a link's text starts here. Nothing is read.
+priv fn at_reference(mut p: Markdown) -> bool {
+    let at = p.at
+    let word = p.last_word_end
+    let found = reference(mut p) is .Some(_)
+    p.at = at
+    p.last_word_end = word
+    found
+}
+
+// The key a link is looked up by: without its brackets, in lower case,
+// with each run of white space as one space.
+priv fn link_key(raw: str) -> str {
+    let inner = if raw.len() >= 2 && raw.starts_with("[") && raw.ends_with("]") { raw[1..raw.len() - 1].clone() } else { raw.clone() }
+    squeezed(std.text.lower(inner))
+}
+
+// Words joined by single spaces.
+priv fn squeezed(text: str) -> str {
+    let result = ""
+    let pending = false
+    for c in text.chars() {
+        if is_space_character(c) {
+            pending = true
+        } else {
+            if pending && !result.is_empty() { result.push(" ") }
+            pending = false
+            std.text.push_scalar(mut result, c)
+        }
+    }
+    result
+}
+
+// Without spaces, tabs and line endings at the end.
+priv fn trimmed_end(text: str) -> str {
+    let end = text.len()
+    while end > 0 && (text[0..end].ends_with(" ") || text[0..end].ends_with("\n") || text[0..end].ends_with("\t") || text[0..end].ends_with("\r")) { end -= 1 }
+    text[0..end].clone()
+}
+
+// Pandoc's `fromEntities`: a character reference is decoded even without
+// its semicolon, when white space or the end of the text follows it.
+priv fn from_entities(mut p: Markdown, text: str) -> str {
+    if !text.contains("&") { return text.clone() }
+    let chars: Vec<std.text.Char> = []
+    for c in text.chars() { chars.push(c) }
+    let result = ""
+    let i: u64 = 0
+    while i < chars.len() {
+        if chars[i] != '&' {
+            std.text.push_scalar(mut result, chars[i])
+            i += 1
+            continue
+        }
+        let end = i
+        while end < chars.len() && !is_space_character(chars[end]) && chars[end] != ';' { end += 1 }
+        let name = template_text(chars[i + 1..end])
+        if decoded_entity(mut p, name) is .Some(decoded) {
+            result.push(decoded)
+            i = if end < chars.len() && chars[end] == ';' { end + 1 } else { end }
+        } else {
+            result.push(template_text(chars[i..end]))
+            i = end
+        }
+    }
+    result
+}
+
+// Text between `open` and a balancing `close`, with nested pairs. The
+// inner text is added to `text`.
+priv fn balanced_text(mut p: Markdown, open: u32, close: u32, mut text: str) -> bool {
+    let start = p.at
+    if peek(p, 0) != open { return false }
+    p.at += 1
+    let inner = ""
+    let depth: u64 = 1
+    loop {
+        let c = peek(p, 0)
+        p.effort += 1
+        if c == close {
+            p.at += 1
+            depth -= 1
+            if depth == 0 { break }
+            std.text.push_scalar(mut inner, std.text.Char(close))
+        } else if c == open {
+            p.at += 1
+            depth += 1
+            std.text.push_scalar(mut inner, std.text.Char(open))
+        } else if p.effort > p.budget || !literal_char(mut p, mut inner) {
+            p.at = start
+            return false
+        }
+    }
+    text.push(inner)
+    true
+}
+
+// A title in quotes. A quote inside it closes it unless a letter or a
+// digit follows, and a quoted part inside it is kept whole.
+priv fn quoted_title(mut p: Markdown, quote: u32) -> Option<str> {
+    let start = p.at
+    if peek(p, 0) != quote { return .None }
+    let first = peek(p, 1)
+    if first != NO_CHAR && is_space_code(first) { return .None }
+    let key = memo_key(p, start, if quote == '"' { 3 } else { 4 })
+    if p.failed.contains(key) || !may_nest(p) { return .None }
+    p.at += 1
+    p.depth += 1
+    let text = ""
+    let closed = false
+    loop {
+        let c = peek(p, 0)
+        p.effort += 1
+        if c == quote {
+            let next = peek(p, 1)
+            if next == NO_CHAR || !is_alphanumeric(next) {
+                p.at += 1
+                closed = true
+                break
+            }
+            if quoted_title(mut p, quote) is .Some(inner) {
+                std.text.push_scalar(mut text, std.text.Char(quote))
+                text.push(inner)
+                std.text.push_scalar(mut text, std.text.Char(quote))
+                continue
+            }
+        }
+        if p.effort > p.budget || !literal_char(mut p, mut text) { break }
+    }
+    p.depth -= 1
+    if closed { return .Some(squeezed(text)) }
+    p.failed.insert(key, true)
+    p.at = start
+    .None
+}
+
+// `<text>`, as a link's address.
+priv fn angle_text(mut p: Markdown) -> Option<str> {
+    let start = p.at
+    if peek(p, 0) != '<' { return .None }
+    p.at += 1
+    let text = ""
+    loop {
+        if peek(p, 0) == '>' {
+            p.at += 1
+            return .Some(move text)
+        }
+        if !literal_char(mut p, mut text) { break }
+    }
+    p.at = start
+    .None
+}
+
+// A title after spaces and at most one line ending.
+priv fn title_after_break(mut p: Markdown) -> Option<str> {
+    let start = p.at
+    skip_spaces(mut p)
+    if peek(p, 0) == '\n' { p.at += 1 }
+    skip_spaces(mut p)
+    if quoted_title(mut p, '"') is .Some(title) { return .Some(move title) }
+    if quoted_title(mut p, '\'') is .Some(title) { return .Some(move title) }
+    p.at = start
+    .None
+}
+
+// `(address "title")` after a link's text.
+priv fn link_target(mut p: Markdown) -> Option<Pair<str, str>> {
+    let start = p.at
+    if peek(p, 0) != '(' { return .None }
+    p.at += 1
+    skip_spaces(mut p)
+    let address = ""
+    if angle_text(mut p) is .Some(text) {
+        address = move text
+    } else if data_uri_end(p) is .Some(end) {
+        address = template_text(p.chars[p.at..end])
+        p.at = end
+    } else {
+        address = target_address(mut p)
+    }
+    let title = title_after_break(mut p) ?? ""
+    skip_spaces(mut p)
+    if peek(p, 0) != ')' {
+        p.at = start
+        return .None
+    }
+    p.at += 1
+    .Some(Pair { first: escape_uri(trimmed_end(address)), second: move title })
+}
+
+// An address written without angle brackets. It may hold spaces and
+// balanced parentheses, and ends before a title or the closing parenthesis.
+priv fn target_address(mut p: Markdown) -> str {
+    let text = ""
+    loop {
+        let c = peek(p, 0)
+        if c == NO_CHAR || c == ')' { break }
+        if c == '(' {
+            let inner = ""
+            if balanced_text(mut p, '(', ')', mut inner) {
+                text.push("($inner)")
+            } else {
+                text.push("(")
+                p.at += 1
+            }
+        } else if c == '\\' || c == '&' {
+            if !literal_char(mut p, mut text) { break }
+        } else if c == '\n' {
+            let here = p.at
+            let titled = title_after_break(mut p) is .Some(_)
+            p.at = here
+            if titled || !literal_char(mut p, mut text) { break }
+        } else if is_blank_char(c) {
+            let here = p.at
+            skip_spaces(mut p)
+            let next = peek(p, 0)
+            if next == '"' || next == '\'' || next == ')' {
+                p.at = here
+                break
+            }
+            text.push(template_text(p.chars[here..p.at]))
+        } else {
+            let here = p.at
+            loop {
+                let next = peek(p, 0)
+                if next == NO_CHAR || next == '(' || next == ')' || next == ' ' || next == '\n' || next == '\\' || next == '&' { break }
+                p.at += 1
+            }
+            text.push(template_text(p.chars[here..p.at]))
+        }
+    }
+    squeezed(text)
+}
+
+// Where a `data:` address with base64 content ends. Such an address is
+// taken whole, whatever it holds.
+priv fn data_uri_end(p: Markdown) -> Option<u64> {
+    let i = p.at
+    let prefix = "data:"
+    for c in prefix.chars() {
+        if i >= p.chars.len() || std.text.lower_char(p.chars[i]) != c { return .None }
+        i += 1
+    }
+    let .Some(after_type) = media_name_end(p, i) else { return .None }
+    i = after_type
+    if i >= p.chars.len() || p.chars[i] != '/' { return .None }
+    let .Some(after_subtype) = media_name_end(p, i + 1) else { return .None }
+    i = after_subtype
+    // Parameters, then `;base64,`.
+    loop {
+        if starts_at(p, i, ";base64,") { break }
+        if i >= p.chars.len() || p.chars[i] != ';' { return .None }
+        i += 1
+        while i < p.chars.len() && is_space_character(p.chars[i]) { i += 1 }
+        let .Some(after_key) = media_name_end(p, i) else { return .None }
+        i = after_key
+        if i >= p.chars.len() || p.chars[i] != '=' { return .None }
+        i += 1
+        while i < p.chars.len() && p.chars[i] != ';' { i += 1 }
+    }
+    i += 8
+    loop {
+        if i >= p.chars.len() { break }
+        let c = p.chars[i]
+        if is_ascii_alphanumeric(c) || c == '/' || c == '+' || c == ' ' || c == '\t' || c == '\n' {
+            i += 1
+        } else if c == '%' && i + 2 < p.chars.len() && is_hex_digit(p.chars[i + 1]) && is_hex_digit(p.chars[i + 2]) {
+            i += 3
+        } else {
+            break
+        }
+    }
+    while i < p.chars.len() && p.chars[i] == '=' { i += 1 }
+    .Some(i)
+}
+
+priv fn starts_at(p: Markdown, at: u64, text: str) -> bool {
+    let i = at
+    for c in text.chars() {
+        if i >= p.chars.len() || p.chars[i] != c { return false }
+        i += 1
+    }
+    true
+}
+
+priv fn is_ascii_alphanumeric(c: u32) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+}
+
+priv fn is_hex_digit(c: u32) -> bool {
+    (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') || (c >= '0' && c <= '9')
+}
+
+// A name in a media type: a letter or digit, then those and `!#$$&^_.+-`.
+priv fn media_name_end(p: Markdown, at: u64) -> Option<u64> {
+    if at >= p.chars.len() || !is_ascii_alphanumeric(p.chars[at]) { return .None }
+    let i = at + 1
+    while i < p.chars.len() {
+        let c = p.chars[i]
+        if !(is_ascii_alphanumeric(c) || c == '!' || c == '#' || c == '$' || c == '&' || c == '^' || c == '_' || c == '.' || c == '+' || c == '-') { break }
+        i += 1
+    }
+    .Some(i)
+}
+
+// `[text](address)`, `[text][key]`, `[text][]` or `[text]`.
+priv fn markdown_link(mut p: Markdown) -> Option<Inline> {
+    if !p.allow_links { return .None }
+    let start = p.at
+    let word = p.last_word_end
+    p.allow_links = false
+    let read = reference(mut p)
+    p.allow_links = true
+    p.last_word_end = word
+    let .Some(label) = read else { return .None }
+    if link_target(mut p) is .Some(target) {
+        let attr = markdown_attributes(mut p) ?? no_attr()
+        return .Some(.Link { content: Triple { first: move attr, second: Inlines { items: label.inlines.clone() }, third: move target } })
+    }
+    if reference_link(mut p, label, false) is .Some(link) { return .Some(move link) }
+    p.at = start
+    p.last_word_end = word
+    .None
+}
+
+// `![text](address)` and the other forms a link has.
+priv fn markdown_image(mut p: Markdown) -> Option<Inline> {
+    if peek(p, 0) != '!' || peek(p, 1) != '[' { return .None }
+    let start = p.at
+    let word = p.last_word_end
+    p.at += 1
+    let .Some(label) = reference(mut p) else {
+        p.at = start
+        p.last_word_end = word
+        return .None
+    }
+    if link_target(mut p) is .Some(target) {
+        let attr = markdown_attributes(mut p) ?? no_attr()
+        return .Some(.Image { content: Triple { first: move attr, second: Inlines { items: label.inlines.clone() }, third: move target } })
+    }
+    if reference_link(mut p, label, true) is .Some(image) { return .Some(move image) }
+    p.at = start
+    p.last_word_end = word
+    .None
+}
+
+// A link whose address is defined elsewhere. The definition may come
+// later, so the link is kept as pending until the document is read.
+priv fn reference_link(mut p: Markdown, label: Label, image: bool) -> Option<Inline> {
+    let from = p.at
+    let to = p.at
+    if peek(p, 0) == '[' {
+        if reference(mut p) is .Some(second) { to = second.to }
+    }
+    let attr = markdown_attributes(mut p) ?? no_attr()
+    let after = p.at
+    let own = to == from || to == from + 2
+    let key = if own { link_key(template_text(p.chars[label.from..label.to])) } else { link_key(template_text(p.chars[from..to])) }
+    if !may_nest(p) { return .None }
+    let second = inlines_between(mut p, from, to, true)
+    let inner = if image {
+        inlines_between(mut p, label.from, label.to, true)
+    } else {
+        inlines_between(mut p, label.from + 1, label.to - 1, true)
+    }
+    p.at = after
+    let fallback: Vec<Inline> = [.Str { text: if image { "!" } else { "[" } }]
+    add_inlines(mut fallback, move inner)
+    if !image { add_inline(mut fallback, .Str { text: "]" }) }
+    add_inlines(mut fallback, move second)
+    let index = p.pending.len()
+    p.pending.push(PendingLink { key: move key, attr: move attr, image, label: label.inlines.clone(), fallback: move fallback })
+    .Some(.RawInline { content: Pair { first: PENDING, second: "$index" } })
+}
+
+// `[text]{.class}`.
+priv fn bracketed_span(mut p: Markdown) -> Option<Inline> {
+    let start = p.at
+    let word = p.last_word_end
+    let .Some(end) = bracket_end(mut p) else { return .None }
+    if end >= p.chars.len() || p.chars[end] != '{' || !may_nest(p) { return .None }
+    let inner = inlines_between(mut p, start + 1, end - 1, false)
+    p.at = end
+    let .Some(attr) = markdown_attributes(mut p) else {
+        p.at = start
+        p.last_word_end = word
+        return .None
+    }
+    .Some(wrapped_span(attr, move inner))
+}
+
+// The classes `smallcaps`, `ul` and `underline`, and a small caps style,
+// become elements of their own. What is left of the attributes, if
+// anything, is a span around them.
+priv fn wrapped_span(attr: Attr, move items: Vec<Inline>) -> Inline {
+    let small = false
+    for pair in attr.attributes {
+        if pair.first == "style" {
+            small = is_small_caps_style(pair.second)
+            break
+        }
+    }
+    let attributes: Vec<Pair<str, str>> = []
+    for pair in attr.attributes {
+        if !(small && pair.first == "style") { attributes.push(pair.clone()) }
+    }
+    let wrapped = false
+    if small {
+        items = [.SmallCaps { inlines: Inlines { items: move items } }]
+        wrapped = true
+    }
+    let classes: Vec<str> = []
+    let i = attr.classes.len()
+    while i > 0 {
+        i -= 1
+        let class = attr.classes[i]
+        if class == "smallcaps" {
+            items = [.SmallCaps { inlines: Inlines { items: move items } }]
+            wrapped = true
+        } else if class == "ul" || class == "underline" {
+            items = [.Underline { inlines: Inlines { items: move items } }]
+            wrapped = true
+        } else {
+            classes.push(class.clone())
+        }
+    }
+    classes.reverse()
+    if wrapped && attr.identifier.is_empty() && classes.is_empty() && attributes.is_empty() {
+        return items[0].clone()
+    }
+    let kept = Attr { identifier: attr.identifier.clone(), classes: move classes, attributes: move attributes }
+    .Span { content: Pair { first: move kept, second: Inlines { items: move items } } }
+}
+
+priv fn is_small_caps_style(style: str) -> bool {
+    let kept = ""
+    for c in style.chars() {
+        if c != ' ' && c != '\t' && c != ';' { std.text.push_scalar(mut kept, c) }
+    }
+    std.text.lower(kept) == "font-variant:small-caps"
+}
+
+// `<https://example.com>` or `<someone@example.com>`.
+priv fn autolink(mut p: Markdown) -> Option<Inline> {
+    if !p.allow_links || peek(p, 0) != '<' { return .None }
+    let start = p.at
+    p.at += 1
+    let class = "uri"
+    let address = uri_address(mut p)
+    if address is .None {
+        class = "email"
+        address = email_address(mut p)
+    }
+    let .Some(found) = address else {
+        p.at = start
+        return .None
+    }
+    // The address stops before closing punctuation. The rest is kept too.
+    let from = p.at
+    loop {
+        let c = peek(p, 0)
+        if c == '>' { break }
+        if c == NO_CHAR || c == ' ' || c == '\t' || c == '\n' {
+            p.at = start
+            return .None
+        }
+        p.at += 1
+    }
+    let extra = from_entities(mut p, template_text(p.chars[from..p.at]))
+    p.at += 1
+    let attr = markdown_attributes(mut p) ?? Attr { identifier: "", classes: [class], attributes: [] }
+    let text = "${found.first}$extra"
+    let target = Pair { first: "${found.second}${escape_uri(extra)}", second: "" }
+    let items: Vec<Inline> = [.Str { text: move text }]
+    .Some(.Link { content: Triple { first: move attr, second: Inlines { items: move items }, third: move target } })
+}
+
+// A character that can be anywhere in a bare address.
+priv fn is_uri_word(c: u32) -> bool {
+    if c == NO_CHAR { return false }
+    c == '#' || c == '$' || c == '%' || c == '+' || c == '/' || c == '@' || c == '\\' || c == '_' || c == '-' || c == '&' || c == '=' || is_alphanumeric(c)
+}
+
+// An address with a scheme Pandoc knows: the text as written and as a
+// link's address. Punctuation belongs to it only when more follows.
+priv fn uri_address(mut p: Markdown) -> Option<Pair<str, str>> {
+    let start = p.at
+    let length: u64 = 0
+    loop {
+        let c = peek(p, length)
+        if !(is_ascii_alphanumeric(c) || c == '.' || c == '+' || c == '-') || length > 40 { break }
+        length += 1
+    }
+    if length == 0 || peek(p, length) != ':' { return .None }
+    let scheme = template_text(p.chars[start..start + length])
+    let lower = std.text.ascii_lower_str(scheme)
+    if !URI_SCHEMES.contains(" $lower ") { return .None }
+    p.at += length + 1
+    let first = peek(p, 0)
+    if first == '*' || first == '_' || first == ']' {
+        p.at = start
+        return .None
+    }
+    let from = p.at
+    loop {
+        let c = peek(p, 0)
+        if is_uri_word(c) {
+            p.at += 1
+            continue
+        }
+        if c == '(' || c == '{' || c == '[' {
+            let close: u32 = if c == '(' { ')' } else if c == '{' { '}' } else { ']' }
+            let inside: u64 = 1
+            while is_uri_word(peek(p, inside)) { inside += 1 }
+            if inside > 1 && peek(p, inside) == close {
+                p.at += inside + 1
+                continue
+            }
+        }
+        if c == ',' {
+            let commas: u64 = 1
+            while peek(p, commas) == ',' { commas += 1 }
+            if !is_uri_word(peek(p, commas)) { break }
+            p.at += commas
+            continue
+        }
+        if c == NO_CHAR || is_space_code(c) || c == '<' || c == '>' || !is_uri_word(peek(p, 1)) { break }
+        p.at += 1
+    }
+    if p.at == from {
+        p.at = start
+        return .None
+    }
+    let rest = from_entities(mut p, template_text(p.chars[from..p.at]))
+    let written = "$scheme:$rest"
+    let escaped = escape_uri(written)
+    .Some(Pair { first: move written, second: move escaped })
+}
+
+priv fn is_email_char(c: u32) -> bool {
+    if c == NO_CHAR { return false }
+    is_alphanumeric(c) || c == '!' || c == '"' || c == '#' || c == '$' || c == '%' || c == '&' || c == '\'' || c == '*' || c == '+' || c == '-'
+        || c == '/' || c == '=' || c == '?' || c == '^' || c == '_' || c == '{' || c == '|' || c == '}' || c == '~' || c == ';'
+}
+
+// `name@domain`: the text as written and as a `mailto:` address.
+priv fn email_address(mut p: Markdown) -> Option<Pair<str, str>> {
+    let start = p.at
+    loop {
+        let c = peek(p, 0)
+        if c == NO_CHAR || !is_alphanumeric(c) {
+            p.at = start
+            return .None
+        }
+        p.at += 1
+        while is_email_char(peek(p, 0)) { p.at += 1 }
+        let next = peek(p, 1)
+        if peek(p, 0) == '.' && next != NO_CHAR && is_alphanumeric(next) {
+            p.at += 1
+        } else {
+            break
+        }
+    }
+    if peek(p, 0) != '@' {
+        p.at = start
+        return .None
+    }
+    p.at += 1
+    loop {
+        let from = p.at
+        loop {
+            let c = peek(p, 0)
+            let next = peek(p, 1)
+            if c != NO_CHAR && is_alphanumeric(c) {
+                p.at += 1
+            } else if c == '-' && (next == NO_CHAR || is_alphanumeric(next)) {
+                p.at += 1
+            } else {
+                break
+            }
+        }
+        if p.at == from {
+            p.at = start
+            return .None
+        }
+        let c = peek(p, 1)
+        let next = peek(p, 2)
+        let more = (c != NO_CHAR && is_alphanumeric(c)) || (c == '-' && (next == NO_CHAR || is_alphanumeric(next)))
+        if peek(p, 0) == '.' && more {
+            p.at += 1
+        } else {
+            break
+        }
+    }
+    let written = from_entities(mut p, template_text(p.chars[start..p.at]))
+    let escaped = escape_uri("mailto:$written")
+    .Some(Pair { first: move written, second: move escaped })
+}
+
+// `[key]: address "title" {attributes}`, alone before a blank line or
+// another block. It gives no block: the links that name the key use it.
+priv fn reference_key(mut p: Markdown) -> bool {
+    let start = p.at
+    let word = p.last_word_end
+    let spaces: u64 = 0
+    while spaces < 3 && peek(p, 0) == ' ' {
+        p.at += 1
+        spaces += 1
+    }
+    if is_blank_char(peek(p, 0)) || peek(p, 0) != '[' {
+        p.at = start
+        return false
+    }
+    let .Some(label) = reference(mut p) else {
+        p.at = start
+        p.last_word_end = word
+        return false
+    }
+    let known = false
+    if peek(p, 0) == ':' {
+        p.at += 1
+        skip_spaces(mut p)
+        if peek(p, 0) == '\n' { p.at += 1 }
+        skip_spaces(mut p)
+        if peek(p, 0) != '[' {
+            let address = ""
+            if angle_text(mut p) is .Some(text) {
+                address = move text
+            } else {
+                address = key_address(mut p)
+            }
+            let title = key_title(mut p) ?? ""
+            let here = p.at
+            skip_spaces(mut p)
+            if peek(p, 0) == '\n' { p.at += 1 }
+            skip_spaces(mut p)
+            let attr = no_attr()
+            if markdown_attributes(mut p) is .Some(found) {
+                attr = move found
+            } else {
+                p.at = here
+            }
+            if blank_lines(mut p) {
+                let key = link_key(template_text(p.chars[label.from..label.to]))
+                p.keys.insert(move key, LinkTarget { source: escape_uri(trimmed_end(address)), title: move title, attr: move attr })
+                known = true
+            }
+        }
+    }
+    if !known {
+        p.at = start
+        p.last_word_end = word
+    }
+    known
+}
+
+// A definition's title: quoted, or in parentheses.
+priv fn key_title(mut p: Markdown) -> Option<str> {
+    let start = p.at
+    skip_spaces(mut p)
+    if peek(p, 0) == '\n' { p.at += 1 }
+    skip_spaces(mut p)
+    if quoted_title(mut p, '"') is .Some(title) { return .Some(move title) }
+    if quoted_title(mut p, '\'') is .Some(title) { return .Some(move title) }
+    let inner = ""
+    if balanced_text(mut p, '(', ')', mut inner) { return .Some(move inner) }
+    p.at = start
+    .None
+}
+
+// A definition's address: words up to a title, attributes, another link
+// text or the end of the line.
+priv fn key_address(mut p: Markdown) -> str {
+    let result = ""
+    loop {
+        let here = p.at
+        skip_spaces(mut p)
+        let after = p.at
+        let stops = key_title(mut p) is .Some(_) || markdown_attributes(mut p) is .Some(_) || at_reference(mut p)
+        p.at = after
+        let word = ""
+        if !stops {
+            loop {
+                let c = peek(p, 0)
+                if c == NO_CHAR || is_space_code(c) || !literal_char(mut p, mut word) { break }
+            }
+        }
+        if word.is_empty() {
+            p.at = here
+            break
+        }
+        if !result.is_empty() { result.push(" ") }
+        result.push(word)
+    }
+    result
+}

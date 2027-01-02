@@ -1,0 +1,183 @@
+namespace transfusion
+
+// Give every pending link its address, now that all definitions are
+// read, and turn a paragraph that is one image into a figure.
+priv fn resolved_blocks(p: Markdown, move blocks: Vec<Block>) -> Vec<Block> {
+    let out: Vec<Block> = []
+    for block in blocks {
+        match block {
+            .Para { inlines } => out.push(figure_or(resolved_text(p, inlines.items), true)),
+            .Plain { inlines } => out.push(figure_or(resolved_text(p, inlines.items), false)),
+            .Header { heading } => out.push(.Header {
+                heading: Triple { first: heading.first, second: heading.second.clone(), third: Inlines { items: resolved_text(p, heading.third.items) } },
+            }),
+            _ => out.push(block.clone()),
+        }
+    }
+    out
+}
+
+priv fn resolved_text(p: Markdown, items: [Inline]) -> Vec<Inline> {
+    trimmed_inlines(resolved_inlines(p, items, true))
+}
+
+// Replace pending links in `items`. With `keyed` false no definition is
+// known, which is how Pandoc sees a heading when it names it.
+priv fn resolved_inlines(p: Markdown, items: [Inline], keyed: bool) -> Vec<Inline> {
+    let out: Vec<Inline> = []
+    // What a pending link becomes joins the text on both sides of it,
+    // except across the seam between two runs that `joined_inlines` made.
+    let joining = false
+    let seam = false
+    for item in items {
+        if item is .RawInline { content } {
+            if content.first == PENDING {
+                if content.second.is_empty() {
+                    joining = false
+                    seam = true
+                    continue
+                }
+                let link = resolved_link(p, content.second, keyed)
+                if seam {
+                    for part in link { out.push(part.clone()) }
+                } else {
+                    add_inlines(mut out, move link)
+                }
+                joining = true
+                seam = false
+                continue
+            }
+        }
+        let next: Inline = match item {
+            .Emph { inlines } => .Emph { inlines: resolved_within(p, inlines, keyed) },
+            .Strong { inlines } => .Strong { inlines: resolved_within(p, inlines, keyed) },
+            .Underline { inlines } => .Underline { inlines: resolved_within(p, inlines, keyed) },
+            .Strikeout { inlines } => .Strikeout { inlines: resolved_within(p, inlines, keyed) },
+            .Superscript { inlines } => .Superscript { inlines: resolved_within(p, inlines, keyed) },
+            .Subscript { inlines } => .Subscript { inlines: resolved_within(p, inlines, keyed) },
+            .SmallCaps { inlines } => .SmallCaps { inlines: resolved_within(p, inlines, keyed) },
+            .Quoted { content } => .Quoted { content: Pair { first: content.first, second: resolved_within(p, content.second, keyed) } },
+            .Span { content } => .Span { content: Pair { first: content.first.clone(), second: resolved_within(p, content.second, keyed) } },
+            .Link { content } => .Link {
+                content: Triple { first: content.first.clone(), second: resolved_within(p, content.second, keyed), third: content.third.clone() },
+            },
+            .Image { content } => .Image {
+                content: Triple { first: content.first.clone(), second: resolved_within(p, content.second, keyed), third: content.third.clone() },
+            },
+            _ => item.clone(),
+        }
+        if joining {
+            add_inline(mut out, move next)
+        } else {
+            out.push(move next)
+        }
+        joining = false
+        seam = false
+    }
+    out
+}
+
+priv fn resolved_within(p: Markdown, inlines: Inlines, keyed: bool) -> Inlines {
+    Inlines { items: resolved_inlines(p, inlines.items, keyed) }
+}
+
+// A pending link: a link or an image when a definition or a heading has
+// its key, and the text as written otherwise.
+priv fn resolved_link(p: Markdown, place: str, keyed: bool) -> Vec<Inline> {
+    let index: Option<i64> = try std.num.parse_i64(place)
+    let at = (index ?? 0).to_u64()
+    if at >= p.pending.len() { return [] }
+    let link = p.pending[at]
+    if keyed {
+        let attr = link.attr.clone()
+        let target: Option<Pair<str, str>> = .None
+        if p.keys.lookup_str(link.key) is .Some(found) {
+            attr = combined_attr(link.attr, found.attr)
+            target = .Some(Pair { first: found.source.clone(), second: found.title.clone() })
+        } else if p.heading_keys.lookup_str(link.key) is .Some(identifier) {
+            target = .Some(Pair { first: identifier.clone(), second: "" })
+        }
+        if target is .Some(found) {
+            let content = Triple { first: move attr, second: Inlines { items: resolved_inlines(p, link.label, keyed) }, third: move found }
+            if link.image { return [.Image { content: move content }] }
+            return [.Link { content: move content }]
+        }
+    }
+    resolved_inlines(p, link.fallback, keyed)
+}
+
+// Pandoc's `combineAttr`: the link's own identifier wins, classes are
+// joined without repeats, and the definition's other attributes come
+// first unless the link has the same key.
+priv fn combined_attr(own: Attr, defined: Attr) -> Attr {
+    let classes: Vec<str> = []
+    for class in own.classes {
+        if !classes.contains(class) { classes.push(class.clone()) }
+    }
+    for class in defined.classes {
+        if !classes.contains(class) { classes.push(class.clone()) }
+    }
+    let attributes: Vec<Pair<str, str>> = []
+    for i in 0..defined.attributes.len() {
+        let pair = defined.attributes[i]
+        let taken = false
+        for other in own.attributes {
+            if other.first == pair.first { taken = true }
+        }
+        for j in i + 1..defined.attributes.len() {
+            if defined.attributes[j].first == pair.first { taken = true }
+        }
+        if !taken { attributes.push(pair.clone()) }
+    }
+    for pair in own.attributes { attributes.push(pair.clone()) }
+    Attr {
+        identifier: if own.identifier.is_empty() { defined.identifier.clone() } else { own.identifier.clone() },
+        classes: move classes,
+        attributes: move attributes,
+    }
+}
+
+// A paragraph that is one image with a description is a figure, with the
+// description as its caption.
+priv fn figure_or(move items: Vec<Inline>, paragraph: bool) -> Block {
+    if items.len() == 1 {
+        if items[0] is .Image { content } {
+            if !content.second.items.is_empty() { return implicit_figure(content.first, content.second, content.third) }
+        }
+    }
+    if paragraph { return .Para { inlines: Inlines { items: move items } } }
+    .Plain { inlines: Inlines { items: move items } }
+}
+
+priv fn implicit_figure(attr: Attr, caption: Inlines, target: Pair<str, str>) -> Block {
+    let description = caption.clone()
+    let described = false
+    let placement: Vec<Pair<str, str>> = []
+    let attributes: Vec<Pair<str, str>> = []
+    for pair in attr.attributes {
+        if pair.first == "alt" {
+            if !described { description = Inlines { items: text_inlines(pair.second) } }
+            described = true
+        } else if pair.first == "latex-placement" {
+            if placement.is_empty() { placement.push(pair.clone()) }
+        } else {
+            attributes.push(pair.clone())
+        }
+    }
+    let image: Inline = .Image {
+        content: Triple {
+            first: Attr { identifier: "", classes: attr.classes.clone(), attributes: move attributes },
+            second: move description,
+            third: target.clone(),
+        },
+    }
+    let body: Vec<Block> = [.Plain { inlines: Inlines { items: [move image] } }]
+    let text: Vec<Block> = [.Plain { inlines: caption.clone() }]
+    .Figure {
+        figure: Triple {
+            first: Attr { identifier: attr.identifier.clone(), classes: [], attributes: move placement },
+            second: Caption { values: Pair { first: .None, second: Blocks { items: move text } } },
+            third: Blocks { items: move body },
+        },
+    }
+}

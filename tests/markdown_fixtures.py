@@ -18,13 +18,12 @@ MARKDOWN = ROOT / "tests/fixtures/markdown"
 # Extensions that are on in Pandoc's `markdown` and not read yet.
 UNBUILT = (
     "footnotes", "inline_notes", "pandoc_title_block", "yaml_metadata_block", "table_captions",
-    "implicit_figures", "simple_tables", "multiline_tables", "grid_tables", "pipe_tables", "citations",
+    "simple_tables", "multiline_tables", "grid_tables", "pipe_tables", "citations",
     "raw_tex", "raw_html", "tex_math_dollars", "latex_macros", "fenced_code_blocks",
-    "fenced_code_attributes", "backtick_code_blocks", "inline_code_attributes", "raw_attribute",
-    "markdown_in_html_blocks", "native_divs", "fenced_divs", "native_spans", "bracketed_spans",
+    "fenced_code_attributes", "backtick_code_blocks", "raw_attribute",
+    "markdown_in_html_blocks", "native_divs", "fenced_divs", "native_spans",
     "fancy_lists", "startnum", "definition_lists", "example_lists", "blank_before_blockquote",
-    "strikeout", "superscript", "subscript", "task_lists", "link_attributes",
-    "implicit_header_references", "line_blocks", "shortcut_reference_links", "smart",
+    "task_lists", "line_blocks",
 )
 
 # The format name that makes Pandoc read what Transfusion reads today.
