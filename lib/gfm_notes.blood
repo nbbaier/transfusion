@@ -1,0 +1,935 @@
+namespace transfusion
+
+// Footnotes for `gfm`. Blood's `md` package does not know them, so the
+// definitions are taken out of the source before `md` reads it, each
+// reference is replaced by a mark that `md` passes through as text, and
+// the marks become notes once `md` has read the text around them.
+
+/// The footnotes of one document.
+priv struct GnNotes {
+    // The label of each definition as it is compared, its text, and the
+    // blocks read from that text.
+    labels: Vec<str>,
+    texts: Vec<str>,
+    blocks: Vec<Vec<Block>>,
+    // For each marked reference, what stood in the source and the
+    // definition it names.
+    written: Vec<str>,
+    named: Vec<u64>,
+    // A character the source does not have. Empty when there are no notes.
+    mark: str,
+    // Whether the text of a note is being read.
+    inside: bool,
+    // Whether the text that was split last ended in a definition, and
+    // the text of that definition.
+    ended: bool,
+    last: str,
+    // The text without the notes, and the number of comments between
+    // texts that were read.
+    main: str,
+    parts: u64,
+}
+
+priv fn gn_none() -> GnNotes {
+    GnNotes { labels: [], texts: [], blocks: [], written: [], named: [], mark: "", inside: false, ended: false, last: "", main: "", parts: 0 }
+}
+
+// Takes the definitions out of `source`, marks the references and reads
+// the notes. Returns the text for `md`.
+priv fn gn_prepare(source: str, mut notes: GnNotes) -> str {
+    if !source.contains("[^") { return source.clone() }
+    let mark = ""
+    for candidate in ["\u{2e18}", "\u{2e2e}", "\u{2e4f}", "\u{a8f8}", "\u{1da87}", "\u{16e98}"] {
+        if !source.contains(candidate) {
+            mark = candidate.clone()
+            break
+        }
+    }
+    if mark.is_empty() { return source.clone() }
+    notes.mark = move mark
+    let main = gn_split(source, mut notes, 0, 0, 0)
+    if notes.labels.is_empty() {
+        notes.mark = ""
+        return source.clone()
+    }
+    main = gn_refs(main, mut notes, notes.labels.len())
+    for k in 0..notes.texts.len() {
+        let text = notes.texts[k].clone()
+        notes.texts[k] = gn_refs(text, mut notes, k)
+    }
+    // The notes and the text are read as one text, so that a link
+    // defined in one is known in the others. A comment parts them.
+    let whole = ""
+    for text in notes.texts {
+        whole.push(text)
+        if !text.ends_with("\n") { whole.push("\n") }
+        whole.push("\n<!--${notes.mark}${notes.mark}-->\n")
+    }
+    whole.push(main)
+    notes.main = move main
+    notes.inside = true
+    whole
+}
+
+// The blocks of the text that `gn_prepare` gave.
+priv fn gn_read(whole: str, mut notes: GnNotes) -> Vec<Block> {
+    if notes.mark.is_empty() { return read_md_blocks(whole, .Gfm, mut notes) }
+    let blocks = read_md_blocks(whole, .Gfm, mut notes)
+    if notes.parts == notes.texts.len() && notes.blocks.len() == notes.texts.len() { return blocks }
+    // A code block or an HTML block without an end took what came after
+    // it. Each note is then read alone.
+    notes.blocks = []
+    notes.parts = 0
+    notes.inside = true
+    for k in 0..notes.texts.len() {
+        let text = notes.texts[k].clone()
+        let read = read_md_blocks(text, .Gfm, mut notes)
+        notes.blocks.push(move read)
+    }
+    notes.inside = false
+    let main = notes.main.clone()
+    read_md_blocks(main, .Gfm, mut notes)
+}
+
+// Whether this HTML block is the comment between two of the texts that
+// are read as one.
+priv fn gn_parts(notes: GnNotes, html: str) -> bool {
+    !notes.mark.is_empty() && html.trim() == "<!--${notes.mark}${notes.mark}-->"
+}
+
+priv fn gn_blank(line: str) -> bool {
+    for i in 0..line.len() {
+        let c = line.byte(i)
+        if c != ' ' && c != '\t' && c != '\r' { return false }
+    }
+    true
+}
+
+// How far a line is indented, in columns, and where its text starts.
+priv fn gn_indent(line: str) -> Pair<u64, u64> {
+    let columns: u64 = 0
+    let at: u64 = 0
+    while at < line.len() {
+        let c = line.byte(at)
+        if c == ' ' {
+            columns += 1
+        } else if c == '\t' {
+            columns += 4 - columns % 4
+        } else {
+            break
+        }
+        at += 1
+    }
+    Pair { first: columns, second: at }
+}
+
+// The line without its first `width` columns of indentation.
+priv fn gn_strip(line: str, width: u64) -> str {
+    let columns: u64 = 0
+    let at: u64 = 0
+    while at < line.len() && (line.byte(at) == ' ' || line.byte(at) == '\t') {
+        // What is left of a tab keeps its width.
+        if columns >= width && line.byte(at) == ' ' { break }
+        columns += if line.byte(at) == '\t' { 4 - columns % 4 } else { 1 }
+        at += 1
+    }
+    let rest = ""
+    for _ in width..columns { rest.push(" ") }
+    rest.push(line[at..line.len()])
+    rest
+}
+
+// The text with each tab in the white space that it starts with as the
+// spaces to the next tab stop. The text starts at `column`.
+priv fn gn_untab(text: str, column: u64) -> str {
+    let out = ""
+    let at = column
+    let i: u64 = 0
+    while i < text.len() && (text.byte(i) == ' ' || text.byte(i) == '\t') {
+        let width = if text.byte(i) == '\t' { 4 - at % 4 } else { 1 }
+        for _ in 0..width { out.push(" ") }
+        at += width
+        i += 1
+    }
+    out.push(text[i..text.len()])
+    out
+}
+
+// What follows a quote mark, which stands after `indent` in the line. A
+// space after the mark belongs to it, and so does one column of a tab.
+priv fn gn_after_quote(line: str, indent: Pair<u64, u64>) -> str {
+    let at = indent.second + 1
+    let rest = ""
+    if at < line.len() && line.byte(at) == ' ' {
+        rest.push(line[at + 1..line.len()])
+    } else if at < line.len() && line.byte(at) == '\t' {
+        let width = 4 - (indent.first + 1) % 4
+        for _ in 1..width { rest.push(" ") }
+        rest.push(line[at + 1..line.len()])
+    } else {
+        rest.push(line[at..line.len()])
+    }
+    rest
+}
+
+// The open blocks that a line goes on with. `stack` has 0 for a quote
+// and, for a list item, the columns that its text is indented. Gives how
+// many of the blocks the line goes on with, and the line after their
+// marks.
+priv fn gn_match(line: str, stack: Vec<u64>) -> Pair<u64, str> {
+    let rest = ""
+    rest.push(line)
+    let matched: u64 = 0
+    for kind in stack {
+        if kind == 0 {
+            let indent = gn_indent(rest)
+            if indent.first > 3 || indent.second >= rest.len() || rest.byte(indent.second) != '>' { break }
+            rest = gn_after_quote(rest, indent)
+        } else if !gn_blank(rest) {
+            if gn_indent(rest).first < kind { break }
+            rest = gn_strip(rest, kind)
+        }
+        matched += 1
+    }
+    Pair { first: matched, second: move rest }
+}
+
+// Whether the line is a heading that starts with `#`.
+priv fn gn_heading(line: str) -> bool {
+    let indent = gn_indent(line)
+    if indent.first > 3 { return false }
+    let end = indent.second
+    while end < line.len() && line.byte(end) == '#' { end += 1 }
+    let count = end - indent.second
+    count >= 1 && count <= 6 && (end >= line.len() || line.byte(end) == ' ' || line.byte(end) == '\t' || line.byte(end) == '\r')
+}
+
+// Whether the line is a thematic break.
+priv fn gn_rule(line: str) -> bool {
+    let indent = gn_indent(line)
+    if indent.first > 3 || indent.second >= line.len() { return false }
+    let c = line.byte(indent.second)
+    if c != '-' && c != '*' && c != '_' { return false }
+    let count: u64 = 0
+    for i in indent.second..line.len() {
+        let other = line.byte(i)
+        if other == c {
+            count += 1
+        } else if other != ' ' && other != '\t' && other != '\r' {
+            return false
+        }
+    }
+    count >= 3
+}
+
+// The list item that starts the line: the columns that its text is
+// indented, the place where the text starts, and the columns of white
+// space that the text keeps before it. `strict` asks for an item that
+// can come right after a line of a paragraph: not empty, and numbered 1
+// if it is numbered.
+priv fn gn_item(line: str, strict: bool) -> Option<Triple<u64, u64, u64>> {
+    let indent = gn_indent(line)
+    if indent.first > 3 || indent.second >= line.len() || gn_rule(line) { return .None }
+    let at = indent.second
+    let c = line.byte(at)
+    let end = at
+    if c == '-' || c == '+' || c == '*' {
+        end = at + 1
+    } else {
+        while end < line.len() && end < at + 9 && line.byte(end) >= '0' && line.byte(end) <= '9' { end += 1 }
+        if end == at || end >= line.len() || (line.byte(end) != '.' && line.byte(end) != ')') { return .None }
+        if strict && line[at..end] != "1" { return .None }
+        end += 1
+    }
+    if end < line.len() && line.byte(end) != ' ' && line.byte(end) != '\t' && line.byte(end) != '\r' { return .None }
+    let column = indent.first + (end - at)
+    // One to four columns of space after the marker belong to it.
+    let gap: u64 = 0
+    let next = end
+    while next < line.len() && (line.byte(next) == ' ' || line.byte(next) == '\t') {
+        gap += if line.byte(next) == '\t' { 4 - (column + gap) % 4 } else { 1 }
+        next += 1
+    }
+    if next >= line.len() || line.byte(next) == '\r' {
+        if strict { return .None }
+        return .Some(Triple { first: column + 1, second: next, third: 0 })
+    }
+    if gap >= 5 { return .Some(Triple { first: column + 1, second: next, third: gap - 1 }) }
+    .Some(Triple { first: column + gap, second: next, third: 0 })
+}
+
+// Where the `]` of a footnote label is, for a `[^` at `at`. A label has
+// no bracket that is not escaped and is not blank.
+priv fn gn_label_end(line: str, at: u64) -> Option<u64> {
+    if at + 2 >= line.len() || line.byte(at) != '[' || line.byte(at + 1) != '^' { return .None }
+    let i = at + 2
+    let filled = false
+    while i < line.len() {
+        let c = line.byte(i)
+        if c == '\n' || c == '[' { return .None }
+        if c == ']' { return if filled { .Some(i) } else { .None } }
+        if c == '\\' && i + 1 < line.len() && line.byte(i + 1) != '\n' {
+            filled = true
+            i += 2
+            continue
+        }
+        if c != ' ' && c != '\t' && c != '\r' { filled = true }
+        i += 1
+    }
+    .None
+}
+
+// A label as it is compared: without case, and with one space for each
+// run of white space.
+priv fn gn_key(label: str) -> str {
+    let key = ""
+    let gap = false
+    for c in std.text.lower(label).chars() {
+        if std.text.is_whitespace(c) {
+            gap = !key.is_empty()
+            continue
+        }
+        if gap { key.push(" ") }
+        gap = false
+        std.text.push_char(mut key, c)
+    }
+    key
+}
+
+// The label of the definition that starts this line, and where its text
+// starts.
+priv fn gn_definition(line: str) -> Option<Pair<str, u64>> {
+    let indent = gn_indent(line)
+    if indent.first > 3 { return .None }
+    let .Some(end) = gn_label_end(line, indent.second) else { return .None }
+    if end + 1 >= line.len() || line.byte(end + 1) != ':' { return .None }
+    .Some(Pair { first: gn_key(line[indent.second + 2..end]), second: end + 2 })
+}
+
+// The length of the run of backticks or tildes that opens a code fence
+// at `at`, or 0.
+priv fn gn_fence(line: str, at: u64) -> u64 {
+    if at >= line.len() { return 0 }
+    let c = line.byte(at)
+    if c != '`' && c != '~' { return 0 }
+    let end = at
+    while end < line.len() && line.byte(end) == c { end += 1 }
+    if end - at < 3 { return 0 }
+    if c == '`' {
+        for i in end..line.len() {
+            if line.byte(i) == '`' { return 0 }
+        }
+    }
+    end - at
+}
+
+priv fn gn_lower_at(line: str, at: u64, word: str) -> bool {
+    if at + word.len() > line.len() { return false }
+    for i in 0..word.len() {
+        let c = line.byte(at + i)
+        let low = if c >= 'A' && c <= 'Z' { c + 32 } else { c }
+        if low != word.byte(i) { return false }
+    }
+    true
+}
+
+priv const GN_BLOCK_TAGS: str = " address article aside base basefont blockquote body caption center col colgroup dd details dialog dir div dl dt fieldset figcaption figure footer form frame frameset h1 h2 h3 h4 h5 h6 head header hr html iframe legend li link main menu menuitem nav noframes ol optgroup option p param search section summary table tbody td tfoot th thead title tr track ul "
+
+// The kind of HTML block that starts at `at`, by the numbers of the
+// CommonMark specification, or 0. Kinds 6 and 7 end at a blank line.
+priv fn gn_html(line: str, at: u64, alone: bool) -> u64 {
+    if at >= line.len() || line.byte(at) != '<' { return 0 }
+    for word in ["<pre", "<script", "<style", "<textarea"] {
+        if gn_lower_at(line, at, word) {
+            let next = at + word.len()
+            if next >= line.len() { return 1 }
+            let c = line.byte(next)
+            if c == ' ' || c == '\t' || c == '>' || c == '\r' { return 1 }
+        }
+    }
+    if gn_lower_at(line, at, "<!--") { return 2 }
+    if gn_lower_at(line, at, "<?") { return 3 }
+    if gn_lower_at(line, at, "<![cdata[") { return 5 }
+    if at + 2 < line.len() && line.byte(at + 1) == '!' {
+        let c = line.byte(at + 2)
+        if (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') { return 4 }
+    }
+    let name = at + 1
+    if name < line.len() && line.byte(name) == '/' { name += 1 }
+    let end = name
+    let word = " "
+    while end < line.len() {
+        let c = line.byte(end)
+        let low = if c >= 'A' && c <= 'Z' { c + 32 } else { c }
+        if !((low >= 'a' && low <= 'z') || (low >= '0' && low <= '9' && end > name) || (low == '-' && end > name)) { break }
+        word.push_byte(low)
+        end += 1
+    }
+    if end == name { return 0 }
+    word.push(" ")
+    let after = if end < line.len() { line.byte(end) } else { ' ' }
+    let closes = after == '/' && end + 1 < line.len() && line.byte(end + 1) == '>'
+    if GN_BLOCK_TAGS.contains(word) && (after == ' ' || after == '\t' || after == '>' || after == '\r' || closes) { return 6 }
+    if !alone { return 0 }
+    // One whole tag and nothing else on the line.
+    let last = line.len()
+    while last > end && (line.byte(last - 1) == ' ' || line.byte(last - 1) == '\t' || line.byte(last - 1) == '\r') { last -= 1 }
+    if last <= end || line.byte(last - 1) != '>' { return 0 }
+    for i in end..last - 1 {
+        if line.byte(i) == '<' || line.byte(i) == '>' { return 0 }
+    }
+    7
+}
+
+// Whether an HTML block of this kind ends on this line.
+priv fn gn_html_ends(line: str, kind: u64) -> bool {
+    match kind {
+        1 => {
+            let low = std.text.lower(line)
+            low.contains("</pre>") || low.contains("</script>") || low.contains("</style>") || low.contains("</textarea>")
+        }
+        2 => line.contains("-->"),
+        3 => line.contains("?>"),
+        4 => line.contains(">"),
+        5 => line.contains("]]>"),
+        _ => false,
+    }
+}
+
+// Whether the line starts a block that ends the paragraph of a
+// definition before it.
+priv fn gn_block_start(line: str) -> bool {
+    let indent = gn_indent(line)
+    if indent.first > 3 { return false }
+    let at = indent.second
+    if at >= line.len() { return false }
+    let c = line.byte(at)
+    if c == '>' { return true }
+    if gn_fence(line, at) > 0 { return true }
+    if gn_html(line, at, true) > 0 { return true }
+    if gn_definition(line) is .Some(_) { return true }
+    if c == '#' {
+        let end = at
+        while end < line.len() && line.byte(end) == '#' { end += 1 }
+        if end - at <= 6 && (end >= line.len() || line.byte(end) == ' ' || line.byte(end) == '\t' || line.byte(end) == '\r') { return true }
+    }
+    if gn_rule(line) { return true }
+    gn_item(line, false) is .Some(_)
+}
+
+
+// Whether text that ends here ends in a paragraph that a further line
+// would go on with.
+priv fn gn_open_paragraph(text: str, mark: str, depth: u64, origin: u64, later: u64) -> bool {
+    let scratch = gn_none()
+    scratch.mark = mark.clone()
+    let clean = gn_split(text, mut scratch, depth + 1, origin, later)
+    // The text of a definition at the end decides.
+    if scratch.ended {
+        if depth > 20 { return false }
+        return gn_open_paragraph(scratch.last, mark, depth + 1, 0, 0)
+    }
+    // A link definition is a paragraph until its end is known. A
+    // control character keeps it one. Then a word on a line of its own
+    // shows whether a paragraph takes it in.
+    let probe = clean.replace("]:", "]\u{1}:")
+    if !probe.ends_with("\n") { probe.push("\n") }
+    probe.push(mark)
+    probe.push("\n")
+    let none = gn_none()
+    let blocks = read_md_blocks(probe, .Gfm, mut none)
+    gn_ends_in_paragraph(blocks, mark)
+}
+
+priv fn gn_ends_in_paragraph(blocks: Vec<Block>, word: str) -> bool {
+    if blocks.is_empty() { return false }
+    match blocks[blocks.len() - 1] {
+        .Para { inlines } | .Plain { inlines } => {
+            // The word alone is a paragraph of its own.
+            if inlines.items.len() == 1 {
+                if inlines.items[0] is .Str { text } { return text != word }
+            }
+            true
+        }
+        .BlockQuote { blocks: inner } => gn_ends_in_paragraph(inner.items, word),
+        .BulletList { items } => !items.is_empty() && gn_ends_in_paragraph(items[items.len() - 1].items, word),
+        .OrderedList { list } => !list.second.is_empty() && gn_ends_in_paragraph(list.second[list.second.len() - 1].items, word),
+        _ => false,
+    }
+}
+
+// The text without its footnote definitions, which are added to `notes`.
+// A definition within a definition comes first.
+// The first line of the text starts at the column `origin` of the line
+// that it comes from, and the other lines at `later`.
+priv fn gn_split(text: str, mut notes: GnNotes, depth: u64, origin: u64, later: u64) -> str {
+    let lines: Vec<str> = []
+    for line in text.split("\n") { lines.push(line.clone()) }
+    let ended = !lines.is_empty() && lines[lines.len() - 1].is_empty()
+    if ended { lines.pop() ?? "" }
+    let out = ""
+    // The open quotes and list items, outermost first: 0 for a quote,
+    // and for an item the columns that its text is indented.
+    let stack: Vec<u64> = []
+    // An open code fence or HTML block, and the number of quotes and
+    // items that it is in.
+    let fence_char: u8 = 0
+    let fence_size: u64 = 0
+    let html: u64 = 0
+    let held: u64 = 0
+    // Whether the line before may be one of an open paragraph, and
+    // whether the last list item has no text yet.
+    let para = false
+    let hollow = false
+    let in_definition = false
+    let i: u64 = 0
+    while i < lines.len() {
+        let line = lines[i].clone()
+        if gn_bytes_at(line, 0, notes.mark) && line.len() > notes.mark.len() && line.byte(notes.mark.len()) == '~' {
+            // A line that was found to go on with a paragraph.
+            out.push(line[notes.mark.len() + 1..line.len()])
+            if i + 1 < lines.len() || ended { out.push("\n") }
+            in_definition = false
+            i += 1
+            continue
+        }
+        let found = gn_match(line, stack)
+        let matched = found.first
+        let body = found.second.clone()
+        let blank = gn_blank(body)
+        in_definition = false
+        let inside = false
+        if fence_size > 0 {
+            if matched < held {
+                fence_size = 0
+            } else {
+                let indent = gn_indent(body)
+                let run = indent.second
+                while run < body.len() && body.byte(run) == fence_char { run += 1 }
+                if indent.first <= 3 && run - indent.second >= fence_size && gn_blank(body[run..body.len()]) { fence_size = 0 }
+                inside = true
+            }
+        } else if html > 0 {
+            if matched < held || (html >= 6 && blank) {
+                html = 0
+            } else {
+                if gn_html_ends(body, html) { html = 0 }
+                inside = true
+            }
+        }
+        if inside {
+            para = false
+            hollow = false
+        } else if blank {
+            // A blank line ends the quotes that it is not in, and a list
+            // item that has had no text.
+            if matched < stack.len() {
+                while stack.len() > matched { stack.pop() ?? 0 }
+            } else if hollow {
+                stack.pop() ?? 0
+            }
+            para = false
+            hollow = false
+        } else {
+            let left = false
+            if matched < stack.len() {
+                if para && !gn_block_start(body) {
+                    // The line goes on with a paragraph.
+                    out.push(line)
+                    if i + 1 < lines.len() || ended { out.push("\n") }
+                    i += 1
+                    continue
+                }
+                while stack.len() > matched { stack.pop() ?? 0 }
+                left = true
+            }
+            // The quotes and list items that start on this line.
+            let marks = ""
+            let known = stack.len()
+            let strict = para && !left
+            let going = true
+            hollow = false
+            while going {
+                let indent = gn_indent(body)
+                going = false
+                if indent.first <= 3 && indent.second < body.len() {
+                    if body.byte(indent.second) == '>' {
+                        marks.push(body[0..indent.second + 1])
+                        marks.push(" ")
+                        body = gn_after_quote(body, indent)
+                        stack.push(0)
+                        going = true
+                    } else if gn_item(body, strict) is .Some(item) {
+                        marks.push(body[0..item.second])
+                        if !marks.ends_with(" ") { marks.push(" ") }
+                        let rest = ""
+                        for _ in 0..item.third { rest.push(" ") }
+                        rest.push(body[item.second..body.len()])
+                        body = move rest
+                        stack.push(item.first)
+                        hollow = gn_blank(body)
+                        going = true
+                    }
+                }
+                strict = false
+            }
+            let marked = stack.len() > known
+            if depth < 100 {
+                if gn_definition(body) is .Some(definition) {
+                    // The marks of the blocks that the line goes on
+                    // with, then those of the blocks that start on it.
+                    let before = ""
+                    for k in 0..known {
+                        if stack[k] == 0 {
+                            before.push("> ")
+                        } else {
+                            for _ in 0..stack[k] { before.push(" ") }
+                        }
+                    }
+                    before.push(marks)
+                    // The column after the colon, for a tab that follows.
+                    let column = gn_indent(body).first + (if i == 0 { origin } else { later })
+                    let deep = later + 4
+                    for kind in stack { deep += if kind == 0 { 2 } else { kind } }
+                    for kind in stack { column += if kind == 0 { 2 } else { kind } }
+                    for c in body[gn_indent(body).second..definition.second].chars() { column += 1 }
+                    let next = gn_collect(lines, i, body[definition.second..body.len()], column, deep, stack, mut notes, definition.first, depth)
+                    // A definition is a block of its own. An HTML comment
+                    // stands in for it: a block that can come after any
+                    // line, and that is left out when it is read.
+                    out.push(before)
+                    out.push(body[0..gn_indent(body).second])
+                    out.push("<!--${notes.mark}-->\n")
+                    para = false
+                    hollow = false
+                    in_definition = next >= lines.len()
+                    // The blank lines after a definition belong to it.
+                    while next < lines.len() {
+                        let after = gn_match(lines[next], stack)
+                        if after.first < stack.len() || !gn_blank(after.second) { break }
+                        next += 1
+                    }
+                    i = next
+                    continue
+                }
+            }
+            let indent = gn_indent(body)
+            // Indented code goes on with no paragraph, and a heading is
+            // none.
+            let text_line = !gn_blank(body) && !gn_heading(body) && !gn_rule(body) && (indent.first <= 3 || (para && !marked && !left))
+            if indent.first <= 3 && indent.second < body.len() {
+                let size = gn_fence(body, indent.second)
+                if size > 0 {
+                    fence_char = body.byte(indent.second)
+                    fence_size = size
+                    held = stack.len()
+                    text_line = false
+                } else {
+                    let kind = gn_html(body, indent.second, !para || marked || left)
+                    if kind > 0 { text_line = false }
+                    if kind > 0 && !(kind < 6 && gn_html_ends(body[indent.second + 1..body.len()], kind)) {
+                        html = kind
+                        held = stack.len()
+                    }
+                }
+            }
+            para = text_line
+        }
+        out.push(line)
+        if i + 1 < lines.len() || ended { out.push("\n") }
+        i += 1
+    }
+    notes.ended = in_definition
+    out
+}
+
+// Reads the definition that starts on line `first`, whose text starts at
+// `from`. Returns the line after it.
+// `head` is what follows the colon, which stands at `start` columns.
+// The definition is inside `quotes` block quotes and a list item whose
+// text starts at the column `base`.
+priv fn gn_collect(lines: Vec<str>, first: u64, head: str, start: u64, deep: u64, stack: Vec<u64>, mut notes: GnNotes, key: str, depth: u64) -> u64 {
+    // A tab reaches to the next tab stop of the line it is in.
+    let content = gn_untab(head, start)
+    content.push("\n")
+    let pending: u64 = 0
+    // Whether the text so far ends in a paragraph: 0 is not known.
+    let open: u64 = 0
+    let j = first + 1
+    while j < lines.len() {
+        // A line may be marked as one that goes on with a paragraph.
+        let marked = gn_bytes_at(lines[j], 0, notes.mark) && lines[j].len() > notes.mark.len() && lines[j].byte(notes.mark.len()) == '~'
+        let found = gn_match(if marked { lines[j][notes.mark.len() + 1..lines[j].len()] } else { lines[j] }, stack)
+        let line = found.second.clone()
+        if gn_blank(line) {
+            // A blank line outside a quote ends the quote.
+            if found.first < stack.len() { break }
+            pending += 1
+            j += 1
+            continue
+        }
+        if found.first == stack.len() && gn_indent(line).first >= 4 {
+            for _ in 0..pending { content.push("\n") }
+            pending = 0
+            content.push(gn_strip(line, 4))
+            content.push("\n")
+            open = 0
+            j += 1
+            continue
+        }
+        // A line that is not indented goes on with a paragraph.
+        if pending > 0 || gn_block_start(line) { break }
+        if open == 0 { open = if gn_open_paragraph(content, notes.mark, depth, start, deep) { 1 } else { 2 } }
+        if open == 2 { break }
+        // The mark and `~` tell the reading of this text that the line
+        // goes on with a paragraph, whatever it looks like there.
+        content.push(notes.mark)
+        content.push("~")
+        // A line of `=` or `-` is text here, and underlines no heading.
+        let under = gn_indent(line).second
+        if under < line.len() && (line.byte(under) == '=' || line.byte(under) == '-') {
+            content.push(line[0..under])
+            content.push("\\")
+            content.push(line[under..line.len()])
+        } else {
+            content.push(line)
+        }
+        content.push("\n")
+        j += 1
+    }
+    let inner = gn_split(content, mut notes, depth + 1, start, deep)
+    notes.last = move content
+    let known = false
+    for label in notes.labels {
+        if label == key { known = true }
+    }
+    if !known {
+        notes.labels.push(key.clone())
+        notes.texts.push(move inner)
+    }
+    j - pending
+}
+
+// The text with each reference to a definition replaced by a mark. A
+// note does not refer to itself: `own` is the number of the note that
+// the text belongs to.
+priv fn gn_refs(text: str, mut notes: GnNotes, own: u64) -> str {
+    let out = ""
+    let from: u64 = 0
+    let i: u64 = 0
+    while i < text.len() {
+        let c = text.byte(i)
+        if c == '\\' {
+            i += 2
+            continue
+        }
+        if c == '[' {
+            if gn_label_end(text, i) is .Some(end) {
+                let key = gn_key(text[i + 2..end])
+                let named = notes.labels.len()
+                for k in 0..notes.labels.len() {
+                    if notes.labels[k] == key { named = k }
+                }
+                if named < notes.labels.len() && named != own {
+                    out.push(text[from..i])
+                    let number = notes.written.len()
+                    notes.written.push(text[i..end + 1].clone())
+                    notes.named.push(named)
+                    // After a `]`, brackets keep the text before from
+                    // becoming a link, as the label did.
+                    let bracketed = out.ends_with("]") && !out.ends_with("\\]")
+                    // A label with a space in it can be no part of an
+                    // address. A control character keeps the mark from
+                    // being one.
+                    let spaced = if text[i..end].contains(" ") || text[i..end].contains("\t") { "\u{1}" } else { "" }
+                    if bracketed {
+                        out.push("[${notes.mark}$number$spaced+${notes.mark}]")
+                    } else {
+                        out.push("${notes.mark}$number$spaced${notes.mark}")
+                    }
+                    i = end + 1
+                    from = i
+                    continue
+                }
+            }
+        }
+        i += 1
+    }
+    out.push(text[from..text.len()])
+    out
+}
+
+/// One mark in a text: where it starts and ends, and the reference it
+/// stands for.
+priv struct GnMark {
+    start: u64,
+    end: u64,
+    number: u64,
+}
+
+// Whether the bytes of `word` stand at `at`.
+priv fn gn_bytes_at(text: str, at: u64, word: str) -> bool {
+    if at + word.len() > text.len() { return false }
+    for i in 0..word.len() {
+        if text.byte(at + i) != word.byte(i) { return false }
+    }
+    true
+}
+
+// The next mark in `text` from `at` on.
+priv fn gn_next(notes: GnNotes, text: str, at: u64) -> Option<GnMark> {
+    let size = notes.mark.len()
+    let i = at
+    while i + size <= text.len() {
+        if !gn_bytes_at(text, i, notes.mark) {
+            i += 1
+            continue
+        }
+        let digits = i + size
+        let number: u64 = 0
+        let end = digits
+        while end < text.len() && text.byte(end) >= '0' && text.byte(end) <= '9' && end < digits + 12 {
+            number = number * 10 + (text.byte(end) - '0').to_u64()
+            end += 1
+        }
+        let counted = end
+        if end < text.len() && text.byte(end) == 1 { end += 1 }
+        let bracketed = end < text.len() && text.byte(end) == '+'
+        if bracketed { end += 1 }
+        if counted == digits || !gn_bytes_at(text, end, notes.mark) || number >= notes.written.len() {
+            i += size
+            continue
+        }
+        end += size
+        let start = i
+        if bracketed && start > at && text.byte(start - 1) == '[' && end < text.len() && text.byte(end) == ']' {
+            start -= 1
+            end += 1
+        }
+        return .Some(GnMark { start: start, end: end, number: number })
+    }
+    .None
+}
+
+// The first word of the text with its marks replaced: the class of a
+// code block.
+priv fn gn_word(notes: GnNotes, text: str) -> str {
+    let whole = gn_restore(notes, text)
+    for i in 0..whole.len() {
+        if whole.byte(i) == ' ' || whole.byte(i) == '\t' { return whole[0..i].clone() }
+    }
+    whole
+}
+
+// Whether this HTML block is the comment that stands in for a definition.
+priv fn gn_stands_in(notes: GnNotes, html: str) -> bool {
+    !notes.mark.is_empty() && html.trim() == "<!--${notes.mark}-->"
+}
+
+// The text with each mark replaced by what stood in the source.
+priv fn gn_restore(notes: GnNotes, text: str) -> str {
+    if notes.mark.is_empty() || !text.contains(notes.mark) { return text.clone() }
+    let out = ""
+    let at: u64 = 0
+    loop {
+        let .Some(found) = gn_next(notes, text, at) else { break }
+        out.push(text[at..found.start])
+        out.push(notes.written[found.number])
+        at = found.end
+    }
+    out.push(text[at..text.len()])
+    out
+}
+
+// The inlines with a note for each mark. In the text of a note, a
+// reference to another note is an empty string, as in Pandoc.
+priv fn gn_inlines(notes: GnNotes, move content: Inlines) -> Inlines {
+    if notes.mark.is_empty() { return content }
+    let items: Vec<Inline> = []
+    for item in move content.items {
+        match move item {
+            .Str { text } => {
+                if !text.contains(notes.mark) {
+                    items.push(.Str { text: move text })
+                    continue
+                }
+                let at: u64 = 0
+                loop {
+                    let .Some(found) = gn_next(notes, text, at) else { break }
+                    if found.start > at { items.push(.Str { text: text[at..found.start].clone() }) }
+                    if notes.inside {
+                        items.push(.Str { text: "" })
+                    } else {
+                        items.push(.Note { blocks: notes.blocks[notes.named[found.number]].clone() })
+                    }
+                    at = found.end
+                }
+                if at < text.len() { items.push(.Str { text: text[at..text.len()].clone() }) }
+            }
+            .Emph { inlines } => items.push(.Emph { inlines: gn_inlines(notes, move inlines) }),
+            .Strong { inlines } => items.push(.Strong { inlines: gn_inlines(notes, move inlines) }),
+            .Strikeout { inlines } => items.push(.Strikeout { inlines: gn_inlines(notes, move inlines) }),
+            .Code { content: code } => items.push(.Code { content: Pair { first: move code.first, second: gn_restore(notes, code.second) } }),
+            .RawInline { content: raw } => items.push(.RawInline { content: Pair { first: move raw.first, second: gn_restore(notes, raw.second) } }),
+            .Link { content: link } => {
+                // A link made of an address alone keeps the text as it
+                // was written.
+                if link.third.first.contains(notes.mark) && link.second.items.len() == 1 {
+                    if link.second.items[0] is .Str { text: label } {
+                        let address = gn_restore(notes, link.third.first)
+                        items.push(.Link { content: Triple { first: move link.first, second: Inlines { items: [.Str { text: gn_restore(notes, label) }] }, third: Pair { first: move address, second: gn_restore(notes, link.third.second) } } })
+                        continue
+                    }
+                }
+                items.push(.Link { content: gn_target(notes, move link) })
+            }
+            .Image { content: image } => items.push(.Image { content: gn_target(notes, move image) }),
+            other => items.push(move other),
+        }
+    }
+    Inlines { items: move items }
+}
+
+priv fn gn_target(notes: GnNotes, move link: Triple<Attr, Inlines, Pair<str, str>>) -> Triple<Attr, Inlines, Pair<str, str>> {
+    Triple {
+        first: move link.first,
+        second: gn_inlines(notes, move link.second),
+        third: Pair { first: gn_restore(notes, link.third.first), second: gn_restore(notes, link.third.second) },
+    }
+}
+
+priv fn gn_cells(notes: GnNotes, move rows: Vec<Row>) -> Vec<Row> {
+    let out: Vec<Row> = []
+    for row in move rows {
+        let cells: Vec<Cell> = []
+        for cell in move row.values.second {
+            let blocks: Vec<Block> = []
+            for block in move cell.blocks.items {
+                match move block {
+                    .Plain { inlines } => blocks.push(.Plain { inlines: gn_inlines(notes, move inlines) }),
+                    other => blocks.push(move other),
+                }
+            }
+            cells.push(Cell { attr: move cell.attr, alignment: cell.alignment, row_span: cell.row_span, col_span: cell.col_span, blocks: Blocks { items: move blocks } })
+        }
+        out.push(Row { values: Pair { first: move row.values.first, second: move cells } })
+    }
+    out
+}
+
+// A table with a note for each mark in its cells.
+priv fn gn_table(notes: GnNotes, move table: Table) -> Table {
+    if notes.mark.is_empty() { return table }
+    let bodies: Vec<TableBody> = []
+    for body in move table.bodies {
+        bodies.push(TableBody { attr: move body.attr, row_header_columns: body.row_header_columns, head: move body.head, rows: gn_cells(notes, move body.rows) })
+    }
+    Table {
+        attr: move table.attr,
+        caption: move table.caption,
+        columns: move table.columns,
+        head: TableSection { values: Pair { first: move table.head.values.first, second: gn_cells(notes, move table.head.values.second) } },
+        bodies: move bodies,
+        foot: move table.foot,
+    }
+}

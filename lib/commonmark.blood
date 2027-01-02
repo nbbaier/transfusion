@@ -12,35 +12,56 @@ pub fn read_gfm(source: str) -> Document {
 }
 
 priv fn read_with_md(source: str, flavor: md.Flavor) -> Document {
+    // CommonMark requires replacing NUL.
+    let clean = source.replace("\0", "\u{fffd}")
+    let notes = gn_none()
+    if flavor is .Gfm { clean = gn_prepare(clean, mut notes) }
+    let blocks = if flavor is .Gfm { gn_read(clean, mut notes) } else { read_md_blocks(clean, flavor, mut notes) }
+    Document { version: [1, 24], meta: Map.new(), blocks: move blocks }
+}
+
+// The blocks of a text. `notes` has the footnotes that the marks in the
+// text stand for.
+priv fn read_md_blocks(clean: str, flavor: md.Flavor, mut notes: GnNotes) -> Vec<Block> {
     // The first container is the document. The rest are open quotes and lists.
     let open: Vec<Container> = [new_container(.None)]
     let headings: Map<str, u64> = Map.new()
-    // CommonMark requires replacing NUL.
-    let clean = source.replace("\0", "\u{fffd}")
     md.parse_events(clean, flavor) { batch, mut inlines =>
         for i in 0..batch.events.len() {
             match batch.events[i] {
                 .Heading { level, text } => {
-                    let content = read_inlines(text.slice(batch.text), mut inlines)
+                    let content = gn_inlines(notes, read_inlines(text.slice(batch.text), mut inlines))
                     let attr = no_attr()
-                    if flavor is .Gfm { attr.identifier = heading_identifier(content, mut headings) }
+                    // Pandoc gives a heading in a note no identifier.
+                    if flavor is .Gfm && !notes.inside { attr.identifier = heading_identifier(content, mut headings) }
                     push_block(mut open, .Header { heading: Triple { first: level.to_i64(), second: move attr, third: move content } })
                 }
                 .Para { text, .. } => {
-                    let content = after_task_marker(mut open, read_inlines(text.slice(batch.text), mut inlines))
+                    let content = after_task_marker(mut open, gn_inlines(notes, read_inlines(text.slice(batch.text), mut inlines)))
                     let tight = md.is_tight_para(batch.events, i)
                     push_block(mut open, if tight { .Plain { inlines: move content } } else { .Para { inlines: move content } })
                 }
                 .Rule => push_block(mut open, .HorizontalRule),
                 .Code { info, text } => {
                     let attr = no_attr()
-                    attr.classes = read_language(info.slice(batch.text), mut inlines)
-                    let code = std.text.from_utf8_lossy(text.slice(batch.text))
+                    for class in read_language(info.slice(batch.text), mut inlines) { attr.classes.push(gn_word(notes, class)) }
+                    let code = gn_restore(notes, std.text.from_utf8_lossy(text.slice(batch.text)))
                     if code.ends_with("\n") { code = code[0..code.len() - 1].clone() }
                     push_block(mut open, .CodeBlock { content: Pair { first: move attr, second: move code } })
                 }
                 .Raw { text } => {
-                    let html = std.text.from_utf8_lossy(text.slice(batch.text))
+                    let html = gn_restore(notes, std.text.from_utf8_lossy(text.slice(batch.text)))
+                    if gn_stands_in(notes, html) { continue }
+                    if gn_parts(notes, html) {
+                        notes.parts += 1
+                        if open.len() == 1 && notes.inside {
+                            let read = close_container(mut open)
+                            notes.blocks.push(move read.blocks)
+                            open.push(new_container(.None))
+                            if notes.blocks.len() == notes.texts.len() { notes.inside = false }
+                        }
+                        continue
+                    }
                     push_block(mut open, .RawBlock { content: Pair { first: "html", second: move html } })
                 }
                 .Quote { count } => {
@@ -78,12 +99,12 @@ priv fn read_with_md(source: str, flavor: md.Flavor) -> Document {
                 .Table { text, layout } => {
                     let columns = batch.columns[layout.start..layout.end]
                     let table = read_table(text.slice(batch.text), columns, layout.body, mut inlines)
-                    push_block(mut open, .Table { table: move table })
+                    push_block(mut open, .Table { table: gn_table(notes, move table) })
                 }
             }
         }
     }
-    Document { version: [1, 24], meta: Map.new(), blocks: close_container(mut open).blocks }
+    close_container(mut open).blocks
 }
 
 /// An open document, quote or list. A list moves `blocks` to `items` after each item.

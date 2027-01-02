@@ -51,3 +51,24 @@ test "read a GFM task list, struck text and a table" {
     assert table.bodies[0].rows[0].values.second[0].blocks.items == [.Plain { inlines: Inlines { items: [move link] } }]
     assert decode(encode(doc))?.blocks == doc.blocks
 }
+
+test "read a GFM footnote, which CommonMark reads as a link" {
+    let source = "a[^1]\n\n> [^1]: *n*\n>\n>     more\n"
+    let note: Vec<Block> = [
+        .Para { inlines: Inlines { items: [.Emph { inlines: Inlines { items: [.Str { text: "n" }] } }] } },
+        .Para { inlines: Inlines { items: [.Str { text: "more" }] } },
+    ]
+    let expected: Vec<Block> = [
+        .Para { inlines: Inlines { items: [.Str { text: "a" }, .Note { blocks: move note }] } },
+        .BlockQuote { blocks: Blocks { items: [] } },
+    ]
+    assert read_gfm(source).blocks == expected
+    let plain = read_commonmark("a[^1]\n\n[^1]: n\n")
+    let link: Inline = .Link { content: Triple {
+        first: no_attr(),
+        second: Inlines { items: [.Str { text: "^1" }] },
+        third: Pair { first: "n", second: "" },
+    } }
+    let linked: Vec<Block> = [.Para { inlines: Inlines { items: [.Str { text: "a" }, move link] } }]
+    assert plain.blocks == linked
+}
