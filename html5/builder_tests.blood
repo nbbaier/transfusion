@@ -134,6 +134,14 @@ test "an end tag at the depth limit keeps the body open" {
     cells.push("<table><tr><td>x</td></tr></table>tail")
     let table = parse(cells)
     assert table.text_content(table.body()) == "xtail"
+    // Raw text that is not opened does not close the element around it.
+    let raw = ""
+    for _ in 0..MAX_DEPTH - 2 { raw.push("<div>") }
+    raw.push("<textarea>x</textarea>tail")
+    let text = parse(raw)
+    let inner = text.nodes[text.nodes.len() - 1].parent
+    assert text.nodes[text.nodes.len() - 1].text == "xtail"
+    assert text.is_element(inner, "div")
 }
 
 test "nesting past the depth limit stays flat" {

@@ -14,6 +14,7 @@ pub fn parse(source: [u8]) -> Tree {
         formatting: [],
         mode: .Initial,
         original: .Initial,
+        text_open: false,
         template_modes: [],
         head: 0,
         form: 0,
@@ -47,6 +48,9 @@ priv struct Builder {
     mode: Mode
     /// The mode to return to after raw text.
     original: Mode
+    /// Whether the raw text element being read was opened. At `MAX_DEPTH`
+    /// it is not.
+    text_open: bool
     template_modes: Vec<Mode>
     /// The `head` and `form` element pointers. Zero is unset.
     head: u64
@@ -591,7 +595,9 @@ priv const TB_HEAD_RAW: [str; 2] = ["noframes", "style"]
 
 /// Open a raw text or RCDATA element and read its content as text.
 priv fn tb_raw_text(mut b: Builder, t: Tok, mode: TextMode) {
+    let before = b.open.len()
     tb_insert_html(mut b, t)
+    b.text_open = b.open.len() > before
     b.next_mode = mode
     b.original = b.mode
     b.mode = .Text
@@ -716,7 +722,7 @@ priv fn tb_text(mut b: Builder, mut t: Tok) -> bool {
         tb_insert_text(mut b, t.text)
         return false
     }
-    tb_pop(mut b)
+    if b.text_open { tb_pop(mut b) }
     b.mode = b.original
     t.kind is .Eof
 }
