@@ -16,6 +16,19 @@ Changes that affect people who use Transfusion. The newest release is first.
   identifiers by other rules. See
   [Pandoc Markdown support](docs/markdown.md#markdown-gfm-or-commonmark).
 
+### Fixed
+
+- The Markdown reader no longer takes very long on a long run of `&` or
+  of backticks, or on many link addresses in `<` that have no end.
+- A `\def` with a very long parameter text no longer stops the run, and
+  a damaged grid table with borders but no cells no longer uses up
+  memory. Both are read as text.
+- A line after a definition list no longer applies a TeX macro that it
+  defines to the math before the definition.
+- Math is no longer left as text in a long document that has raw TeX
+  but no macros.
+- A metadata file larger than about 1 MB is read.
+
 ### Added
 
 - `-f gfm` reads footnotes, as Pandoc's `gfm` does: `[^label]` and its

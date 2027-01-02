@@ -180,6 +180,9 @@ All differences are also listed in [Testing Pandoc compatibility](compatibility.
   amount of such work, about 64 times the size of the document, and reads
   the remaining brackets as plain text. Ordinary documents stay far below
   the limit.
+- A grid table whose borders mark out far more places than its text has
+  characters, as a damaged one can, is read as text. Pandoc runs out of
+  memory on such a table.
 
 - Pandoc finds where raw TeX ends with its whole LaTeX reader, which
   knows the arguments of about 500 commands. Transfusion has those

@@ -830,7 +830,8 @@ priv fn tex_parameters(mut t: Tex, source: [std.text.Char], full: bool) -> Vec<T
         if node == TEX_END { break }
         if tex_kind(t, node) == TEX_ARG {
             let number = tex_copy(t, node).number
-            tex_take(mut t, source)
+            // Nothing is read once the work allowed for TeX is used up.
+            if tex_take(mut t, source) == TEX_END { break }
             out.push(TexParameter { number, pattern: [], is_pattern: false })
             continue
         }
@@ -848,7 +849,7 @@ priv fn tex_parameters(mut t: Tex, source: [std.text.Char], full: bool) -> Vec<T
                 fits = full
             }
             if !fits { break }
-            tex_take(mut t, source)
+            if tex_take(mut t, source) == TEX_END { break }
             let comment = token.kind == TEX_COMMENT
             found.push(move token)
             // The text goes on to the next line only after a comment.
@@ -857,7 +858,7 @@ priv fn tex_parameters(mut t: Tex, source: [std.text.Char], full: bool) -> Vec<T
                 if line != TEX_END { found.push(tex_copy(t, line)) }
             }
         }
-        if found.is_empty() { break }
+        if found.is_empty() || t.steps > t.budget { break }
         let pattern = tex_pattern(found)
         if !pattern.is_empty() { out.push(TexParameter { number: 0, pattern: move pattern, is_pattern: true }) }
     }
@@ -936,7 +937,11 @@ priv fn tex_expanded(mut t: Tex, source: [std.text.Char], definitions: bool) -> 
 
 // `text` with the macros known to `t` expanded, as in math.
 priv fn tex_applied(mut t: Tex, text: str) -> str {
-    if t.macros.is_empty() { return text.clone() }
+    if t.macros.is_empty() {
+        // No work was done, so none is counted from what was read before.
+        t.steps = 0
+        return text.clone()
+    }
     let source = tex_chars(text)
     tex_start(mut t, 0, source.len())
     let out = tex_expanded(mut t, source, false)

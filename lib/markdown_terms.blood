@@ -35,6 +35,18 @@ priv fn definition_follows(mut p: Markdown) -> bool {
     found
 }
 
+// Whether the next line has a definition after it, as a further term
+// of a list. Here a `:` after a blank line is not taken for a caption.
+priv fn next_term_follows(mut p: Markdown) -> bool {
+    let start = p.at
+    while peek(p, 0) != '\n' && peek(p, 0) != NO_CHAR { p.at += 1 }
+    p.at += 1
+    blank_line(mut p)
+    let found = definition_start(mut p)
+    p.at = start
+    found
+}
+
 // A term on a line of its own and its definitions, each after `:` or `~`:
 //
 //     Term
@@ -43,6 +55,9 @@ priv fn definition_list(mut p: Markdown) -> Option<Block> {
     if p.depth >= MARKDOWN_DEPTH || !p.x.definition_lists || !definition_follows(mut p) { return .None }
     let entries: Vec<Pair<Inlines, Vec<Blocks>>> = []
     loop {
+        // A line is read as a term only where a definition follows it.
+        // Reading it first would apply a TeX macro that it defines.
+        if !entries.is_empty() && !next_term_follows(mut p) { break }
         let start = p.at
         let word = p.last_word_end
         let number = p.note_number
