@@ -56,7 +56,7 @@ elements.
 | An element with `role="doc-endnotes"` | The notes, which move to their references. See [Notes](#notes) |
 | `script type="math/tex"` | Math, as MathJax 2 marks it. `mode=display` gives display math |
 | `math` with a TeX annotation | Math from the `annotation` with `encoding="application/x-tex"` that KaTeX and others write. `display="block"` gives display math |
-| `title`, `meta name`, `lang` | Metadata. See [Metadata](#metadata) |
+| `title` and `meta name` between head tags, `lang` | Metadata. See [Metadata](#metadata) |
 | `script`, `style`, `textarea`, comments | Nothing |
 | Any other element | Its content, without the element |
 
@@ -174,12 +174,19 @@ class. With several such elements, they are kept and the rest is dropped.
 
 ### Metadata
 
-- `<title>` is the `title`.
-- Each `<meta name="..." content="...">` in the head is a field with that
-  name, such as `author`, `date`, `keywords` or `description`. A name
-  that repeats gives a list. `meta` elements with `property`,
-  `http-equiv` or `charset` are not read.
+As in Pandoc, titles and `meta` elements are metadata only between head
+tags: after a `<head>` tag and before the `</head>` or `<body>` that
+follows it. The tags count as the source writes them, wherever they stand.
+
+- `<title>` is the `title`. The last of several wins.
+- Each `<meta name="..." content="...">` is a field with that name, such
+  as `author`, `date`, `keywords` or `description`. A name that repeats
+  gives a list. `meta` elements with `property`, `http-equiv` or
+  `charset` are not read.
 - `lang` on `html` or `body` is the `lang`.
+
+Anywhere else, as in a fragment such as `<title>Tea</title><p>Hot.</p>`,
+the text of a title is read as content and `meta` is dropped.
 
 ## Other elements
 
@@ -187,10 +194,10 @@ Every element not in the table above is read in one of these ways.
 
 | Elements | What happens |
 | --- | --- |
-| `address`, `article`, `center`, `details`, `dir`, `fieldset`, `footer`, `form`, `hgroup`, `menu`, `nav`, `summary`, a `title` in the body, and a part of a list, table or figure outside one, such as `li`, `dt` or `figcaption` | The element is dropped and its content is read as blocks in its place |
+| `address`, `article`, `center`, `details`, `dir`, `fieldset`, `footer`, `form`, `hgroup`, `menu`, `nav`, `summary`, a `title` outside head tags, and a part of a list, table or figure outside one, such as `li`, `dt` or `figcaption` | The element is dropped and its content is read as blocks in its place |
 | `applet`, `area`, `audio`, `button`, `canvas`, `embed`, `map`, `noscript`, `object`, `output`, `progress`, `source`, `track`, `video` | The element is dropped and its content, which is what a browser shows when it cannot show the element, is read in its place. `noscript` is read as without scripting |
 | Any other element, such as `bdi`, `big`, `cite`, `data`, `dialog`, `font`, `label`, `legend`, `meter`, `option`, `picture`, `ruby`, `search`, `select`, `template`, `time` and custom elements | The tags are dropped and the content stays where it is, as inline content or as blocks |
-| `base`, `frame`, `frameset`, `iframe`, `link`, `noembed`, `noframes`, `param`, `script` other than TeX math, `style`, `svg`, `textarea`, `wbr`, an `input` other than a checkbox in a list item, an `img` without `src`, `meta` in the body | Dropped with their content |
+| `base`, `frame`, `frameset`, `iframe`, `link`, `noembed`, `noframes`, `param`, `script` other than TeX math, `style`, `svg`, `textarea`, `wbr`, an `input` other than a checkbox in a list item, an `img` without `src`, `meta` outside head tags | Dropped with their content |
 | `math` without a TeX annotation | Its text stays in a span. See the limitations |
 | Comments, processing instructions and the doctype | Dropped |
 
@@ -208,8 +215,8 @@ Attributes of a dropped element are dropped with it.
 - An inline element cannot hold a block. See the differences below. A
   link around a block, as in `<a href="/x"><div>card</div></a>`, loses
   its target.
-- The input must be UTF-8. Other encodings and `<meta charset>` are not
-  read.
+- The input must be UTF-8. A byte-order mark at its start is dropped, as
+  in Pandoc. Other encodings and `<meta charset>` are not read.
 - Format extensions such as `html+raw_html` are not supported, so no raw
   HTML is kept and `-f html+tex_math_dollars` does not exist yet.
 - **Use trusted input.** The reader runs no script and fetches nothing,
@@ -251,10 +258,11 @@ For well-formed HTML the reader differs in these cases:
   into spaces before reading unless `--preserve-tabs` is given.
 - **The start of a list.** `start` is read as decimal digits. Pandoc
   also accepts Haskell's other number forms, such as `0x10`.
-- **The title.** Markup in `<title>` is text, as the standard says.
-  Pandoc ends the title at the first tag. A `<title>` or `<meta>` before
-  the body is metadata even when the source has no `<head>` tag. Pandoc
-  reads the title as a paragraph then.
+- **Markup in a title.** Markup in `<title>` is text, as the standard
+  says. Pandoc ends the title at the first tag.
+- **Content between head tags.** In `<head><title>t</title><p>x</p>`,
+  with no `</head>` or `<body>`, the paragraph is kept. Pandoc drops
+  everything but titles and `meta` until one of those tags.
 - **A body of header rows.** `<tbody>` whose rows all hold only `th`
   cells is a body with head rows and no other rows. Pandoc reads no
   table at all when white space stands before `</tbody>` there.

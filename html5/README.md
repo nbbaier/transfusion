@@ -32,7 +32,10 @@ by index.
 
 An element also has `attrs`, in source order, and `ns`: `Html`, `Svg` or
 `MathMl`. `implied` is true for an element the parser added for a start
-tag the source leaves out, such as `tbody` around the rows of a table. `tree.html()`, `tree.head()` and `tree.body()` always find their
+tag the source leaves out, such as `tbody` around the rows of a table.
+`between_head_tags` is true for an element made after a `<head>` tag of the
+source and before the `</head>` or `<body>` tag that follows it, wherever
+the tree puts the element. `tree.html()`, `tree.head()` and `tree.body()` always find their
 element. `tree.child(id, name)`, `tree.attr(id, name)`,
 `tree.is_element(id, name)` and `tree.text_content(id)` read the tree.
 `tree.dump()` gives the tree in the format of the html5lib tests.
@@ -142,6 +145,8 @@ only when `allow_cdata` is set, which `parse` does inside SVG and MathML. Otherw
 ## Input
 
 - `source` is bytes. Invalid UTF-8 becomes U+FFFD before tokenizing.
+- `parse` drops one byte-order mark at the start, as decoding a document
+  does. `tokenize` keeps it.
 - A carriage return, alone or before a line feed, becomes a line feed.
 - NUL stays in `Data` text, where the tree builder decides: `parse` drops
   it in HTML content and makes it U+FFFD in SVG and MathML. Everywhere else

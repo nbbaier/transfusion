@@ -33,9 +33,9 @@ list when a difference is added or fixed.
 - **Inline content stays whole.** A paragraph does not end at embedded
   content such as `canvas` or `script`, and an inline element around a
   block keeps all its content.
-- **Content Pandoc drops is kept**: a title page, content of `dl`
-  outside terms and definitions, and a cell with `colspan="0"`. A note
-  inside a note is read back as one.
+- **Content Pandoc drops is kept**: a title page, content between head
+  tags, content of `dl` outside terms and definitions, and a cell with
+  `colspan="0"`. A note inside a note is read back as one.
 - **Lists and tables**: `start` is decimal only, `script` before the
   first item is no item, text after a paragraph in an item with an `id`
   is a paragraph, a body of only header rows is a table, and a table

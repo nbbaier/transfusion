@@ -117,6 +117,26 @@ test "read the main element and HTML metadata" {
     assert doc.meta.lookup("lang") == .Some(move lang)
 }
 
+test "a title outside head tags is content, as Pandoc reads it" {
+    let doc = read_html("<title>H</title><meta name=author content=A><p>x</p>")
+    assert doc.meta.lookup("title") is .None
+    assert doc.meta.lookup("author") is .None
+    assert doc.blocks == [
+        .Para { inlines: Inlines { items: [.Str { text: "H" }] } },
+        .Para { inlines: Inlines { items: [.Str { text: "x" }] } },
+    ]
+}
+
+test "a title between head tags is metadata wherever the tags stand" {
+    let doc = read_html("<p>x</p><head><title>T</title></head><title>U</title>")
+    let title: MetaValue = .MetaInlines { inlines: Inlines { items: [.Str { text: "T" }] } }
+    assert doc.meta.lookup("title") == .Some(move title)
+    assert doc.blocks == [
+        .Para { inlines: Inlines { items: [.Str { text: "x" }] } },
+        .Para { inlines: Inlines { items: [.Str { text: "U" }] } },
+    ]
+}
+
 test "read style properties as Pandoc does" {
     assert rh_style("color: red; font-variant : small-caps ;", ["font-variant"]) == .Some("small-caps")
     assert rh_style("width:1px;height:2px", ["height", "width"]) == .Some("2px")

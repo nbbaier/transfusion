@@ -60,18 +60,17 @@ DIFFERENCES = {
     "<p><math><mi>x</mi><mo>+</mo><mn>1</mn></math></p>": '<p><span class="math">x+1</span></p>\n',
     '<p>a <svg width="4" height="4"><circle r="2"/></svg> b</p>': "<p>a b</p>\n",
     '<html><head><base href="https://example.com/a/"></head><body><p><a href="b">x</a></p></body></html>': '<p><a href="b">x</a></p>\n',
+    # Pandoc drops content written between head tags.
+    "<head><title>T</title><p>x</p>": "<p>x</p>\n",
     # Malformed markup is read as the HTML standard reads it.
     "<p>a<em>b</p><p>c</em>d</p>": "<p>a<em>b</em></p>\n<p>cd</p>\n",
     "<b>one<i>two</b>three</i>": "<strong>one<em>two</em></strong>three\n",
 }
 
-# Differences in the metadata. Expected text is our title, and whether the
-# title is also a block.
+# Differences in the metadata. Expected text is our title.
 TITLE_DIFFERENCES = {
     # Markup in a title is text, as the HTML standard says.
     "<html><head><title>A <b>bold</b> title</title></head><body><p>x</p></body></html>": "A <b>bold</b> title",
-    # A title without a `head` tag is still in the head.
-    "<title>Tea</title><p>x</p>": "Tea",
 }
 
 
@@ -172,6 +171,19 @@ class StandaloneReader(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(result.stdout, b"")
         self.assertIn(b"UTF-8 at byte 6", result.stderr)
+
+    def test_a_byte_order_mark_is_dropped(self):
+        source = b"<!DOCTYPE html><html><head><title>T</title></head><body><p>x</p>"
+        self.assertEqual(convert(b"\xef\xbb\xbf" + source), convert(source))
+        with tempfile.TemporaryDirectory() as directory:
+            for name, text in (("a.html", "\ufeff<p>one</p>"), ("b.html", "\ufeff<p>two</p>")):
+                (Path(directory) / name).write_text(text, encoding="utf-8")
+            html = subprocess.check_output([CLI, "-f", "html", "a.html", "b.html"], cwd=directory, env={})
+            self.assertEqual(html, b"<p>one</p>\n<p>two</p>\n")
+            # Only one mark is dropped from a file, however many files there are.
+            (Path(directory) / "a.html").write_text("\ufeff\ufeff<p>one</p>", encoding="utf-8")
+            html = subprocess.check_output([CLI, "-f", "html", "a.html", "b.html"], cwd=directory, env={})
+            self.assertEqual(html, b"<p>\xef\xbb\xbf</p>\n<p>one</p>\n<p>two</p>\n")
 
     def test_windows_1252_controls(self):
         # Pandoc reads a C1 control as the Windows-1252 character at its byte.

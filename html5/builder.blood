@@ -6,7 +6,8 @@ pub const MAX_DEPTH: u64 = 512
 
 /// Build the element tree of `source` with a subset of the WHATWG tree
 /// construction rules. Scripting is disabled. `Tree.left_out` names the rules
-/// of the standard that the document needed and the builder leaves out.
+/// of the standard that the document needed and the builder leaves out. A
+/// byte-order mark at the start is not part of the document.
 pub fn parse(source: [u8]) -> Tree {
     let b = Builder {
         tree: Tree { nodes: [tb_node(.Document, "", "")], public_id: "", system_id: "", quirks: false, left_out: [] },
@@ -20,8 +21,12 @@ pub fn parse(source: [u8]) -> Tree {
         form: 0,
         skip_newline: false,
         next_mode: .Data,
+        head_tags: false,
     }
-    let tokenizer = Tokenizer.new(source)
+    // Decoding a document drops one mark. The tokenizer reads text, and keeps it.
+    let marked = source.len() >= 3 && source[0] == 0xEF && source[1] == 0xBB && source[2] == 0xBF
+    let start: u64 = if marked { 3 } else { 0 }
+    let tokenizer = Tokenizer.new(source[start..source.len()])
     while true {
         tokenizer.allow_cdata = tb_foreign(b, tb_current(b))
         let token = tokenizer.next()
@@ -59,6 +64,8 @@ priv struct Builder {
     skip_newline: bool
     /// The text mode the latest start tag selects for the tokenizer.
     next_mode: TextMode
+    /// Whether the source is between head tags, as `Node.between_head_tags` says.
+    head_tags: bool
 }
 
 @derive(Copy, Eq)
@@ -121,7 +128,7 @@ priv fn tb_tok(move token: Token) -> Tok {
 }
 
 priv fn tb_node(kind: NodeKind, name: str, text: str) -> Node {
-    Node { kind: kind, name: name.clone(), text: text.clone(), attrs: [], ns: .Html, parent: 0, children: [], implied: false }
+    Node { kind: kind, name: name.clone(), text: text.clone(), attrs: [], ns: .Html, parent: 0, children: [], implied: false, between_head_tags: false }
 }
 
 /// Prepare a token and hand it to the current insertion mode. Text outside
@@ -131,6 +138,11 @@ priv fn tb_token(mut b: Builder, move t: Tok) {
     let skip = b.skip_newline
     b.skip_newline = false
     if !(t.kind is .Text) {
+        if tb_start(t, "head") && !t.self_closing {
+            b.head_tags = true
+        } else if tb_start(t, "body") || tb_end(t, "head") {
+            b.head_tags = false
+        }
         tb_dispatch(mut b, move t)
         return
     }
@@ -247,6 +259,7 @@ priv fn tb_note(mut b: Builder, rule: Rule) {
 priv fn tb_append(mut b: Builder, parent: u64, move node: Node) -> u64 {
     let id = b.tree.nodes.len()
     node.parent = parent
+    node.between_head_tags = node.kind is .Element && b.head_tags
     b.tree.nodes.push(move node)
     b.tree.nodes[parent].children.push(id)
     id

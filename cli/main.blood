@@ -425,14 +425,20 @@ priv fn read_inputs(inputs: Vec<str>) -> Vec<str> needs { std.sys.Stdio, std.sys
     sources
 }
 
+// Pandoc drops a byte-order mark at the start of each input. A Markdown or
+// HTML reader does so for the first one, which starts the text it reads.
+priv fn without_mark(source: str) -> str {
+    if source.starts_with("\u{feff}") { source[3..].clone() } else { source.clone() }
+}
+
 // Several JSON documents join as in Pandoc: blocks follow one another and
 // a later document's metadata fields replace an earlier one's. Several
 // Markdown or HTML files are read as one text with a blank line after each.
 priv fn read_document(options: Options, sources: Vec<str>) -> transfusion.Document fails { std.json.Bad } {
     if options.from == "json" {
-        let doc = transfusion.decode(sources[0])?
+        let doc = transfusion.decode(without_mark(sources[0]))?
         for i in 1..sources.len() {
-            let next = transfusion.decode(sources[i])?
+            let next = transfusion.decode(without_mark(sources[i]))?
             // An unsupported version in any document is the one reported.
             if doc.version == [1, 24] { doc.version = next.version.clone() }
             let keys = next.meta.keys_view()
@@ -444,8 +450,10 @@ priv fn read_document(options: Options, sources: Vec<str>) -> transfusion.Docume
     }
     let source = sources[0].clone()
     if sources.len() > 1 {
-        source = ""
-        for text in sources {
+        // The reader drops the mark that starts the first input.
+        source = if sources[0].starts_with("\u{feff}") { "\u{feff}" } else { "" }
+        for input in sources {
+            let text = without_mark(input)
             source.push(text)
             if !text.is_empty() && !text.ends_with("\n") { source.push("\n") }
             source.push("\n")

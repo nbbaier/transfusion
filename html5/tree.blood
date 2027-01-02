@@ -21,6 +21,11 @@ pub struct Node {
     /// Whether the parser added the element itself, for a start tag the
     /// source leaves out, such as `tbody` around the rows of a table.
     pub implied: bool
+    /// Whether the element was made after a `<head>` tag of the source and
+    /// before the `</head>` or `<body>` tag that follows it. This follows the
+    /// tags as written: the tree may put such an element in the body, and may
+    /// put one from outside those tags in the head.
+    pub between_head_tags: bool
 }
 
 /// A rule of the standard that the builder leaves out.

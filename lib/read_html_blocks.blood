@@ -156,12 +156,15 @@ priv fn rh_find_main_rows(rows: [Row], mut found: Vec<Block>) {
     }
 }
 
-/// The metadata Pandoc reads: the language of the document, its title, and
-/// each `meta` element with a name. A name that repeats gives a list.
+/// The metadata Pandoc reads: the language of the document, and the title
+/// and each `meta` element with a name that the source writes between head
+/// tags. A later title replaces an earlier one. A `meta` name that repeats
+/// gives a list.
 priv fn rh_meta(tree: html5.Tree) -> Map<str, MetaValue> {
     let meta: Map<str, MetaValue> = Map.new()
     rh_meta_lang(tree, tree.html(), mut meta)
-    for id in tree.nodes[tree.head()].children {
+    for id in 1..tree.nodes.len() {
+        if !tree.nodes[id].between_head_tags { continue }
         if tree.is_element(id, "title") {
             let content: Vec<Inline> = []
             ih_text(tree.text_content(id), true, mut content)
