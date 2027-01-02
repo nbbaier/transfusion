@@ -2,7 +2,7 @@
 
 Changes that affect people who use Transfusion. The newest release is first.
 
-## Unreleased
+## v0.7.0 — 2027-01-02
 
 ### Changed, and may break scripts
 
