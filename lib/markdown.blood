@@ -27,6 +27,8 @@ priv struct Markdown {
     // For each length of code span, a stretch of text that is known to
     // hold no closer, so that many lone backticks are not scanned many times.
     code_failed: Vec<Pair<u64, u64>>,
+    // What is known of unclosed fences, for backticks and for tildes.
+    fences: Vec<FenceScan>,
     // How many openers and texts within texts are being read, to bound
     // recursion.
     depth: u64,
@@ -111,7 +113,7 @@ priv fn new_markdown(source: str) -> Markdown {
     let budget = chars.len() * 64 + 1000000
     Markdown {
         chars: move chars, at: 0, last_word_end: NOWHERE, allow_breaks: true,
-        identifiers: Map.new(), code_failed: [], depth: 0, entities: Map.new(),
+        identifiers: Map.new(), code_failed: [], fences: no_fences(), depth: 0, entities: Map.new(),
         allow_links: true, in_list: false, quote: 0, keys: Map.new(), heading_keys: Map.new(), pending: [],
         effort: 0, budget, base: 0, nesting: 0, chunk: 0, chunks: 0, failed: Map.new(),
     }
@@ -161,6 +163,12 @@ priv fn markdown_blocks(mut p: Markdown) -> Vec<Block> {
         let offset: u64 = 0
         while is_blank_char(peek(p, offset)) { offset += 1 }
         let first = peek(p, offset)
+        if first == '`' || first == '~' {
+            if fenced_code(mut p) is .Some(code) {
+                blocks.push(move code)
+                continue
+            }
+        }
         if first == '-' || first == '*' || first == '+' {
             if bullet_list(mut p) is .Some(list) {
                 blocks.push(move list)
@@ -208,7 +216,8 @@ priv fn markdown_paragraph(mut p: Markdown, mut blocks: Vec<Block>) {
     let after = p.at
     if peek(p, 0) == '\n' {
         p.at += 1
-        if blank_lines(mut p) {
+        // A fenced code block ends a paragraph too.
+        if blank_lines(mut p) || at_fenced_code(mut p) {
             blocks.push(.Para { inlines: move inlines })
             return
         }

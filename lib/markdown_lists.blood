@@ -8,6 +8,8 @@ priv fn blocks_from(mut p: Markdown, text: Vec<std.text.Char>) -> Vec<Block> {
     let chunk = p.chunk
     let word = p.last_word_end
     let memo = std.mem.take(mut p.code_failed)
+    let fences = std.mem.take(mut p.fences)
+    p.fences = no_fences()
     p.base = p.chars.len()
     for c in text { p.chars.push(c) }
     p.at = p.base
@@ -24,6 +26,7 @@ priv fn blocks_from(mut p: Markdown, text: Vec<std.text.Char>) -> Vec<Block> {
     p.nesting -= 1
     p.depth -= 1
     p.code_failed = move memo
+    p.fences = move fences
     p.last_word_end = word
     blocks
 }
@@ -376,7 +379,7 @@ priv fn list_item(mut p: Markdown, expected: Option<Marker>) -> Option<Vec<Block
     }
     // The rest of the first paragraph.
     loop {
-        if at_list_start(mut p) || at_blank_line(p) { break }
+        if at_list_start(mut p) || at_blank_line(p) || at_fenced_code(mut p) { break }
         let here = p.at
         let indented = has_spaces(p, indent)
         if indented {

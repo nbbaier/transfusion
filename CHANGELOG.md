@@ -24,6 +24,8 @@ Changes that affect people who use Transfusion. The newest release is first.
 - `-f markdown` reads bullet lists, ordered lists with their start
   number, style and delimiter, check boxes, block quotes and indented
   code, with Pandoc's rules for indentation and for tight and loose lists.
+- `-f markdown` reads fenced code blocks with a language and attributes,
+  and raw blocks and raw inlines marked with `{=format}`.
 
 ### Fixed
 

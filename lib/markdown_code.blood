@@ -1,0 +1,166 @@
+namespace transfusion
+
+// `{=format}` after code marks it as raw content in that format.
+priv fn raw_attribute(mut p: Markdown) -> Option<str> {
+    let start = p.at
+    if peek(p, 0) != '{' { return .None }
+    p.at += 1
+    skip_spaces(mut p)
+    if peek(p, 0) == '=' {
+        p.at += 1
+        let from = p.at
+        loop {
+            let c = peek(p, 0)
+            if c == NO_CHAR || !(is_alphanumeric(c) || c == '-' || c == '_') { break }
+            p.at += 1
+        }
+        let to = p.at
+        skip_spaces(mut p)
+        if to > from && peek(p, 0) == '}' {
+            p.at += 1
+            return .Some(template_text(p.chars[from..to]))
+        }
+    }
+    p.at = start
+    .None
+}
+
+// A search for a closing fence that reached the end of the text. It
+// answers for every fence that opens later in the same text.
+priv struct FenceScan {
+    // The text that was searched, and where the search began.
+    chunk: u64,
+    from: u64,
+    // The lines that can close a fence, each longer than all after it,
+    // as position and length.
+    lines: Vec<Pair<u64, u64>>,
+}
+
+priv fn no_fences() -> Vec<FenceScan> {
+    [FenceScan { chunk: NOWHERE, from: 0, lines: [] }, FenceScan { chunk: NOWHERE, from: 0, lines: [] }]
+}
+
+// The length of the fence of `mark` that is alone on this line, and
+// where the text goes on after it and the blank lines below it.
+priv fn fence_line(mut p: Markdown, mark: u32) -> Pair<u64, u64> {
+    let start = p.at
+    let found: u64 = 0
+    let after = start
+    if margin(mut p) {
+        while peek(p, found) == mark { found += 1 }
+        p.at += found
+        if found > 0 && blank_lines(mut p) {
+            after = p.at
+        } else {
+            found = 0
+        }
+    }
+    p.at = start
+    Pair { first: found, second: after }
+}
+
+// Whether a fence of `count` marks that opens at `at` is known to have
+// no closing line.
+priv fn is_unclosed(p: Markdown, kind: u64, at: u64, count: u64) -> bool {
+    let scan = p.fences[kind]
+    if scan.chunk != p.chunk || scan.from > at { return false }
+    for line in scan.lines {
+        if line.first > at { return line.second < count }
+    }
+    true
+}
+
+// Whether a fenced code block starts here. Nothing is read.
+priv fn at_fenced_code(mut p: Markdown) -> bool {
+    let at = p.at
+    let found = fenced_code(mut p) is .Some(_)
+    p.at = at
+    found
+}
+
+// Code between two lines of three or more backticks or tildes. The
+// opening line may name a language, give attributes, or both, or mark
+// the text as raw with `{=format}`. The closing line must be at least as
+// long. A fence that is never closed is not code.
+priv fn fenced_code(mut p: Markdown) -> Option<Block> {
+    let start = p.at
+    if !margin(mut p) { return .None }
+    let indent = p.at - start
+    let mark = peek(p, 0)
+    let count: u64 = 0
+    if mark == '`' || mark == '~' {
+        while peek(p, count) == mark { count += 1 }
+    }
+    let kind: u64 = if mark == '~' { 1 } else { 0 }
+    if count < 3 || is_unclosed(p, kind, p.at, count) {
+        p.at = start
+        return .None
+    }
+    p.at += count
+    skip_spaces(mut p)
+    let format = raw_attribute(mut p)
+    let attr = no_attr()
+    if format is .None {
+        let from = p.at
+        loop {
+            let c = peek(p, 0)
+            if c == NO_CHAR || c == '`' || c == '{' || c == '}' || is_space_code(c) { break }
+            p.at += 1
+        }
+        let language = language_name(template_text(p.chars[from..p.at]))
+        skip_spaces(mut p)
+        if markdown_attributes(mut p) is .Some(found) { attr = move found }
+        if !language.is_empty() {
+            let classes: Vec<str> = [move language]
+            for class in attr.classes { classes.push(class.clone()) }
+            attr.classes = move classes
+        }
+    }
+    if !blank_line(mut p) {
+        p.at = start
+        return .None
+    }
+    let text: Vec<std.text.Char> = []
+    let seen: Vec<Pair<u64, u64>> = []
+    loop {
+        let line = fence_line(mut p, mark)
+        if line.first >= count {
+            p.at = line.second
+            break
+        }
+        if line.first > 0 { seen.push(Pair { first: p.at, second: line.first }) }
+        let gone: u64 = 0
+        while gone < indent && peek(p, 0) == ' ' {
+            p.at += 1
+            gone += 1
+        }
+        if !take_line(mut p, mut text) {
+            // Keep the lines that are longer than all later ones.
+            let lines: Vec<Pair<u64, u64>> = []
+            let longest: u64 = 0
+            let i = seen.len()
+            while i > 0 {
+                i -= 1
+                if seen[i].second > longest {
+                    longest = seen[i].second
+                    lines.push(seen[i])
+                }
+            }
+            lines.reverse()
+            p.fences[kind] = FenceScan { chunk: p.chunk, from: start, lines: move lines }
+            p.at = start
+            return .None
+        }
+    }
+    let end = if text.is_empty() { 0 } else { text.len() - 1 }
+    let content = template_text(text[0..end])
+    if format is .Some(name) { return .Some(.RawBlock { content: Pair { first: name, second: move content } }) }
+    .Some(.CodeBlock { content: Pair { first: move attr, second: move content } })
+}
+
+// A language in lower case, under the name highlighters know it by.
+priv fn language_name(text: str) -> str {
+    if text == "c++" { return "cpp" }
+    if text == "objective-c" { return "objectivec" }
+    std.text.lower(text)
+}

@@ -19,8 +19,7 @@ MARKDOWN = ROOT / "tests/fixtures/markdown"
 UNBUILT = (
     "footnotes", "inline_notes", "pandoc_title_block", "yaml_metadata_block", "table_captions",
     "simple_tables", "multiline_tables", "grid_tables", "pipe_tables", "citations",
-    "raw_tex", "raw_html", "tex_math_dollars", "latex_macros", "fenced_code_blocks",
-    "fenced_code_attributes", "backtick_code_blocks", "raw_attribute",
+    "raw_tex", "raw_html", "tex_math_dollars", "latex_macros",
     "markdown_in_html_blocks", "native_divs", "fenced_divs", "native_spans",
     "definition_lists", "example_lists", "line_blocks",
 )

@@ -33,6 +33,8 @@ priv fn inlines_from(mut p: Markdown, text: Vec<std.text.Char>, fresh: bool) -> 
     let chunk = p.chunk
     let word = p.last_word_end
     let memo = std.mem.take(mut p.code_failed)
+    let fences = std.mem.take(mut p.fences)
+    p.fences = no_fences()
     p.base = p.chars.len()
     for c in text { p.chars.push(c) }
     p.at = p.base
@@ -51,6 +53,7 @@ priv fn inlines_from(mut p: Markdown, text: Vec<std.text.Char>, fresh: bool) -> 
     p.nesting -= 1
     p.depth -= 1
     p.code_failed = move memo
+    p.fences = move fences
     if fresh { p.last_word_end = word }
     out
 }

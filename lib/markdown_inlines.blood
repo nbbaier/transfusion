@@ -134,7 +134,7 @@ priv fn markdown_space(mut p: Markdown, mut out: Vec<Inline>) {
 priv fn line_ending(mut p: Markdown, mut out: Vec<Inline>) -> bool {
     if peek(p, 0) != '\n' || !p.allow_breaks { return false }
     p.at += 1
-    if at_blank_line(p) || (p.in_list && at_list_start(mut p)) {
+    if at_blank_line(p) || (p.in_list && at_list_start(mut p)) || (peek(p, 0) == '`' && at_fenced_code(mut p)) {
         p.at -= 1
         return false
     }
@@ -249,6 +249,9 @@ priv fn code_span(mut p: Markdown) -> Option<Inline> {
             while peek(p, 0) != '`' && peek(p, 0) != '\n' && peek(p, 0) != NO_CHAR { p.at += 1 }
             text.push(template_text(p.chars[from..p.at]))
         }
+    }
+    if raw_attribute(mut p) is .Some(format) {
+        return .Some(.RawInline { content: Pair { first: format, second: trimmed_code(text) } })
     }
     let attr = markdown_attributes(mut p) ?? no_attr()
     .Some(.Code { content: Pair { first: move attr, second: trimmed_code(text) } })
