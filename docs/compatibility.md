@@ -22,7 +22,8 @@ list when a difference is added or fixed.
   and an unbalanced `)` stays in an autolink. In footnotes, a tab before
   raw HTML becomes spaces, a link label defined in a note and outside it
   takes the note's definition, and a note that ends in an unclosed code
-  or HTML block shares no link labels. See
+  or HTML block shares no link labels. YAML metadata differs as it does
+  in Pandoc Markdown. See
   [GFM differences](gfm.md#differences-from-pandoc).
 - **Pandoc Markdown** (`-f markdown`) reads the default grammar. Its
   extensions can be switched off, and those that Pandoc leaves off

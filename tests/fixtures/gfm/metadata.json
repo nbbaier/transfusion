@@ -1,0 +1,654 @@
+{
+  "pandoc-api-version": [
+    1,
+    24
+  ],
+  "meta": {
+    "title": {
+      "t": "MetaInlines",
+      "c": [
+        {
+          "t": "Str",
+          "c": "A"
+        },
+        {
+          "t": "Space"
+        },
+        {
+          "t": "Emph",
+          "c": [
+            {
+              "t": "Str",
+              "c": "title"
+            }
+          ]
+        },
+        {
+          "t": "Space"
+        },
+        {
+          "t": "Str",
+          "c": "with"
+        },
+        {
+          "t": "Space"
+        },
+        {
+          "t": "Strikeout",
+          "c": [
+            {
+              "t": "Str",
+              "c": "struck"
+            }
+          ]
+        },
+        {
+          "t": "Space"
+        },
+        {
+          "t": "Str",
+          "c": "text"
+        }
+      ]
+    },
+    "author": {
+      "t": "MetaList",
+      "c": [
+        {
+          "t": "MetaInlines",
+          "c": [
+            {
+              "t": "Str",
+              "c": "First"
+            },
+            {
+              "t": "Space"
+            },
+            {
+              "t": "Str",
+              "c": "Author"
+            }
+          ]
+        },
+        {
+          "t": "MetaMap",
+          "c": {
+            "name": {
+              "t": "MetaInlines",
+              "c": [
+                {
+                  "t": "Str",
+                  "c": "Second"
+                },
+                {
+                  "t": "Space"
+                },
+                {
+                  "t": "Str",
+                  "c": "Author"
+                }
+              ]
+            },
+            "site": {
+              "t": "MetaInlines",
+              "c": [
+                {
+                  "t": "Link",
+                  "c": [
+                    [
+                      "",
+                      [],
+                      []
+                    ],
+                    [
+                      {
+                        "t": "Str",
+                        "c": "www.example.com"
+                      }
+                    ],
+                    [
+                      "http://www.example.com",
+                      ""
+                    ]
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "draft": {
+      "t": "MetaBool",
+      "c": true
+    },
+    "version": {
+      "t": "MetaInlines",
+      "c": [
+        {
+          "t": "Str",
+          "c": "2"
+        }
+      ]
+    },
+    "empty": {
+      "t": "MetaString",
+      "c": ""
+    },
+    "abstract": {
+      "t": "MetaBlocks",
+      "c": [
+        {
+          "t": "Para",
+          "c": [
+            {
+              "t": "Str",
+              "c": "A"
+            },
+            {
+              "t": "Space"
+            },
+            {
+              "t": "Str",
+              "c": "block"
+            },
+            {
+              "t": "Space"
+            },
+            {
+              "t": "Str",
+              "c": "value"
+            },
+            {
+              "t": "Space"
+            },
+            {
+              "t": "Str",
+              "c": "is"
+            },
+            {
+              "t": "Space"
+            },
+            {
+              "t": "Str",
+              "c": "read"
+            },
+            {
+              "t": "Space"
+            },
+            {
+              "t": "Str",
+              "c": "as"
+            },
+            {
+              "t": "Space"
+            },
+            {
+              "t": "Str",
+              "c": "blocks."
+            }
+          ]
+        },
+        {
+          "t": "Table",
+          "c": [
+            [
+              "",
+              [],
+              []
+            ],
+            [
+              null,
+              []
+            ],
+            [
+              [
+                {
+                  "t": "AlignDefault"
+                },
+                {
+                  "t": "ColWidthDefault"
+                }
+              ],
+              [
+                {
+                  "t": "AlignDefault"
+                },
+                {
+                  "t": "ColWidthDefault"
+                }
+              ]
+            ],
+            [
+              [
+                "",
+                [],
+                []
+              ],
+              [
+                [
+                  [
+                    "",
+                    [],
+                    []
+                  ],
+                  [
+                    [
+                      [
+                        "",
+                        [],
+                        []
+                      ],
+                      {
+                        "t": "AlignDefault"
+                      },
+                      1,
+                      1,
+                      [
+                        {
+                          "t": "Plain",
+                          "c": [
+                            {
+                              "t": "Str",
+                              "c": "a"
+                            }
+                          ]
+                        }
+                      ]
+                    ],
+                    [
+                      [
+                        "",
+                        [],
+                        []
+                      ],
+                      {
+                        "t": "AlignDefault"
+                      },
+                      1,
+                      1,
+                      [
+                        {
+                          "t": "Plain",
+                          "c": [
+                            {
+                              "t": "Str",
+                              "c": "b"
+                            }
+                          ]
+                        }
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            [
+              [
+                [
+                  "",
+                  [],
+                  []
+                ],
+                0,
+                [],
+                [
+                  [
+                    [
+                      "",
+                      [],
+                      []
+                    ],
+                    [
+                      [
+                        [
+                          "",
+                          [],
+                          []
+                        ],
+                        {
+                          "t": "AlignDefault"
+                        },
+                        1,
+                        1,
+                        [
+                          {
+                            "t": "Plain",
+                            "c": [
+                              {
+                                "t": "Str",
+                                "c": "1"
+                              }
+                            ]
+                          }
+                        ]
+                      ],
+                      [
+                        [
+                          "",
+                          [],
+                          []
+                        ],
+                        {
+                          "t": "AlignDefault"
+                        },
+                        1,
+                        1,
+                        [
+                          {
+                            "t": "Plain",
+                            "c": [
+                              {
+                                "t": "Str",
+                                "c": "2"
+                              }
+                            ]
+                          }
+                        ]
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            [
+              [
+                "",
+                [],
+                []
+              ],
+              []
+            ]
+          ]
+        },
+        {
+          "t": "BulletList",
+          "c": [
+            [
+              {
+                "t": "Plain",
+                "c": [
+                  {
+                    "t": "Str",
+                    "c": "☒"
+                  },
+                  {
+                    "t": "Space"
+                  },
+                  {
+                    "t": "Str",
+                    "c": "with"
+                  },
+                  {
+                    "t": "Space"
+                  },
+                  {
+                    "t": "Str",
+                    "c": "a"
+                  },
+                  {
+                    "t": "Space"
+                  },
+                  {
+                    "t": "Str",
+                    "c": "task"
+                  }
+                ]
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    "note": {
+      "t": "MetaInlines",
+      "c": [
+        {
+          "t": "Str",
+          "c": "A"
+        },
+        {
+          "t": "Space"
+        },
+        {
+          "t": "Str",
+          "c": "value"
+        },
+        {
+          "t": "Space"
+        },
+        {
+          "t": "Str",
+          "c": "has"
+        },
+        {
+          "t": "Space"
+        },
+        {
+          "t": "Str",
+          "c": "its"
+        },
+        {
+          "t": "Space"
+        },
+        {
+          "t": "Str",
+          "c": "own"
+        },
+        {
+          "t": "Space"
+        },
+        {
+          "t": "Str",
+          "c": "notes[^1],"
+        },
+        {
+          "t": "Space"
+        },
+        {
+          "t": "Str",
+          "c": "but"
+        },
+        {
+          "t": "Space"
+        },
+        {
+          "t": "Str",
+          "c": "the"
+        },
+        {
+          "t": "Space"
+        },
+        {
+          "t": "Str",
+          "c": "text"
+        },
+        {
+          "t": "Space"
+        },
+        {
+          "t": "Str",
+          "c": "below"
+        },
+        {
+          "t": "Space"
+        },
+        {
+          "t": "Str",
+          "c": "has"
+        },
+        {
+          "t": "Space"
+        },
+        {
+          "t": "Str",
+          "c": "not."
+        }
+      ]
+    }
+  },
+  "blocks": [
+    {
+      "t": "Header",
+      "c": [
+        1,
+        [
+          "after-the-metadata",
+          [],
+          []
+        ],
+        [
+          {
+            "t": "Str",
+            "c": "After"
+          },
+          {
+            "t": "Space"
+          },
+          {
+            "t": "Str",
+            "c": "the"
+          },
+          {
+            "t": "Space"
+          },
+          {
+            "t": "Str",
+            "c": "metadata"
+          }
+        ]
+      ]
+    },
+    {
+      "t": "Para",
+      "c": [
+        {
+          "t": "Str",
+          "c": "The"
+        },
+        {
+          "t": "Space"
+        },
+        {
+          "t": "Str",
+          "c": "body"
+        },
+        {
+          "t": "Space"
+        },
+        {
+          "t": "Str",
+          "c": "starts"
+        },
+        {
+          "t": "Space"
+        },
+        {
+          "t": "Str",
+          "c": "here,"
+        },
+        {
+          "t": "Space"
+        },
+        {
+          "t": "Str",
+          "c": "with"
+        },
+        {
+          "t": "Space"
+        },
+        {
+          "t": "Str",
+          "c": "a"
+        },
+        {
+          "t": "Space"
+        },
+        {
+          "t": "Str",
+          "c": "note"
+        },
+        {
+          "t": "Note",
+          "c": [
+            {
+              "t": "Para",
+              "c": [
+                {
+                  "t": "Str",
+                  "c": "Defined"
+                },
+                {
+                  "t": "Space"
+                },
+                {
+                  "t": "Str",
+                  "c": "in"
+                },
+                {
+                  "t": "Space"
+                },
+                {
+                  "t": "Str",
+                  "c": "the"
+                },
+                {
+                  "t": "Space"
+                },
+                {
+                  "t": "Str",
+                  "c": "body."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "t": "Str",
+          "c": "."
+        }
+      ]
+    },
+    {
+      "t": "HorizontalRule"
+    },
+    {
+      "t": "Header",
+      "c": [
+        2,
+        [
+          "this-is-no-metadata",
+          [],
+          []
+        ],
+        [
+          {
+            "t": "Str",
+            "c": "this:"
+          },
+          {
+            "t": "Space"
+          },
+          {
+            "t": "Str",
+            "c": "is"
+          },
+          {
+            "t": "Space"
+          },
+          {
+            "t": "Str",
+            "c": "no"
+          },
+          {
+            "t": "Space"
+          },
+          {
+            "t": "Str",
+            "c": "metadata"
+          }
+        ]
+      ]
+    }
+  ]
+}

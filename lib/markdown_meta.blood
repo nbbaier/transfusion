@@ -248,6 +248,7 @@ priv fn yaml_meaning(doc: yaml.Doc, id: yaml.NodeId, mut number: str) -> u8 {
 // Read the text of a value as Markdown, as Pandoc's `normalizeMetaValue`
 // does: text that ends with a line ending is blocks, other text inlines.
 priv fn yaml_text(mut p: Markdown, text: str) -> ReadMeta {
+    if p.gfm { return gfm_meta_text(text) }
     let chars: Vec<std.text.Char> = []
     for c in text.chars() {
         if c == '\r' { continue }

@@ -1,0 +1,2264 @@
+{
+ "---\ntitle: \"*A* b\"\n---\n\ntext": {
+  "meta": {
+   "title": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Emph",
+      "c": [
+       {
+        "t": "Str",
+        "c": "A"
+       }
+      ]
+     },
+     {
+      "t": "Space"
+     },
+     {
+      "t": "Str",
+      "c": "b"
+     }
+    ]
+   }
+  },
+  "blocks": [
+   {
+    "t": "Para",
+    "c": [
+     {
+      "t": "Str",
+      "c": "text"
+     }
+    ]
+   }
+  ]
+ },
+ "---\ntitle: a\n...\ntext": {
+  "meta": {
+   "title": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "a"
+     }
+    ]
+   }
+  },
+  "blocks": [
+   {
+    "t": "Para",
+    "c": [
+     {
+      "t": "Str",
+      "c": "text"
+     }
+    ]
+   }
+  ]
+ },
+ "\n---\ntitle: a\n---\n": {
+  "meta": {},
+  "blocks": [
+   {
+    "t": "HorizontalRule"
+   },
+   {
+    "t": "Header",
+    "c": [
+     2,
+     [
+      "title-a",
+      [],
+      []
+     ],
+     [
+      {
+       "t": "Str",
+       "c": "title:"
+      },
+      {
+       "t": "Space"
+      },
+      {
+       "t": "Str",
+       "c": "a"
+      }
+     ]
+    ]
+   }
+  ]
+ },
+ " ---\ntitle: a\n---\n": {
+  "meta": {},
+  "blocks": [
+   {
+    "t": "HorizontalRule"
+   },
+   {
+    "t": "Header",
+    "c": [
+     2,
+     [
+      "title-a",
+      [],
+      []
+     ],
+     [
+      {
+       "t": "Str",
+       "c": "title:"
+      },
+      {
+       "t": "Space"
+      },
+      {
+       "t": "Str",
+       "c": "a"
+      }
+     ]
+    ]
+   }
+  ]
+ },
+ "---\n\ntitle: a\n---\n": {
+  "meta": {},
+  "blocks": [
+   {
+    "t": "HorizontalRule"
+   },
+   {
+    "t": "Header",
+    "c": [
+     2,
+     [
+      "title-a",
+      [],
+      []
+     ],
+     [
+      {
+       "t": "Str",
+       "c": "title:"
+      },
+      {
+       "t": "Space"
+      },
+      {
+       "t": "Str",
+       "c": "a"
+      }
+     ]
+    ]
+   }
+  ]
+ },
+ "---\ntitle: a\n": {
+  "meta": {},
+  "blocks": [
+   {
+    "t": "HorizontalRule"
+   },
+   {
+    "t": "Para",
+    "c": [
+     {
+      "t": "Str",
+      "c": "title:"
+     },
+     {
+      "t": "Space"
+     },
+     {
+      "t": "Str",
+      "c": "a"
+     }
+    ]
+   }
+  ]
+ },
+ "---\na: |\n  # H\n\n  - x\nb: >\n  folded\n  text\nc: true\nd: 3\ne: [1, x]\nf: {g: h}\nn: null\n---\n": {
+  "meta": {
+   "a": {
+    "t": "MetaBlocks",
+    "c": [
+     {
+      "t": "Header",
+      "c": [
+       1,
+       [
+        "h",
+        [],
+        []
+       ],
+       [
+        {
+         "t": "Str",
+         "c": "H"
+        }
+       ]
+      ]
+     },
+     {
+      "t": "BulletList",
+      "c": [
+       [
+        {
+         "t": "Plain",
+         "c": [
+          {
+           "t": "Str",
+           "c": "x"
+          }
+         ]
+        }
+       ]
+      ]
+     }
+    ]
+   },
+   "b": {
+    "t": "MetaBlocks",
+    "c": [
+     {
+      "t": "Para",
+      "c": [
+       {
+        "t": "Str",
+        "c": "folded"
+       },
+       {
+        "t": "Space"
+       },
+       {
+        "t": "Str",
+        "c": "text"
+       }
+      ]
+     }
+    ]
+   },
+   "c": {
+    "t": "MetaBool",
+    "c": true
+   },
+   "d": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "3"
+     }
+    ]
+   },
+   "e": {
+    "t": "MetaList",
+    "c": [
+     {
+      "t": "MetaInlines",
+      "c": [
+       {
+        "t": "Str",
+        "c": "1"
+       }
+      ]
+     },
+     {
+      "t": "MetaInlines",
+      "c": [
+       {
+        "t": "Str",
+        "c": "x"
+       }
+      ]
+     }
+    ]
+   },
+   "f": {
+    "t": "MetaMap",
+    "c": {
+     "g": {
+      "t": "MetaInlines",
+      "c": [
+       {
+        "t": "Str",
+        "c": "h"
+       }
+      ]
+     }
+    }
+   },
+   "n": {
+    "t": "MetaString",
+    "c": ""
+   }
+  },
+  "blocks": []
+ },
+ "---\na: [\n---\n": {
+  "exit": 64
+ },
+ "---\n- a\n---\nx": {
+  "meta": {},
+  "blocks": [
+   {
+    "t": "HorizontalRule"
+   },
+   {
+    "t": "BulletList",
+    "c": [
+     [
+      {
+       "t": "Plain",
+       "c": [
+        {
+         "t": "Str",
+         "c": "a"
+        }
+       ]
+      }
+     ]
+    ]
+   },
+   {
+    "t": "HorizontalRule"
+   },
+   {
+    "t": "Para",
+    "c": [
+     {
+      "t": "Str",
+      "c": "x"
+     }
+    ]
+   }
+  ]
+ },
+ "---\njust text\n---\nx": {
+  "meta": {},
+  "blocks": [
+   {
+    "t": "HorizontalRule"
+   },
+   {
+    "t": "Header",
+    "c": [
+     2,
+     [
+      "just-text",
+      [],
+      []
+     ],
+     [
+      {
+       "t": "Str",
+       "c": "just"
+      },
+      {
+       "t": "Space"
+      },
+      {
+       "t": "Str",
+       "c": "text"
+      }
+     ]
+    ]
+   },
+   {
+    "t": "Para",
+    "c": [
+     {
+      "t": "Str",
+      "c": "x"
+     }
+    ]
+   }
+  ]
+ },
+ "---\n---\nx": {
+  "meta": {},
+  "blocks": [
+   {
+    "t": "Para",
+    "c": [
+     {
+      "t": "Str",
+      "c": "x"
+     }
+    ]
+   }
+  ]
+ },
+ "---\n# c\n---\nx": {
+  "meta": {},
+  "blocks": [
+   {
+    "t": "Para",
+    "c": [
+     {
+      "t": "Str",
+      "c": "x"
+     }
+    ]
+   }
+  ]
+ },
+ "---\na: \"x\ty `c\td`\"\n---\n": {
+  "meta": {
+   "a": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "x"
+     },
+     {
+      "t": "Space"
+     },
+     {
+      "t": "Str",
+      "c": "y"
+     },
+     {
+      "t": "Space"
+     },
+     {
+      "t": "Code",
+      "c": [
+       [
+        "",
+        [],
+        []
+       ],
+       "c\td"
+      ]
+     }
+    ]
+   }
+  },
+  "blocks": []
+ },
+ "x\n\n---\na: b\n---\n": {
+  "meta": {},
+  "blocks": [
+   {
+    "t": "Para",
+    "c": [
+     {
+      "t": "Str",
+      "c": "x"
+     }
+    ]
+   },
+   {
+    "t": "HorizontalRule"
+   },
+   {
+    "t": "Header",
+    "c": [
+     2,
+     [
+      "a-b",
+      [],
+      []
+     ],
+     [
+      {
+       "t": "Str",
+       "c": "a:"
+      },
+      {
+       "t": "Space"
+      },
+      {
+       "t": "Str",
+       "c": "b"
+      }
+     ]
+    ]
+   }
+  ]
+ },
+ "---  \na: b\n---  \nx": {
+  "meta": {
+   "a": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "b"
+     }
+    ]
+   }
+  },
+  "blocks": [
+   {
+    "t": "Para",
+    "c": [
+     {
+      "t": "Str",
+      "c": "x"
+     }
+    ]
+   }
+  ]
+ },
+ "---\na: b\n---\n---\nc: d\n---\n": {
+  "meta": {
+   "a": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "b"
+     }
+    ]
+   }
+  },
+  "blocks": [
+   {
+    "t": "HorizontalRule"
+   },
+   {
+    "t": "Header",
+    "c": [
+     2,
+     [
+      "c-d",
+      [],
+      []
+     ],
+     [
+      {
+       "t": "Str",
+       "c": "c:"
+      },
+      {
+       "t": "Space"
+      },
+      {
+       "t": "Str",
+       "c": "d"
+      }
+     ]
+    ]
+   }
+  ]
+ },
+ "---\na: b\n---\n\n---\nc: d\n---\n": {
+  "meta": {
+   "a": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "b"
+     }
+    ]
+   }
+  },
+  "blocks": [
+   {
+    "t": "HorizontalRule"
+   },
+   {
+    "t": "Header",
+    "c": [
+     2,
+     [
+      "c-d",
+      [],
+      []
+     ],
+     [
+      {
+       "t": "Str",
+       "c": "c:"
+      },
+      {
+       "t": "Space"
+      },
+      {
+       "t": "Str",
+       "c": "d"
+      }
+     ]
+    ]
+   }
+  ]
+ },
+ "---\na: |\n  [x]\n---\n\n[x]: u": {
+  "meta": {
+   "a": {
+    "t": "MetaBlocks",
+    "c": [
+     {
+      "t": "Para",
+      "c": [
+       {
+        "t": "Str",
+        "c": "[x]"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "blocks": []
+ },
+ "---\na: \"# h\"\nb: |\n  # h\n---\n# h": {
+  "meta": {
+   "a": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "h"
+     }
+    ]
+   },
+   "b": {
+    "t": "MetaBlocks",
+    "c": [
+     {
+      "t": "Header",
+      "c": [
+       1,
+       [
+        "h",
+        [],
+        []
+       ],
+       [
+        {
+         "t": "Str",
+         "c": "h"
+        }
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  "blocks": [
+   {
+    "t": "Header",
+    "c": [
+     1,
+     [
+      "h",
+      [],
+      []
+     ],
+     [
+      {
+       "t": "Str",
+       "c": "h"
+      }
+     ]
+    ]
+   }
+  ]
+ },
+ "---\na: 1\na: 2\n---\n": {
+  "exit": 64
+ },
+ "---\na_: 1\nb: *x\n---\n": {
+  "exit": 64
+ },
+ "---\na: |\n  | t |\n  |---|\n  | c |\n---\n": {
+  "meta": {
+   "a": {
+    "t": "MetaBlocks",
+    "c": [
+     {
+      "t": "Table",
+      "c": [
+       [
+        "",
+        [],
+        []
+       ],
+       [
+        null,
+        []
+       ],
+       [
+        [
+         {
+          "t": "AlignDefault"
+         },
+         {
+          "t": "ColWidthDefault"
+         }
+        ]
+       ],
+       [
+        [
+         "",
+         [],
+         []
+        ],
+        [
+         [
+          [
+           "",
+           [],
+           []
+          ],
+          [
+           [
+            [
+             "",
+             [],
+             []
+            ],
+            {
+             "t": "AlignDefault"
+            },
+            1,
+            1,
+            [
+             {
+              "t": "Plain",
+              "c": [
+               {
+                "t": "Str",
+                "c": "t"
+               }
+              ]
+             }
+            ]
+           ]
+          ]
+         ]
+        ]
+       ],
+       [
+        [
+         [
+          "",
+          [],
+          []
+         ],
+         0,
+         [],
+         [
+          [
+           [
+            "",
+            [],
+            []
+           ],
+           [
+            [
+             [
+              "",
+              [],
+              []
+             ],
+             {
+              "t": "AlignDefault"
+             },
+             1,
+             1,
+             [
+              {
+               "t": "Plain",
+               "c": [
+                {
+                 "t": "Str",
+                 "c": "c"
+                }
+               ]
+              }
+             ]
+            ]
+           ]
+          ]
+         ]
+        ]
+       ],
+       [
+        [
+         "",
+         [],
+         []
+        ],
+        []
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  "blocks": []
+ },
+ "---\na: \"- [ ] x\"\n---\n": {
+  "meta": {
+   "a": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "☐"
+     },
+     {
+      "t": "Space"
+     },
+     {
+      "t": "Str",
+      "c": "x"
+     }
+    ]
+   }
+  },
+  "blocks": []
+ },
+ "---\na: <b>x</b>\nb: |\n  <div>\n  x\n  </div>\n---\n": {
+  "meta": {
+   "a": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "RawInline",
+      "c": [
+       "html",
+       "<b>"
+      ]
+     },
+     {
+      "t": "Str",
+      "c": "x"
+     },
+     {
+      "t": "RawInline",
+      "c": [
+       "html",
+       "</b>"
+      ]
+     }
+    ]
+   },
+   "b": {
+    "t": "MetaBlocks",
+    "c": [
+     {
+      "t": "RawBlock",
+      "c": [
+       "html",
+       "<div>\nx\n</div>\n"
+      ]
+     }
+    ]
+   }
+  },
+  "blocks": []
+ },
+ "---\na: |\n  x[^1]\n\n  [^1]: note\nb: \"y[^1]\"\n---\nz[^1]\n\n[^1]: body": {
+  "meta": {
+   "a": {
+    "t": "MetaBlocks",
+    "c": [
+     {
+      "t": "Para",
+      "c": [
+       {
+        "t": "Str",
+        "c": "x"
+       },
+       {
+        "t": "Note",
+        "c": [
+         {
+          "t": "Para",
+          "c": [
+           {
+            "t": "Str",
+            "c": "note"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "b": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "y[^1]"
+     }
+    ]
+   }
+  },
+  "blocks": [
+   {
+    "t": "Para",
+    "c": [
+     {
+      "t": "Str",
+      "c": "z"
+     },
+     {
+      "t": "Note",
+      "c": [
+       {
+        "t": "Para",
+        "c": [
+         {
+          "t": "Str",
+          "c": "body"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "---\na: 1.5\nb: 0x10\nc: 1e3\nd: ~\ne: yes\nf: \"true\"\ng: !!str 3\nh: 010\ni: -0\nj: .inf\n---\n": {
+  "meta": {
+   "a": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "1.5"
+     }
+    ]
+   },
+   "b": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "16"
+     }
+    ]
+   },
+   "c": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "1000"
+     }
+    ]
+   },
+   "d": {
+    "t": "MetaString",
+    "c": ""
+   },
+   "e": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "yes"
+     }
+    ]
+   },
+   "f": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "true"
+     }
+    ]
+   },
+   "g": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "3"
+     }
+    ]
+   },
+   "h": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "10"
+     }
+    ]
+   },
+   "i": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "0"
+     }
+    ]
+   },
+   "j": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "+inf"
+     }
+    ]
+   }
+  },
+  "blocks": []
+ },
+ "---\na:\n  - x\n  - y: z\n    w: [1, [2]]\n---\n": {
+  "meta": {
+   "a": {
+    "t": "MetaList",
+    "c": [
+     {
+      "t": "MetaInlines",
+      "c": [
+       {
+        "t": "Str",
+        "c": "x"
+       }
+      ]
+     },
+     {
+      "t": "MetaMap",
+      "c": {
+       "y": {
+        "t": "MetaInlines",
+        "c": [
+         {
+          "t": "Str",
+          "c": "z"
+         }
+        ]
+       },
+       "w": {
+        "t": "MetaList",
+        "c": [
+         {
+          "t": "MetaInlines",
+          "c": [
+           {
+            "t": "Str",
+            "c": "1"
+           }
+          ]
+         },
+         {
+          "t": "MetaList",
+          "c": [
+           {
+            "t": "MetaInlines",
+            "c": [
+             {
+              "t": "Str",
+              "c": "2"
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      }
+     }
+    ]
+   }
+  },
+  "blocks": []
+ },
+ "---\na: |+\n  x\n\nb: |-\n  y\nc: >-\n  z\n---\n": {
+  "meta": {
+   "a": {
+    "t": "MetaBlocks",
+    "c": [
+     {
+      "t": "Para",
+      "c": [
+       {
+        "t": "Str",
+        "c": "x"
+       }
+      ]
+     }
+    ]
+   },
+   "b": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "y"
+     }
+    ]
+   },
+   "c": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "z"
+     }
+    ]
+   }
+  },
+  "blocks": []
+ },
+ "---\na: \"  lead\"\nb: \"trail  \"\nc: \"\n  nl\"\nd: \"\"\ne: \" \"\n---\n": {
+  "meta": {
+   "a": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "lead"
+     }
+    ]
+   },
+   "b": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "trail"
+     }
+    ]
+   },
+   "c": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "nl"
+     }
+    ]
+   },
+   "d": {
+    "t": "MetaInlines",
+    "c": []
+   },
+   "e": {
+    "t": "MetaInlines",
+    "c": []
+   }
+  },
+  "blocks": []
+ },
+ "---\ntitle: x\n---": {
+  "meta": {
+   "title": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "x"
+     }
+    ]
+   }
+  },
+  "blocks": []
+ },
+ "---\ntitle: x\n...": {
+  "meta": {
+   "title": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "x"
+     }
+    ]
+   }
+  },
+  "blocks": []
+ },
+ "---\na: b\n--- \n---\n": {
+  "meta": {
+   "a": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "b"
+     }
+    ]
+   }
+  },
+  "blocks": [
+   {
+    "t": "HorizontalRule"
+   }
+  ]
+ },
+ "---\na: b\n----\nc: d\n---\n": {
+  "exit": 64
+ },
+ "---\t\na: b\n---\nx": {
+  "meta": {
+   "a": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "b"
+     }
+    ]
+   }
+  },
+  "blocks": [
+   {
+    "t": "Para",
+    "c": [
+     {
+      "t": "Str",
+      "c": "x"
+     }
+    ]
+   }
+  ]
+ },
+ "---\na: b\n---\n\n\n\nx\n\ny": {
+  "meta": {
+   "a": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "b"
+     }
+    ]
+   }
+  },
+  "blocks": [
+   {
+    "t": "Para",
+    "c": [
+     {
+      "t": "Str",
+      "c": "x"
+     }
+    ]
+   },
+   {
+    "t": "Para",
+    "c": [
+     {
+      "t": "Str",
+      "c": "y"
+     }
+    ]
+   }
+  ]
+ },
+ "---\na: b\n---\n    code": {
+  "meta": {
+   "a": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "b"
+     }
+    ]
+   }
+  },
+  "blocks": [
+   {
+    "t": "CodeBlock",
+    "c": [
+     [
+      "",
+      [],
+      []
+     ],
+     "code"
+    ]
+   }
+  ]
+ },
+ "---\na: \"line one\n  line two\"\n---\n": {
+  "meta": {
+   "a": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "line"
+     },
+     {
+      "t": "Space"
+     },
+     {
+      "t": "Str",
+      "c": "one"
+     },
+     {
+      "t": "Space"
+     },
+     {
+      "t": "Str",
+      "c": "line"
+     },
+     {
+      "t": "Space"
+     },
+     {
+      "t": "Str",
+      "c": "two"
+     }
+    ]
+   }
+  },
+  "blocks": []
+ },
+ "---\na: 'it''s'\nb: \"q\\\"q\"\nc: \"\\u00e9\\t|\"\n---\n": {
+  "meta": {
+   "a": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "it's"
+     }
+    ]
+   },
+   "b": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "q\"q"
+     }
+    ]
+   },
+   "c": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "é"
+     },
+     {
+      "t": "Space"
+     },
+     {
+      "t": "Str",
+      "c": "|"
+     }
+    ]
+   }
+  },
+  "blocks": []
+ },
+ "---\n\"a b\": c\n? d\n: e\n1: f\n---\n": {
+  "meta": {
+   "a b": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "c"
+     }
+    ]
+   },
+   "d": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "e"
+     }
+    ]
+   },
+   "1": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "f"
+     }
+    ]
+   }
+  },
+  "blocks": []
+ },
+ "---\na: &x b\nc: *x\n---\n": {
+  "meta": {
+   "a": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "b"
+     }
+    ]
+   },
+   "c": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "b"
+     }
+    ]
+   }
+  },
+  "blocks": []
+ },
+ "---\na: \"<!-- c -->\"\nb: \"&amp; &copy;\"\nc: \"\\\\*x\\\\*\"\n---\n": {
+  "meta": {
+   "a": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "RawInline",
+      "c": [
+       "html",
+       "<!-- c -->"
+      ]
+     }
+    ]
+   },
+   "b": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "&"
+     },
+     {
+      "t": "Space"
+     },
+     {
+      "t": "Str",
+      "c": "©"
+     }
+    ]
+   },
+   "c": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "*x*"
+     }
+    ]
+   }
+  },
+  "blocks": []
+ },
+ "---\na: \"![i](u)\"\nb: \"[l](u 't')\"\nc: \"<http://x.y>\"\n---\n": {
+  "meta": {
+   "a": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Image",
+      "c": [
+       [
+        "",
+        [],
+        []
+       ],
+       [
+        {
+         "t": "Str",
+         "c": "i"
+        }
+       ],
+       [
+        "u",
+        ""
+       ]
+      ]
+     }
+    ]
+   },
+   "b": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Link",
+      "c": [
+       [
+        "",
+        [],
+        []
+       ],
+       [
+        {
+         "t": "Str",
+         "c": "l"
+        }
+       ],
+       [
+        "u",
+        "t"
+       ]
+      ]
+     }
+    ]
+   },
+   "c": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Link",
+      "c": [
+       [
+        "",
+        [],
+        []
+       ],
+       [
+        {
+         "t": "Str",
+         "c": "http://x.y"
+        }
+       ],
+       [
+        "http://x.y",
+        ""
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  "blocks": []
+ },
+ "---\na: \"x  \n  y\"\nb: |\n  x  \n  y\n---\n": {
+  "meta": {
+   "a": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "x"
+     },
+     {
+      "t": "Space"
+     },
+     {
+      "t": "Str",
+      "c": "y"
+     }
+    ]
+   },
+   "b": {
+    "t": "MetaBlocks",
+    "c": [
+     {
+      "t": "Para",
+      "c": [
+       {
+        "t": "Str",
+        "c": "x"
+       },
+       {
+        "t": "LineBreak"
+       },
+       {
+        "t": "Str",
+        "c": "y"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "blocks": []
+ },
+ "---\na: \"1. x\"\nb: \"> q\"\nc: \"```\"\nd: \"***\"\ne: \"# \"\n---\n": {
+  "meta": {
+   "a": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "x"
+     }
+    ]
+   },
+   "b": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "q"
+     }
+    ]
+   },
+   "c": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Code",
+      "c": [
+       [
+        "",
+        [],
+        []
+       ],
+       ""
+      ]
+     }
+    ]
+   },
+   "d": {
+    "t": "MetaInlines",
+    "c": []
+   },
+   "e": {
+    "t": "MetaInlines",
+    "c": []
+   }
+  },
+  "blocks": []
+ },
+ "---\na: \"> <div>\"\nb: \"- <div>\"\nc: \"1. <!-- x -->\"\nd: \"<div>\n  x\"\ne: \"x <b>\"\nf: \"<pre>\"\n---\n": {
+  "meta": {
+   "a": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "RawInline",
+      "c": [
+       "html",
+       "<div>"
+      ]
+     }
+    ]
+   },
+   "b": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "RawInline",
+      "c": [
+       "html",
+       "<div>"
+      ]
+     }
+    ]
+   },
+   "c": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "RawInline",
+      "c": [
+       "html",
+       "<!-- x -->"
+      ]
+     }
+    ]
+   },
+   "d": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "RawInline",
+      "c": [
+       "html",
+       "<div> x"
+      ]
+     }
+    ]
+   },
+   "e": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "x"
+     },
+     {
+      "t": "Space"
+     },
+     {
+      "t": "RawInline",
+      "c": [
+       "html",
+       "<b>"
+      ]
+     }
+    ]
+   },
+   "f": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "RawInline",
+      "c": [
+       "html",
+       "<pre>"
+      ]
+     }
+    ]
+   }
+  },
+  "blocks": []
+ },
+ "---\na: \"<div>x</div> \"\nb: \"```\n  code\"\nc: \"    code\"\nd: \"~~~\"\n---\n": {
+  "meta": {
+   "a": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "RawInline",
+      "c": [
+       "html",
+       "<div>x</div> "
+      ]
+     }
+    ]
+   },
+   "b": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Code",
+      "c": [
+       [
+        "",
+        [
+         "code"
+        ],
+        []
+       ],
+       ""
+      ]
+     }
+    ]
+   },
+   "c": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "code"
+     }
+    ]
+   },
+   "d": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Code",
+      "c": [
+       [
+        "",
+        [],
+        []
+       ],
+       ""
+      ]
+     }
+    ]
+   }
+  },
+  "blocks": []
+ },
+ "---\na: \"x\\n\"\nb: \"x\\n\\ny\"\nc: \"\\nx\"\nd: \"x \\n \"\ne: \"<div>\\n\"\n---\n": {
+  "meta": {
+   "a": {
+    "t": "MetaBlocks",
+    "c": [
+     {
+      "t": "Para",
+      "c": [
+       {
+        "t": "Str",
+        "c": "x"
+       }
+      ]
+     }
+    ]
+   },
+   "b": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "x"
+     },
+     {
+      "t": "LineBreak"
+     },
+     {
+      "t": "Str",
+      "c": "y"
+     }
+    ]
+   },
+   "c": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "x"
+     }
+    ]
+   },
+   "d": {
+    "t": "MetaBlocks",
+    "c": [
+     {
+      "t": "Para",
+      "c": [
+       {
+        "t": "Str",
+        "c": "x"
+       }
+      ]
+     }
+    ]
+   },
+   "e": {
+    "t": "MetaBlocks",
+    "c": [
+     {
+      "t": "RawBlock",
+      "c": [
+       "html",
+       "<div>\n"
+      ]
+     }
+    ]
+   }
+  },
+  "blocks": []
+ },
+ "---\na: \"| t |\\n|---|\\n| c |\"\nb: \"a\\n===\\n\\nb\\n---\"\n---\n": {
+  "meta": {
+   "a": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "t"
+     },
+     {
+      "t": "LineBreak"
+     },
+     {
+      "t": "Str",
+      "c": "c"
+     }
+    ]
+   },
+   "b": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "a"
+     },
+     {
+      "t": "LineBreak"
+     },
+     {
+      "t": "Str",
+      "c": "b"
+     }
+    ]
+   }
+  },
+  "blocks": []
+ },
+ "---\na: \"\\0\"\nb: \"x\\ry\"\nc: \"x\\r\\n\"\n---\n": {
+  "meta": {
+   "a": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "�"
+     }
+    ]
+   },
+   "b": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "xy"
+     }
+    ]
+   },
+   "c": {
+    "t": "MetaBlocks",
+    "c": [
+     {
+      "t": "Para",
+      "c": [
+       {
+        "t": "Str",
+        "c": "x"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "blocks": []
+ },
+ "---\na: b\n---\n": {
+  "meta": {
+   "a": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "b"
+     }
+    ]
+   }
+  },
+  "blocks": []
+ },
+ "---\na: b\n---\n\n": {
+  "meta": {
+   "a": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "b"
+     }
+    ]
+   }
+  },
+  "blocks": []
+ },
+ "---\na: b": {
+  "meta": {},
+  "blocks": [
+   {
+    "t": "HorizontalRule"
+   },
+   {
+    "t": "Para",
+    "c": [
+     {
+      "t": "Str",
+      "c": "a:"
+     },
+     {
+      "t": "Space"
+     },
+     {
+      "t": "Str",
+      "c": "b"
+     }
+    ]
+   }
+  ]
+ },
+ "---": {
+  "meta": {},
+  "blocks": [
+   {
+    "t": "HorizontalRule"
+   }
+  ]
+ },
+ "---\n": {
+  "meta": {},
+  "blocks": [
+   {
+    "t": "HorizontalRule"
+   }
+  ]
+ },
+ "---\n...\n": {
+  "meta": {},
+  "blocks": []
+ },
+ "---\na: {b: {c: {d: [e, {f: g}]}}}\n---\n": {
+  "meta": {
+   "a": {
+    "t": "MetaMap",
+    "c": {
+     "b": {
+      "t": "MetaMap",
+      "c": {
+       "c": {
+        "t": "MetaMap",
+        "c": {
+         "d": {
+          "t": "MetaList",
+          "c": [
+           {
+            "t": "MetaInlines",
+            "c": [
+             {
+              "t": "Str",
+              "c": "e"
+             }
+            ]
+           },
+           {
+            "t": "MetaMap",
+            "c": {
+             "f": {
+              "t": "MetaInlines",
+              "c": [
+               {
+                "t": "Str",
+                "c": "g"
+               }
+              ]
+             }
+            }
+           }
+          ]
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "blocks": []
+ },
+ "---\na: b\n...\n---\nc: d\n...\n": {
+  "meta": {
+   "a": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "b"
+     }
+    ]
+   }
+  },
+  "blocks": [
+   {
+    "t": "HorizontalRule"
+   },
+   {
+    "t": "Para",
+    "c": [
+     {
+      "t": "Str",
+      "c": "c:"
+     },
+     {
+      "t": "Space"
+     },
+     {
+      "t": "Str",
+      "c": "d"
+     },
+     {
+      "t": "SoftBreak"
+     },
+     {
+      "t": "Str",
+      "c": "..."
+     }
+    ]
+   }
+  ]
+ },
+ "---\na: b\n---\n---\nc: d\n...\n": {
+  "meta": {
+   "a": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "b"
+     }
+    ]
+   }
+  },
+  "blocks": [
+   {
+    "t": "HorizontalRule"
+   },
+   {
+    "t": "Para",
+    "c": [
+     {
+      "t": "Str",
+      "c": "c:"
+     },
+     {
+      "t": "Space"
+     },
+     {
+      "t": "Str",
+      "c": "d"
+     },
+     {
+      "t": "SoftBreak"
+     },
+     {
+      "t": "Str",
+      "c": "..."
+     }
+    ]
+   }
+  ]
+ },
+ "---\na: \"- [x] done\n  - [ ] todo\"\n---\n": {
+  "meta": {
+   "a": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "☒"
+     },
+     {
+      "t": "Space"
+     },
+     {
+      "t": "Str",
+      "c": "done"
+     },
+     {
+      "t": "Space"
+     },
+     {
+      "t": "Str",
+      "c": "-"
+     },
+     {
+      "t": "Space"
+     },
+     {
+      "t": "Str",
+      "c": "["
+     },
+     {
+      "t": "Space"
+     },
+     {
+      "t": "Str",
+      "c": "]"
+     },
+     {
+      "t": "Space"
+     },
+     {
+      "t": "Str",
+      "c": "todo"
+     }
+    ]
+   }
+  },
+  "blocks": []
+ },
+ "---\na: !!binary aGk=\n---\n": {
+  "meta": {
+   "a": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "aGk="
+     }
+    ]
+   }
+  },
+  "blocks": []
+ },
+ "---\na: !custom x\n---\n": {
+  "meta": {
+   "a": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "x"
+     }
+    ]
+   }
+  },
+  "blocks": []
+ },
+ "---\na: !!int x\n---\n": {
+  "exit": 64
+ },
+ "---\na: 2001-01-01\nb: 12:30\nc: 1_000\nd: +1\ne: 0o17\nf: 1.\ng: .5\n---\n": {
+  "meta": {
+   "a": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "2001-01-01"
+     }
+    ]
+   },
+   "b": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "12:30"
+     }
+    ]
+   },
+   "c": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "1_000"
+     }
+    ]
+   },
+   "d": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "1"
+     }
+    ]
+   },
+   "e": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "15"
+     }
+    ]
+   },
+   "f": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "1"
+     }
+    ]
+   },
+   "g": {
+    "t": "MetaInlines",
+    "c": [
+     {
+      "t": "Str",
+      "c": "0.5"
+     }
+    ]
+   }
+  },
+  "blocks": []
+ }
+}

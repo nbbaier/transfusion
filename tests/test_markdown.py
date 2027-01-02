@@ -6,6 +6,7 @@ import subprocess
 import unittest
 
 from footnote_fixtures import cases as footnote_cases
+from metadata_fixtures import cases as metadata_cases, pandoc_reads
 from pandoc_json import structural_json, tagged_nodes
 
 
@@ -103,6 +104,24 @@ class StandaloneReader(unittest.TestCase):
                 document = json.loads(convert(source.encode(), "json", "gfm"))
                 self.assertEqual(document["blocks"], blocks)
 
+    def test_metadata_cases(self):
+        for source, expected in metadata_cases().items():
+            with self.subTest(source=source):
+                # An empty environment leaves no PATH on which to find Pandoc.
+                result = subprocess.run([CLI, "-f", "gfm", "-t", "json"], input=source.encode(), capture_output=True, env={})
+                if "exit" in expected:
+                    self.assertEqual(result.returncode, expected["exit"])
+                    self.assertEqual(result.stdout, b"")
+                    self.assertIn(b"Error parsing YAML metadata", result.stderr)
+                    continue
+                document = json.loads(result.stdout)
+                self.assertEqual({"meta": document["meta"], "blocks": document["blocks"]}, expected)
+
+    def test_commonmark_has_no_metadata(self):
+        document = json.loads(convert(b"---\ntitle: a\n---\n", "json"))
+        self.assertEqual(document["meta"], {})
+        self.assertEqual([block["t"] for block in document["blocks"]], ["HorizontalRule", "Header"])
+
     def test_commonmark_has_no_footnotes(self):
         html = convert(b"a[^1]\n\n[^1]: n\n", "html")
         self.assertEqual(html.decode(), '<p>a<a href="n">^1</a></p>\n')
@@ -171,6 +190,11 @@ class PandocReference(unittest.TestCase):
             with self.subTest(source=source):
                 reference = json.loads(pandoc(source.encode(), "gfm", "-t", "json"))
                 self.assertEqual(reference["blocks"], blocks)
+
+    def test_metadata_cases_match_the_reader(self):
+        for source, expected in metadata_cases().items():
+            with self.subTest(source=source):
+                self.assertEqual(pandoc_reads(source), expected)
 
     def test_documented_differences_still_differ(self):
         for dialect, source in cases(DIFFERENCES):
