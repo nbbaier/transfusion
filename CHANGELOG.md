@@ -39,6 +39,10 @@ Changes that affect people who use Transfusion. The newest release is first.
   `Table:` or `:`, with attributes for the table in braces at the end
   of the caption. `--columns` decides when a pipe table gets relative
   column widths.
+- `-f markdown` reads grid tables: cells with any blocks in them,
+  cells that span rows and columns, header and footer rows, and
+  alignments. With this the reader reads all that is on in Pandoc's
+  `markdown` by default.
 - `-f markdown` reads simple and multiline tables, with and without a
   header. Columns and alignments come from the lines of dashes, and
   the widths of a multiline table are shares of `--columns`.

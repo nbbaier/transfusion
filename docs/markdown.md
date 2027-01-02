@@ -10,10 +10,10 @@ printf '# Menu {#menu .short}\n\nA *café* with snake_case, see the [menu].\n' |
 In Blood, call `transfusion.read_markdown(source)`. It fails with
 `MacroLoop` when a TeX macro expands to itself without end.
 
-**The reader is being built in slices and reads only part of the grammar
-so far.** Syntax from a later slice is read as plain text. A Markdown file
-without `-f` is therefore still read as [`gfm`](gfm.md). It will be read
-as `markdown`, as in Pandoc, once the reader is complete. See the
+The reader reads all the syntax that is on in Pandoc's `markdown` by
+default. Two steps are left: extensions cannot be switched on or off
+yet, and a Markdown file without `-f` is still read as [`gfm`](gfm.md).
+It will be read as `markdown`, as in Pandoc. See the
 [tracking issue](https://github.com/nbbaier/transfusion/issues/91).
 
 The reader is a port of Pandoc's, not a layer on CommonMark. The two
@@ -62,6 +62,7 @@ grammars differ. For example, `a_b_c` has no emphasis here, and
 | Pipe tables | Rows of cells parted by `\|`, with a line of dashes under the first row. Colons in that line align a column: `:--` left, `--:` right, `:-:` centre. The outer pipes may be left out where there are two columns or more. A first row of empty cells gives a table without a header. A `\|` in code, in math, in a tag or after a backslash parts no cells. Where a line of the table is longer than `--columns` (72 unless set), the columns get relative widths in the proportions of the line of dashes |
 | Simple tables | A line of dashes in groups sets the columns, with the header on the line above it and one line for each row. Where the header text stands over its dashes aligns the column: flush left, flush right, in the middle, or flush with both ends for the default. Without a header, the table starts with the line of dashes, ends with one, and takes the alignments from its first row. Wide characters take two columns |
 | Multiline tables | As a simple table, but between two lines of dashes, with rows parted by blank lines, so that a header or a cell can take several lines. The columns get relative widths from the groups of dashes, as shares of `--columns` (72 unless set) or of the table's own width when that is more |
+| Grid tables | Tables drawn with `+`, `-` and `\|`. A cell holds any blocks, also another table, and may span rows and columns. A border of `=` ends the header, and two of them, the second as the last line, set off a footer. Colons in the `=` border, or in the first line where there is none, align the columns. The columns get relative widths from the borders, as shares of `--columns` (72 unless set) or of the table's own width when that is more. Where every cell holds one paragraph at most, the cells hold plain text |
 | Table captions | A paragraph that starts with `Table:` or `:`, before or after the table. Attributes in braces at its end, such as `{#id .class}`, go to the table |
 | Metadata | A block of YAML between a line of `---` and a line of `---` or `...`, anywhere in the document. A blank line after the opening `---` makes it a rule instead. Blood's `yaml` package reads the YAML. Text on one line becomes `MetaInlines`, text that ends with a line ending (a `\|` or `>` block) becomes `MetaBlocks`, and both are read as Markdown. `true` and `false` are booleans, lists and mappings keep their shape, a number is written out as text, and an empty value or `null` is an empty string. A field whose name ends with `_` is left out. Where two blocks set a field, the later one wins |
 | Title block | Up to three lines that start with `%` at the very start of the document: the title, the authors and the date. A line that starts with a space continues the one before. Authors are parted by `;` or by a line ending |
@@ -81,14 +82,16 @@ Pandoc's extensions for these are `auto_identifiers`, `header_attributes`,
 `latex_macros`, `footnotes`, `inline_notes`, `citations`,
 `definition_lists`, `example_lists`, `line_blocks`,
 `yaml_metadata_block`, `pandoc_title_block`, `pipe_tables`,
-`simple_tables`, `multiline_tables`, `table_captions`,
+`simple_tables`, `multiline_tables`, `grid_tables`, `table_captions`,
 `table_attributes`,
 `raw_html`, `markdown_in_html_blocks`, `native_divs`,
 `fenced_divs` and `native_spans`. They cannot be switched off yet.
 
 ## What is not read yet
 
-Grid tables. They have an issue in the
+Syntax that is off in Pandoc's `markdown` by default, such as
+`emoji`, `hard_line_breaks` or `wikilinks`. Switches for extensions have
+an issue in the
 [v0.7 milestone](https://github.com/nbbaier/transfusion/milestone/7).
 
 ## Differences from Pandoc
@@ -163,6 +166,10 @@ All differences are also listed in [Testing Pandoc compatibility](compatibility.
   element and more text follows its end on the line, Pandoc puts part
   of the text inside it into the raw HTML, escaped. Transfusion leaves
   that text out.
+- Pandoc stops with an error on some grid tables that are not drawn
+  right, such as one with a border of `=` that lacks its last `+` and
+  is the longest line. Transfusion reads these as a table or as text.
+- A grid table whose borders take very long to follow is read as text.
 - `<div>`, `<span>`, fenced divisions and HTML blocks nest 200 deep. A
   deeper one is raw HTML or text.
 - Pandoc warns about a division that is not closed. Transfusion does not.

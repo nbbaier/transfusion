@@ -17,6 +17,9 @@ priv struct TableParts {
     columns: Vec<Pair<Alignment, ColWidth>>,
     head: Vec<Row>,
     rows: Vec<Row>,
+    foot: Vec<Row>,
+    // Whether cells may span, so that they have to be fitted to the columns.
+    spans: bool,
 }
 
 // A table with a caption before or after it, as Pandoc's `table` reads it.
@@ -43,14 +46,17 @@ priv fn markdown_table(mut p: Markdown) -> Option<Block> {
     }
     let captioned: Vec<Block> = []
     if !caption.is_empty() { captioned.push(.Plain { inlines: Inlines { items: move caption } }) }
-    .Some(.Table { table: Table {
+    let spans = parts.spans
+    let table = Table {
         attr: move attr,
         caption: Caption { values: Pair { first: .None, second: Blocks { items: move captioned } } },
         columns: move parts.columns,
         head: TableSection { values: Pair { first: no_attr(), second: move parts.head } },
         bodies: [TableBody { attr: no_attr(), row_header_columns: 0, head: [], rows: move parts.rows }],
-        foot: TableSection { values: Pair { first: no_attr(), second: [] } },
-    } })
+        foot: TableSection { values: Pair { first: no_attr(), second: move parts.foot } },
+    }
+    if spans { rh_normalize_table(mut table) }
+    .Some(.Table { table: move table })
 }
 
 // Whether a table starts here. Nothing is read.
@@ -58,7 +64,10 @@ priv fn table_follows(mut p: Markdown) -> bool {
     let start = p.at
     let word = p.last_word_end
     let number = p.note_number
+    let probing = p.table_probe
+    p.table_probe = true
     let found = markdown_table(mut p) is .Some(_)
+    p.table_probe = probing
     p.at = start
     p.last_word_end = word
     p.note_number = number
@@ -194,7 +203,7 @@ priv fn pipe_table(mut p: Markdown) -> Option<TableParts> {
     if !empty { head.push(Row { values: Pair { first: no_attr(), second: move named } }) }
     let rows: Vec<Row> = []
     for line in move lines { rows.push(Row { values: Pair { first: no_attr(), second: pipe_cells(mut p, move line, count) } }) }
-    .Some(TableParts { columns: move columns, head: move head, rows: move rows })
+    .Some(TableParts { columns: move columns, head: move head, rows: move rows, foot: [], spans: false })
 }
 
 // The width of the first `count` cells of a row as they are written.
@@ -577,7 +586,7 @@ priv fn simple_table(mut p: Markdown, headless: bool) -> Option<TableParts> {
         for piece in line { cells.push(text_cell(mut p, trimmed_chars(piece))) }
         rows.push(Row { values: Pair { first: no_attr(), second: move cells } })
     }
-    .Some(TableParts { columns: move columns, head: move head, rows: move rows })
+    .Some(TableParts { columns: move columns, head: move head, rows: move rows, foot: [], spans: false })
 }
 
 // A table whose rows may take several lines, with a blank line between
@@ -711,7 +720,7 @@ priv fn multiline_table(mut p: Markdown, headless: bool) -> Option<TableParts> {
         for piece in move line { cells.push(text_cell(mut p, move piece)) }
         rows.push(Row { values: Pair { first: no_attr(), second: move cells } })
     }
-    .Some(TableParts { columns: move columns, head: move head, rows: move rows })
+    .Some(TableParts { columns: move columns, head: move head, rows: move rows, foot: [], spans: false })
 }
 
 // A table of any kind. Pandoc tries them in this order.
@@ -720,5 +729,99 @@ priv fn any_table(mut p: Markdown) -> Option<TableParts> {
     if multiline_table(mut p, false) is .Some(parts) { return .Some(move parts) }
     if simple_table(mut p, true) is .Some(parts) { return .Some(move parts) }
     if simple_table(mut p, false) is .Some(parts) { return .Some(move parts) }
-    multiline_table(mut p, true)
+    if multiline_table(mut p, true) is .Some(parts) { return .Some(move parts) }
+    grid_table(mut p)
+}
+
+// Whether these inlines keep Pandoc from making a table compact: every
+// note in them must be one paragraph at most.
+priv fn compact_inlines(items: Vec<Inline>) -> bool {
+    for item in items {
+        let fine = match item {
+            .Emph { inlines } => compact_inlines(inlines.items),
+            .Strong { inlines } => compact_inlines(inlines.items),
+            .Underline { inlines } => compact_inlines(inlines.items),
+            .Strikeout { inlines } => compact_inlines(inlines.items),
+            .Superscript { inlines } => compact_inlines(inlines.items),
+            .Subscript { inlines } => compact_inlines(inlines.items),
+            .SmallCaps { inlines } => compact_inlines(inlines.items),
+            .Quoted { content } => compact_inlines(content.second.items),
+            .Span { content } => compact_inlines(content.second.items),
+            .Link { content } => compact_inlines(content.second.items),
+            .Image { content } => compact_inlines(content.second.items),
+            .Cite { content } => compact_cite(content.first) && compact_inlines(content.second.items),
+            .Note { blocks } => compact_blocks(blocks),
+            _ => true,
+        }
+        if !fine { return false }
+    }
+    true
+}
+
+priv fn compact_cite(citations: Vec<Citation>) -> bool {
+    for citation in citations {
+        if !compact_inlines(citation.prefix.items) || !compact_inlines(citation.suffix.items) { return false }
+    }
+    true
+}
+
+// Nothing, or one paragraph.
+priv fn compact_blocks(blocks: Vec<Block>) -> bool {
+    if blocks.is_empty() { return true }
+    if blocks.len() > 1 { return false }
+    match blocks[0] {
+        .Para { inlines } => compact_inlines(inlines.items),
+        .Plain { inlines } => compact_inlines(inlines.items),
+        _ => false,
+    }
+}
+
+priv fn compact_rows(rows: Vec<Row>) -> bool {
+    for row in rows {
+        for cell in row.values.second {
+            if !compact_blocks(cell.blocks.items) { return false }
+        }
+    }
+    true
+}
+
+priv fn plain_rows(move rows: Vec<Row>) -> Vec<Row> {
+    let out: Vec<Row> = []
+    for row in move rows {
+        let cells: Vec<Cell> = []
+        for cell in move row.values.second {
+            let blocks: Vec<Block> = []
+            for block in move cell.blocks.items {
+                match move block {
+                    .Para { inlines } => blocks.push(.Plain { inlines: move inlines }),
+                    other => blocks.push(move other),
+                }
+            }
+            cells.push(Cell { attr: cell.attr.clone(), alignment: cell.alignment, row_span: cell.row_span, col_span: cell.col_span, blocks: Blocks { items: move blocks } })
+        }
+        out.push(Row { values: Pair { first: move row.values.first, second: move cells } })
+    }
+    out
+}
+
+// Where every cell of a table holds one paragraph at most, its cells
+// hold plain text, as in Pandoc.
+priv fn compact_table(move table: Table) -> Table {
+    let simple = compact_blocks(table.caption.values.second.items) && compact_rows(table.head.values.second) && compact_rows(table.foot.values.second)
+    for body in table.bodies {
+        if !compact_rows(body.head) || !compact_rows(body.rows) { simple = false }
+    }
+    if !simple { return move table }
+    let bodies: Vec<TableBody> = []
+    for body in move table.bodies {
+        bodies.push(TableBody { attr: body.attr.clone(), row_header_columns: body.row_header_columns, head: plain_rows(move body.head), rows: plain_rows(move body.rows) })
+    }
+    Table {
+        attr: table.attr.clone(),
+        caption: move table.caption,
+        columns: move table.columns,
+        head: TableSection { values: Pair { first: no_attr(), second: plain_rows(move table.head.values.second) } },
+        bodies: move bodies,
+        foot: TableSection { values: Pair { first: no_attr(), second: plain_rows(move table.foot.values.second) } },
+    }
 }

@@ -185,6 +185,33 @@ test "read simple and multiline tables in Pandoc Markdown" {
     assert wide.bodies[0].rows[0].values.second[0].blocks.items == [.Plain { inlines: Inlines { items: [.Str { text: "a" }, .SoftBreak, .Str { text: "c" }] } }]
 }
 
+test "read grid tables in Pandoc Markdown" {
+    let doc = read_text("+-----+---+\n| a       |\n+:====+==:+\n| - b | c |\n+     +---+\n|     | d |\n+=====+===+\n| f   | g |\n+=====+===+\n")
+    let .Table { table } = doc.blocks[0] else {
+        assert false
+        return
+    }
+    assert table.columns.len() == 2
+    assert table.columns[0].first is .AlignLeft
+    assert table.columns[1].first is .AlignRight
+    assert table.columns[0].second == .ColWidth { width: 6.0 / 72.0 }
+    assert table.head.values.second.len() == 1
+    assert table.head.values.second[0].values.second[0].col_span == 2
+    let rows = table.bodies[0].rows
+    assert rows.len() == 2
+    assert rows[0].values.second[0].row_span == 2
+    assert rows[0].values.second[0].blocks.items[0] is .BulletList { .. }
+    assert rows[1].values.second.len() == 1
+    assert table.foot.values.second.len() == 1
+    // One paragraph in every cell gives plain text.
+    let compact = read_text("+---+\n| a |\n+---+\n")
+    let .Table { table: small } = compact.blocks[0] else {
+        assert false
+        return
+    }
+    assert small.bodies[0].rows[0].values.second[0].blocks.items == [.Plain { inlines: Inlines { items: [.Str { text: "a" }] } }]
+}
+
 test "a long line gives a pipe table column widths" {
     let options = markdown_options()
     options.columns = 10
