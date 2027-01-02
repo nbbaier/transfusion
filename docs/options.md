@@ -30,7 +30,7 @@ prints the same list.
 | `--metadata-file` | A YAML or JSON file of metadata, for any input format. Its text is read as Pandoc Markdown. The document's own metadata wins over it, and a later file over an earlier one. A file that is missing ends the run with exit code 98, and YAML that cannot be read with 64 |
 | `-V`, `--variable` | The same forms |
 | `--wrap` | `auto` breaks lines at spaces and is the default. `none` writes each paragraph on one line. `preserve` keeps the line breaks of the source |
-| `--columns` | The line length for `--wrap=auto`. 72 unless set. With `-f markdown`, a pipe table with a longer line gets relative column widths |
+| `--columns` | The line length for `--wrap=auto`. 72 unless set. With `-f markdown`, a pipe table with a longer line gets relative column widths, and the widths of a multiline table are shares of it |
 | `--toc`, `--table-of-contents` | A table of contents in a standalone document. HTML gets a list of links. LaTeX and Typst ask the engine for one |
 | `--toc-depth` | The deepest heading level listed, 1 to 6. 3 unless set |
 | `-N`, `--number-sections` | Numbers headings. `unnumbered` headings are left out |

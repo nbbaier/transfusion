@@ -39,6 +39,9 @@ Changes that affect people who use Transfusion. The newest release is first.
   `Table:` or `:`, with attributes for the table in braces at the end
   of the caption. `--columns` decides when a pipe table gets relative
   column widths.
+- `-f markdown` reads simple and multiline tables, with and without a
+  header. Columns and alignments come from the lines of dashes, and
+  the widths of a multiline table are shares of `--columns`.
 - `-f markdown` reads metadata: blocks of YAML between `---` lines,
   anywhere in the document, and Pandoc's title block of `%` lines.
   YAML that cannot be read ends the run with exit code 64.

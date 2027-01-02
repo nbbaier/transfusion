@@ -17,7 +17,7 @@ MARKDOWN = ROOT / "tests/fixtures/markdown"
 
 # Extensions that are on in Pandoc's `markdown` and not read yet.
 UNBUILT = (
-    "simple_tables", "multiline_tables", "grid_tables",
+    "grid_tables",
 )
 
 # The format name that makes Pandoc read what Transfusion reads today.

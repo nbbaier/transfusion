@@ -21,6 +21,9 @@ priv fn blocks_from(mut p: Markdown, text: Vec<std.text.Char>) -> Vec<Block> {
     p.in_text = false
     p.last_word_end = NOWHERE
     let blocks = markdown_blocks(mut p)
+    // What was learned about lines of this text holds no longer.
+    p.pipeless_from = NOWHERE
+    p.line_from = NOWHERE
     p.in_text = in_text
     p.chars.truncate(p.base)
     p.at = at

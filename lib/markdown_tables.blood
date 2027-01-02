@@ -26,8 +26,11 @@ priv fn markdown_table(mut p: Markdown) -> Option<Block> {
     let number = p.note_number
     let caption: Vec<Inline> = []
     let attr = no_attr()
+    // Text that makes table after table fail is read without tables
+    // from some point on. Pandoc takes very long to read such text.
+    if p.effort > p.budget { return .None }
     let front = table_caption(mut p, mut caption, mut attr)
-    let .Some(parts) = pipe_table(mut p) else {
+    let .Some(parts) = any_table(mut p) else {
         p.at = start
         p.last_word_end = word
         p.note_number = number
@@ -108,13 +111,28 @@ priv fn table_caption(mut p: Markdown, mut caption: Vec<Inline>, mut attr: Attr)
 }
 
 // Whether the line from here on has a `|`.
-priv fn pipe_ahead(p: Markdown) -> bool {
+priv fn pipe_ahead(mut p: Markdown) -> bool {
+    // A long line with many blocks on it is not looked through again
+    // for each of them.
+    if p.pipeless_from <= p.at && p.at <= p.pipeless_to { return false }
     let at = p.at
     while at < p.chars.len() && p.chars[at] != '\n' {
         if p.chars[at] == '|' { return true }
         at += 1
     }
+    p.pipeless_from = p.at
+    p.pipeless_to = at
     false
+}
+
+// Where the line that `p.at` is on ends.
+priv fn line_end(mut p: Markdown) -> u64 {
+    if p.line_from <= p.at && p.at <= p.line_to { return p.line_to }
+    let at = p.at
+    while at < p.chars.len() && p.chars[at] != '\n' { at += 1 }
+    p.line_from = p.at
+    p.line_to = at
+    at
 }
 
 // A table whose columns are parted by `|`, with a line of dashes under
@@ -125,7 +143,7 @@ priv fn pipe_ahead(p: Markdown) -> bool {
 //     |     1 | one  |
 priv fn pipe_table(mut p: Markdown) -> Option<TableParts> {
     let start = p.at
-    if !pipe_ahead(p) { return .None }
+    if !pipe_ahead(mut p) { return .None }
     let spaces: u64 = 0
     while peek(p, spaces) == ' ' { spaces += 1 }
     if spaces > 3 || peek(p, spaces) == '\n' || peek(p, spaces) == NO_CHAR { return .None }
@@ -134,6 +152,7 @@ priv fn pipe_table(mut p: Markdown) -> Option<TableParts> {
     let lengths: Vec<u64> = []
     if !pipe_row(mut p, mut heads) || !pipe_break(mut p, mut aligns, mut lengths) {
         p.at = start
+        p.effort += line_end(mut p) - start
         return .None
     }
     let count = aligns.len()
@@ -216,7 +235,7 @@ priv fn pipe_cells(mut p: Markdown, move cells: Vec<Vec<std.text.Char>>, count: 
 // tag or raw TeX, or after a backslash, parts no cells.
 priv fn pipe_row(mut p: Markdown, mut cells: Vec<Vec<std.text.Char>>) -> bool {
     let start = p.at
-    if !pipe_ahead(p) { return false }
+    if !pipe_ahead(mut p) { return false }
     skip_spaces(mut p)
     let open = peek(p, 0) == '|'
     if open { p.at += 1 }
@@ -348,4 +367,357 @@ priv fn resolved_bodies(p: Markdown, move bodies: Vec<TableBody>) -> Vec<TableBo
         out.push(TableBody { attr: body.attr.clone(), row_header_columns: body.row_header_columns, head: resolved_rows(p, move body.head), rows: resolved_rows(p, move body.rows) })
     }
     out
+}
+
+// A line of dashes in groups, each with the spaces after it, after at
+// most three spaces. `lengths` gets the dashes of each group, and
+// `indices` the column where each group starts and where the last ends.
+priv fn dash_groups(mut p: Markdown, mut lengths: Vec<u64>, mut indices: Vec<u64>) -> bool {
+    let start = p.at
+    while peek(p, 0) == ' ' { p.at += 1 }
+    let groups: Vec<u64> = []
+    let places: Vec<u64> = [p.at - start]
+    while p.at - start < 4 || !groups.is_empty() {
+        let from = p.at
+        while peek(p, 0) == '-' { p.at += 1 }
+        if p.at == from { break }
+        groups.push(p.at - from)
+        while peek(p, 0) == ' ' { p.at += 1 }
+        places.push(p.at - start)
+    }
+    if groups.is_empty() || peek(p, 0) != '\n' {
+        p.at = start
+        return false
+    }
+    p.at += 1
+    for group in move groups { lengths.push(group) }
+    for place in move places { indices.push(place) }
+    true
+}
+
+// Whether a line of dashes stands here. Nothing is read.
+priv fn dashes_here(mut p: Markdown) -> bool {
+    let start = p.at
+    let lengths: Vec<u64> = []
+    let indices: Vec<u64> = []
+    let found = dash_groups(mut p, mut lengths, mut indices)
+    p.at = start
+    found
+}
+
+// Whether the rows of a table end here: at a blank line, at a line of
+// dashes, at the end of a fenced division, or where the text ends.
+priv fn rows_end(mut p: Markdown) -> bool {
+    peek(p, 0) == NO_CHAR || at_blank_line(p) || (p.div_level > 0 && div_fence_end(p, p.at) is .Some(_)) || dashes_here(mut p)
+}
+
+// The width one character takes, as Pandoc's `charWidth` counts it.
+priv fn char_width(c: std.text.Char) -> u64 {
+    if c >= 0x20 && c < 0x7f { return 1 }
+    let text = ""
+    std.text.push_scalar(mut text, c)
+    text_width(text)
+}
+
+// Cut a line at the columns in `indices`, all but the last, and leave
+// out what stands before the first. Wide characters take two columns.
+priv fn cut_line(line: Vec<std.text.Char>, indices: Vec<u64>) -> Vec<Vec<std.text.Char>> {
+    let pieces: Vec<Vec<std.text.Char>> = []
+    let at: u64 = 0
+    let from: u64 = 0
+    for k in 0..indices.len() - 1 {
+        let wanted = indices[k] - from
+        from = indices[k]
+        let piece: Vec<std.text.Char> = []
+        let width: u64 = 0
+        while width < wanted && at < line.len() {
+            width += char_width(line[at])
+            piece.push(line[at])
+            at += 1
+        }
+        if k > 0 { pieces.push(move piece) }
+    }
+    let rest: Vec<std.text.Char> = []
+    while at < line.len() {
+        rest.push(line[at])
+        at += 1
+    }
+    pieces.push(move rest)
+    pieces
+}
+
+// The alignment of a column from the lines of its heading and the
+// dashes under it, as Pandoc's `alignType` finds it: text that starts
+// after the dashes do is not flush left, and text shorter than the dashes
+// is not flush right.
+priv fn column_alignment(lines: Vec<Vec<std.text.Char>>, dashes: u64) -> Alignment {
+    let found = false
+    let shortest: Vec<std.text.Char> = []
+    for line in lines {
+        let end = line.len()
+        while end > 0 && (line[end - 1] == ' ' || line[end - 1] == '\n') { end -= 1 }
+        if end == 0 { continue }
+        if !found || end < shortest.len() {
+            shortest = []
+            for i in 0..end { shortest.push(line[i]) }
+            found = true
+        }
+    }
+    if !found { return .AlignDefault }
+    let left = shortest[0] == ' '
+    let right = text_width(template_text(shortest[0..shortest.len()])) < dashes
+    if left && right { .AlignCenter } else if left { .AlignRight } else if right { .AlignLeft } else { .AlignDefault }
+}
+
+priv fn trimmed_chars(text: Vec<std.text.Char>) -> Vec<std.text.Char> {
+    let from: u64 = 0
+    let to = text.len()
+    while from < to && (text[from] == ' ' || text[from] == '\n') { from += 1 }
+    while to > from && (text[to - 1] == ' ' || text[to - 1] == '\n') { to -= 1 }
+    let out: Vec<std.text.Char> = []
+    for i in from..to { out.push(text[i]) }
+    out
+}
+
+// A cell whose text is read as one run of inlines.
+priv fn text_cell(mut p: Markdown, move text: Vec<std.text.Char>) -> Cell {
+    let blocks: Vec<Block> = []
+    if !text.is_empty() {
+        let items = trimmed_inlines(inlines_from(mut p, text, true))
+        if !items.is_empty() { blocks.push(.Plain { inlines: Inlines { items: move items } }) }
+    }
+    Cell { attr: no_attr(), alignment: .AlignDefault, row_span: 1, col_span: 1, blocks: Blocks { items: move blocks } }
+}
+
+// One line of the table with its line ending taken off.
+priv fn table_line(mut p: Markdown, mut line: Vec<std.text.Char>) -> bool {
+    if !take_line(mut p, mut line) { return false }
+    line.truncate(line.len() - 1)
+    true
+}
+
+// A table whose columns are set by a line of dashes, with one line for
+// each row:
+//
+//       Right  Left
+//     -------  ------
+//          12  12
+//
+// Without a header it starts with the line of dashes and ends with one.
+priv fn simple_table(mut p: Markdown, headless: bool) -> Option<TableParts> {
+    let start = p.at
+    let heading: Vec<std.text.Char> = []
+    let lengths: Vec<u64> = []
+    let indices: Vec<u64> = []
+    if !headless {
+        // Look for the dashes before the line above them is taken.
+        p.at = line_end(mut p) + 1
+        let from = p.at
+        let dashed = p.at < p.chars.len() && dashes_here(mut p)
+        if !dashed {
+            // What it took to see that no dashes are there.
+            while peek(p, 0) == '-' || peek(p, 0) == ' ' { p.at += 1 }
+            p.effort += p.at - from
+        }
+        p.at = start
+        if !dashed { return .None }
+    }
+    if (!headless && !table_line(mut p, mut heading)) || !dash_groups(mut p, mut lengths, mut indices) {
+        p.at = start
+        return .None
+    }
+    if headless {
+        // The first row says how the columns are aligned.
+        let here = p.at
+        if !table_line(mut p, mut heading) { heading = [] }
+        p.at = here
+    }
+    let heads = cut_line(heading, indices)
+    let columns: Vec<Pair<Alignment, ColWidth>> = []
+    for i in 0..lengths.len() {
+        let lines: Vec<Vec<std.text.Char>> = [heads[i].clone()]
+        columns.push(Pair { first: column_alignment(lines, lengths[i]), second: .ColWidthDefault })
+    }
+    let raw: Vec<Vec<Vec<std.text.Char>>> = []
+    while !rows_end(mut p) {
+        let line: Vec<std.text.Char> = []
+        if !table_line(mut p, mut line) { break }
+        raw.push(cut_line(line, indices))
+    }
+    let closed = dashes_here(mut p)
+    // Text that is read on its own, such as a list item, may end at the
+    // last row. Pandoc wants a blank line there.
+    let open = !closed && peek(p, 0) == NO_CHAR && p.base > 0
+    if raw.is_empty() || (headless && !closed) || open {
+        p.effort += p.at - start
+        p.at = start
+        return .None
+    }
+    if closed {
+        let unused: Vec<u64> = []
+        let places: Vec<u64> = []
+        dash_groups(mut p, mut unused, mut places)
+    }
+    blank_lines(mut p)
+    let head: Vec<Row> = []
+    if !headless {
+        let cells: Vec<Cell> = []
+        let empty = true
+        for piece in heads {
+            let cell = text_cell(mut p, trimmed_chars(piece))
+            if !cell.blocks.items.is_empty() { empty = false }
+            cells.push(move cell)
+        }
+        if !empty { head.push(Row { values: Pair { first: no_attr(), second: move cells } }) }
+    }
+    let rows: Vec<Row> = []
+    for line in raw {
+        let cells: Vec<Cell> = []
+        for piece in line { cells.push(text_cell(mut p, trimmed_chars(piece))) }
+        rows.push(Row { values: Pair { first: no_attr(), second: move cells } })
+    }
+    .Some(TableParts { columns: move columns, head: move head, rows: move rows })
+}
+
+// A table whose rows may take several lines, with a blank line between
+// two rows and a line of dashes at its end:
+//
+//     -------------------
+//      Centered   Left
+//       Header    Aligned
+//     ---------- --------
+//       First    row
+//
+//       Second   row
+//     -------------------
+//
+// Without a header it starts with the line of dashes that sets the columns.
+priv fn multiline_table(mut p: Markdown, headless: bool) -> Option<TableParts> {
+    let start = p.at
+    let heading: Vec<Vec<std.text.Char>> = []
+    if !headless {
+        let lengths: Vec<u64> = []
+        let indices: Vec<u64> = []
+        if !dash_groups(mut p, mut lengths, mut indices) || at_blank_line(p) {
+            p.at = start
+            return .None
+        }
+        while !dashes_here(mut p) {
+            let line: Vec<std.text.Char> = []
+            if !table_line(mut p, mut line) { break }
+            heading.push(move line)
+        }
+        if heading.is_empty() {
+            p.at = start
+            return .None
+        }
+    }
+    let lengths: Vec<u64> = []
+    let indices: Vec<u64> = []
+    if !dash_groups(mut p, mut lengths, mut indices) {
+        p.at = start
+        return .None
+    }
+    if headless {
+        let here = p.at
+        let line: Vec<std.text.Char> = []
+        if table_line(mut p, mut line) { heading.push(move line) }
+        p.at = here
+    }
+    let count = lengths.len()
+    // The text of each column of the heading, line by line.
+    let heads: Vec<Vec<Vec<std.text.Char>>> = []
+    for _ in 0..count { heads.push([]) }
+    for line in heading {
+        let pieces = cut_line(line, indices)
+        for i in 0..count { heads[i].push(pieces[i].clone()) }
+    }
+    let aligns: Vec<Alignment> = []
+    for i in 0..count { aligns.push(column_alignment(heads[i], lengths[i])) }
+    // Rows: lines up to a blank line, with blank lines between two rows.
+    let raw: Vec<Vec<Vec<std.text.Char>>> = []
+    loop {
+        let columns: Vec<Vec<std.text.Char>> = []
+        for _ in 0..count { columns.push([]) }
+        let lines: u64 = 0
+        while !rows_end(mut p) {
+            let line: Vec<std.text.Char> = []
+            if !table_line(mut p, mut line) { break }
+            let pieces = cut_line(line, indices)
+            for i in 0..count {
+                for c in trimmed_chars(pieces[i]) { columns[i].push(c) }
+                columns[i].push(std.text.Char(0x0a))
+            }
+            lines += 1
+        }
+        if lines == 0 { break }
+        raw.push(move columns)
+        if !blank_lines(mut p) { break }
+    }
+    let unused: Vec<u64> = []
+    let places: Vec<u64> = []
+    if raw.is_empty() || !dash_groups(mut p, mut unused, mut places) {
+        p.at = start
+        return .None
+    }
+    blank_lines(mut p)
+    // Widths, as Pandoc's `widthsFromIndices` gives them. The spaces
+    // between columns count for every column but the last.
+    let last = indices.len() - 1
+    indices[last] += 1
+    let spans: Vec<u64> = []
+    for i in 0..indices.len() { spans.push(if i == 0 { indices[0] } else { indices[i] - indices[i - 1] }) }
+    if spans.len() > 1 {
+        let x = spans[last]
+        let y = spans[last - 1]
+        if x < y && y - x <= 2 { spans[last] = y }
+    }
+    let total: u64 = 0
+    for span in spans { total += span }
+    let room = if p.columns > indices[last] { p.columns } else { indices[last] }
+    let whole: f64 = if total > room { total.to_f64() } else { room.to_f64() }
+    let widths: Vec<f64> = []
+    let sum: f64 = 0.0
+    for i in 1..spans.len() {
+        let share = spans[i].to_f64() / whole
+        sum += share
+        widths.push(share)
+    }
+    let columns: Vec<Pair<Alignment, ColWidth>> = []
+    for i in 0..count {
+        let share = if sum < 1.0 { widths[i] } else { widths[i] / sum }
+        columns.push(Pair { first: aligns[i], second: if share > 0.0 { .ColWidth { width: share } } else { .ColWidthDefault } })
+    }
+    let head: Vec<Row> = []
+    if !headless {
+        let cells: Vec<Cell> = []
+        let empty = true
+        for i in 0..count {
+            let text: Vec<std.text.Char> = []
+            for piece in heads[i] {
+                for c in trimmed_chars(piece) { text.push(c) }
+                text.push(std.text.Char(0x0a))
+            }
+            let cell = text_cell(mut p, trimmed_chars(text))
+            if !cell.blocks.items.is_empty() { empty = false }
+            cells.push(move cell)
+        }
+        if !empty { head.push(Row { values: Pair { first: no_attr(), second: move cells } }) }
+    }
+    let rows: Vec<Row> = []
+    for line in move raw {
+        let cells: Vec<Cell> = []
+        for piece in move line { cells.push(text_cell(mut p, move piece)) }
+        rows.push(Row { values: Pair { first: no_attr(), second: move cells } })
+    }
+    .Some(TableParts { columns: move columns, head: move head, rows: move rows })
+}
+
+// A table of any kind. Pandoc tries them in this order.
+priv fn any_table(mut p: Markdown) -> Option<TableParts> {
+    if pipe_table(mut p) is .Some(parts) { return .Some(move parts) }
+    if multiline_table(mut p, false) is .Some(parts) { return .Some(move parts) }
+    if simple_table(mut p, true) is .Some(parts) { return .Some(move parts) }
+    if simple_table(mut p, false) is .Some(parts) { return .Some(move parts) }
+    multiline_table(mut p, true)
 }
