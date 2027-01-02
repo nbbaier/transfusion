@@ -823,6 +823,25 @@ priv fn gn_next(notes: GnNotes, text: str, at: u64) -> Option<GnMark> {
     .None
 }
 
+// Whether a link's text and its address come from the same place in the
+// source, as in an autolink: they hold the same marks. Each reference
+// in the source has a mark of its own, so a link with a text of its
+// own holds other marks there, and its notes are read.
+priv fn gn_address_alone(notes: GnNotes, label: str, address: str) -> bool {
+    let first = 0
+    let second = 0
+    loop {
+        let one = gn_next(notes, label, first)
+        let other = gn_next(notes, address, second)
+        let .Some(left) = one else { return other is .None }
+        let .Some(right) = other else { return false }
+        if left.number != right.number { return false }
+        first = left.end
+        second = right.end
+    }
+    true
+}
+
 // The first word of the text with its marks replaced: the class of a
 // code block.
 priv fn gn_word(notes: GnNotes, text: str) -> str {
@@ -887,7 +906,7 @@ priv fn gn_inlines(notes: GnNotes, move content: Inlines) -> Inlines {
                 // A link made of an address alone keeps the text as it
                 // was written.
                 if link.third.first.contains(notes.mark) && link.second.items.len() == 1 {
-                    if link.second.items[0] is .Str { text: label } {
+                    if link.second.items[0] is .Str { text: label } && gn_address_alone(notes, label, link.third.first) {
                         let address = gn_restore(notes, link.third.first)
                         items.push(.Link { content: Triple { first: move link.first, second: Inlines { items: [.Str { text: gn_restore(notes, label) }] }, third: Pair { first: move address, second: gn_restore(notes, link.third.second) } } })
                         continue
