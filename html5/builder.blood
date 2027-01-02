@@ -1,0 +1,1450 @@
+namespace html5
+
+/// The most elements that can be open at once. A start tag met at this depth
+/// adds its element without opening it, so its content joins its parent.
+pub const MAX_DEPTH: u64 = 512
+
+/// Build the element tree of `source` with a subset of the WHATWG tree
+/// construction rules. Scripting is disabled. `Tree.left_out` names the rules
+/// of the standard that the document needed and the builder leaves out.
+pub fn parse(source: [u8]) -> Tree {
+    let b = Builder {
+        tree: Tree { nodes: [tb_node(.Document, "", "")], public_id: "", system_id: "", quirks: false, left_out: [] },
+        open: [],
+        formatting: [],
+        mode: .Initial,
+        original: .Initial,
+        text_open: false,
+        template_modes: [],
+        head: 0,
+        form: 0,
+        skip_newline: false,
+        next_mode: .Data,
+    }
+    let tokenizer = Tokenizer.new(source)
+    while true {
+        tokenizer.allow_cdata = tb_foreign(b, tb_current(b))
+        let token = tokenizer.next()
+        let last = token is .Eof
+        let t = tb_tok(move token)
+        let tag = t.name.clone()
+        tb_token(mut b, move t)
+        if !(b.next_mode is .Data) {
+            tokenizer.switch_to(b.next_mode, tag)
+            b.next_mode = .Data
+        }
+        if last { break }
+    }
+    b.tree
+}
+
+priv struct Builder {
+    tree: Tree
+    /// The stack of open elements, as node indexes.
+    open: Vec<u64>
+    /// The list of active formatting elements. It is kept only to notice
+    /// where the standard would reopen or re-parent one.
+    formatting: Vec<u64>
+    mode: Mode
+    /// The mode to return to after raw text.
+    original: Mode
+    /// Whether the raw text element being read was opened. At `MAX_DEPTH`
+    /// it is not.
+    text_open: bool
+    template_modes: Vec<Mode>
+    /// The `head` and `form` element pointers. Zero is unset.
+    head: u64
+    form: u64
+    /// A line feed right after `<pre>`, `<listing>` or `<textarea>` is dropped.
+    skip_newline: bool
+    /// The text mode the latest start tag selects for the tokenizer.
+    next_mode: TextMode
+}
+
+@derive(Copy, Eq)
+priv enum Mode {
+    Initial, BeforeHtml, BeforeHead, InHead, InHeadNoscript, AfterHead, InBody, Text,
+    InTable, InCaption, InColumnGroup, InTableBody, InRow, InCell, AfterBody, AfterAfterBody
+}
+
+@derive(Copy, Eq)
+priv enum TokKind { Doctype, Start, End, Comment, Instruction, Text, Eof }
+
+/// A token laid flat, so that a rule can rewrite it before it is reprocessed.
+priv struct Tok {
+    kind: TokKind
+    name: str
+    attrs: Vec<Attribute>
+    self_closing: bool
+    text: str
+    public_id: Option<str>
+    system_id: Option<str>
+    force_quirks: bool
+}
+
+priv fn tb_tok(move token: Token) -> Tok {
+    let t = Tok { kind: .Eof, name: "", attrs: [], self_closing: false, text: "", public_id: .None, system_id: .None, force_quirks: false }
+    match token {
+        .Doctype { name, public_id, system_id, force_quirks } => {
+            t.kind = .Doctype
+            t.name = name ?? ""
+            t.public_id = public_id.clone()
+            t.system_id = system_id.clone()
+            t.force_quirks = force_quirks
+        }
+        .StartTag { name, attrs, self_closing } => {
+            t.kind = .Start
+            t.name = name.clone()
+            t.attrs = attrs.clone()
+            t.self_closing = self_closing
+        }
+        .EndTag { name } => {
+            t.kind = .End
+            t.name = name.clone()
+        }
+        .Comment { text } => {
+            t.kind = .Comment
+            t.text = text.clone()
+        }
+        .ProcessingInstruction { target, data } => {
+            t.kind = .Instruction
+            t.name = target.clone()
+            t.text = data.clone()
+        }
+        .Text { text } => {
+            t.kind = .Text
+            t.text = text.clone()
+        }
+        .Eof => (),
+    }
+    t
+}
+
+priv fn tb_node(kind: NodeKind, name: str, text: str) -> Node {
+    Node { kind: kind, name: name.clone(), text: text.clone(), attrs: [], ns: .Html, parent: 0, children: [] }
+}
+
+/// Prepare a token and hand it to the current insertion mode. Text outside
+/// raw text loses NUL, and its leading white space is judged on its own in
+/// the modes that tell white space from other text.
+priv fn tb_token(mut b: Builder, move t: Tok) {
+    let skip = b.skip_newline
+    b.skip_newline = false
+    if !(t.kind is .Text) {
+        tb_dispatch(mut b, move t)
+        return
+    }
+    if skip && t.text.starts_with("\n") { t.text = t.text[1..].clone() }
+    if !(b.mode is .Text) && t.text.contains("\0") {
+        t.text = t.text.replace("\0", if tb_in_foreign(b, t) { "\u{fffd}" } else { "" })
+    }
+    if t.text.is_empty() { return }
+    let blank = tb_blank_prefix(t.text)
+    if blank > 0 && blank < t.text.len() && tb_splits_space(b) {
+        let rest = t.text[blank..].clone()
+        t.text = t.text[0..blank].clone()
+        tb_dispatch(mut b, move t)
+        let after = Tok { kind: .Text, name: "", attrs: [], self_closing: false, text: move rest, public_id: .None, system_id: .None, force_quirks: false }
+        tb_dispatch(mut b, move after)
+        return
+    }
+    tb_dispatch(mut b, move t)
+}
+
+priv fn tb_splits_space(b: Builder) -> bool {
+    if tb_foreign(b, tb_current(b)) { return false }
+    b.mode is .Initial | .BeforeHtml | .BeforeHead | .InHead | .InHeadNoscript | .AfterHead | .InColumnGroup | .AfterBody | .AfterAfterBody
+}
+
+/// The length of the white space that starts `text`.
+priv fn tb_blank_prefix(text: str) -> u64 {
+    let at: u64 = 0
+    while at < text.len() && tk_space(text.byte(at)) { at += 1 }
+    at
+}
+
+priv fn tb_blank(t: Tok) -> bool {
+    t.kind is .Text && tb_blank_prefix(t.text) == t.text.len()
+}
+
+/// Run the rules for the token until one consumes it. A rule returns true to
+/// have the token processed again, after changing the mode, the stack or the
+/// token. The standard bounds these rounds. The count guards against a fault.
+priv fn tb_dispatch(mut b: Builder, move t: Tok) {
+    let rounds = b.open.len() + 64
+    while rounds > 0 {
+        rounds -= 1
+        let again = if tb_in_foreign(b, t) { tb_foreign_content(mut b, mut t) } else { tb_mode(mut b, mut t) }
+        if !again { return }
+    }
+}
+
+priv fn tb_mode(mut b: Builder, mut t: Tok) -> bool {
+    match b.mode {
+        .Initial => tb_initial(mut b, mut t),
+        .BeforeHtml => tb_before_html(mut b, mut t),
+        .BeforeHead => tb_before_head(mut b, mut t),
+        .InHead => tb_in_head(mut b, mut t),
+        .InHeadNoscript => tb_in_head_noscript(mut b, mut t),
+        .AfterHead => tb_after_head(mut b, mut t),
+        .InBody => tb_in_body(mut b, mut t),
+        .Text => tb_text(mut b, mut t),
+        .InTable => tb_in_table(mut b, mut t),
+        .InCaption => tb_in_caption(mut b, mut t),
+        .InColumnGroup => tb_in_column_group(mut b, mut t),
+        .InTableBody => tb_in_table_body(mut b, mut t),
+        .InRow => tb_in_row(mut b, mut t),
+        .InCell => tb_in_cell(mut b, mut t),
+        .AfterBody => tb_after_body(mut b, mut t),
+        .AfterAfterBody => tb_after_after_body(mut b, mut t),
+    }
+}
+
+// Nodes and the stack of open elements.
+
+priv fn tb_current(b: Builder) -> u64 {
+    if b.open.is_empty() { 0 } else { b.open[b.open.len() - 1] }
+}
+
+/// Whether node `id` is an HTML element named `name`.
+priv fn tb_is(b: Builder, id: u64, name: str) -> bool {
+    let node = b.tree.nodes[id]
+    node.kind is .Element && node.ns is .Html && node.name == name
+}
+
+priv fn tb_is_any(b: Builder, id: u64, names: [str]) -> bool {
+    let node = b.tree.nodes[id]
+    node.kind is .Element && node.ns is .Html && tb_any(node.name, names)
+}
+
+priv fn tb_any(name: str, names: [str]) -> bool {
+    for candidate in names {
+        if candidate == name { return true }
+    }
+    false
+}
+
+priv fn tb_start(t: Tok, name: str) -> bool {
+    t.kind is .Start && t.name == name
+}
+
+priv fn tb_end(t: Tok, name: str) -> bool {
+    t.kind is .End && t.name == name
+}
+
+priv fn tb_start_any(t: Tok, names: [str]) -> bool {
+    t.kind is .Start && tb_any(t.name, names)
+}
+
+priv fn tb_end_any(t: Tok, names: [str]) -> bool {
+    t.kind is .End && tb_any(t.name, names)
+}
+
+priv fn tb_note(mut b: Builder, rule: Rule) {
+    if !b.tree.left_out.contains(rule) { b.tree.left_out.push(rule) }
+}
+
+priv fn tb_append(mut b: Builder, parent: u64, move node: Node) -> u64 {
+    let id = b.tree.nodes.len()
+    node.parent = parent
+    b.tree.nodes.push(move node)
+    b.tree.nodes[parent].children.push(id)
+    id
+}
+
+/// Add an element under the current node and open it. At `MAX_DEPTH` it is
+/// added and left closed.
+priv fn tb_insert(mut b: Builder, name: str, attrs: Vec<Attribute>, ns: Namespace) -> u64 {
+    let node = tb_node(.Element, name, "")
+    node.attrs = attrs.clone()
+    node.ns = ns
+    let id = tb_append(mut b, tb_current(b), move node)
+    if b.open.len() < MAX_DEPTH { b.open.push(id) } else { tb_note(mut b, .DepthLimit) }
+    id
+}
+
+priv fn tb_insert_html(mut b: Builder, t: Tok) -> u64 {
+    tb_insert(mut b, t.name, t.attrs, .Html)
+}
+
+/// Add an element that holds nothing, such as `br`.
+priv fn tb_insert_void(mut b: Builder, t: Tok) {
+    let before = b.open.len()
+    tb_insert_html(mut b, t)
+    b.open.truncate(before)
+}
+
+priv fn tb_insert_named(mut b: Builder, name: str) -> u64 {
+    tb_insert(mut b, name, [], .Html)
+}
+
+/// Add text under the current node, joining a text node that ends it.
+priv fn tb_insert_text(mut b: Builder, text: str) {
+    let parent = tb_current(b)
+    let count = b.tree.nodes[parent].children.len()
+    if count > 0 {
+        let last = b.tree.nodes[parent].children[count - 1]
+        if b.tree.nodes[last].kind is .Text {
+            b.tree.nodes[last].text.push(text)
+            return
+        }
+    }
+    let _ = tb_append(mut b, parent, tb_node(.Text, "", text))
+}
+
+/// Add a comment or a processing instruction under `parent`.
+priv fn tb_insert_note(mut b: Builder, t: Tok, parent: u64) {
+    let kind: NodeKind = if t.kind is .Comment { .Comment } else { .ProcessingInstruction }
+    let _ = tb_append(mut b, parent, tb_node(kind, t.name, t.text))
+}
+
+priv fn tb_is_note(t: Tok) -> bool {
+    t.kind is .Comment | .Instruction
+}
+
+priv fn tb_pop(mut b: Builder) {
+    if !b.open.is_empty() { b.open.truncate(b.open.len() - 1) }
+}
+
+/// Close elements up to and including the nearest open `name`.
+priv fn tb_pop_until(mut b: Builder, name: str) {
+    // At `MAX_DEPTH` the element may never have been opened. Closing it
+    // must not close everything else.
+    if !tb_on_stack(b, name) { return }
+    while !b.open.is_empty() {
+        let found = tb_is(b, tb_current(b), name)
+        tb_pop(mut b)
+        if found { return }
+    }
+}
+
+priv fn tb_pop_until_any(mut b: Builder, names: [str]) {
+    let found = false
+    for id in b.open {
+        if tb_is_any(b, id, names) { found = true }
+    }
+    if !found { return }
+    while !b.open.is_empty() {
+        let found = tb_is_any(b, tb_current(b), names)
+        tb_pop(mut b)
+        if found { return }
+    }
+}
+
+/// Close elements until the current node is one of `names`.
+priv fn tb_clear_to(mut b: Builder, names: [str]) {
+    // At `MAX_DEPTH` the table or its part may never have been opened.
+    // Then nothing is closed, so that `body` stays open.
+    let found = false
+    for id in b.open {
+        if tb_is_any(b, id, names) && !tb_is(b, id, "html") { found = true }
+    }
+    if !found { return }
+    while b.open.len() > 1 && !tb_is_any(b, tb_current(b), names) { tb_pop(mut b) }
+}
+
+priv fn tb_on_stack(b: Builder, name: str) -> bool {
+    for id in b.open {
+        if tb_is(b, id, name) { return true }
+    }
+    false
+}
+
+/// Add the attributes of a repeated `<html>` or `<body>` that the element lacks.
+priv fn tb_merge_attrs(mut b: Builder, id: u64, attrs: Vec<Attribute>) {
+    for attr in attrs {
+        let known = false
+        for existing in b.tree.nodes[id].attrs {
+            if existing.name == attr.name { known = true }
+        }
+        if !known { b.tree.nodes[id].attrs.push(attr.clone()) }
+    }
+}
+
+// Scopes.
+
+@derive(Copy, Eq)
+priv enum Scope { Plain, ListItem, Button, Table }
+
+priv const TB_SCOPE: [str; 10] = ["applet", "caption", "html", "table", "td", "th", "marquee", "object", "select", "template"]
+priv const TB_TABLE_SCOPE: [str; 3] = ["html", "table", "template"]
+priv const TB_LIST_SCOPE: [str; 2] = ["ol", "ul"]
+priv const TB_MATH_TEXT: [str; 5] = ["mi", "mo", "mn", "ms", "mtext"]
+priv const TB_SVG_HTML: [str; 3] = ["foreignobject", "desc", "title"]
+
+/// Whether `id` ends the search for an element in `scope`.
+priv fn tb_scope_edge(b: Builder, id: u64, scope: Scope) -> bool {
+    let node = b.tree.nodes[id]
+    if scope is .Table { return node.ns is .Html && tb_any(node.name, TB_TABLE_SCOPE) }
+    match node.ns {
+        .Html => tb_any(node.name, TB_SCOPE) || (scope is .ListItem && tb_any(node.name, TB_LIST_SCOPE)) || (scope is .Button && node.name == "button"),
+        .MathMl => tb_any(node.name, TB_MATH_TEXT) || node.name == "annotation-xml",
+        .Svg => tb_any(node.name, TB_SVG_HTML),
+    }
+}
+
+priv fn tb_in_scope(b: Builder, name: str, scope: Scope) -> bool {
+    let i = b.open.len()
+    while i > 0 {
+        i -= 1
+        if tb_is(b, b.open[i], name) { return true }
+        if tb_scope_edge(b, b.open[i], scope) { return false }
+    }
+    false
+}
+
+priv fn tb_in_scope_any(b: Builder, names: [str], scope: Scope) -> bool {
+    let i = b.open.len()
+    while i > 0 {
+        i -= 1
+        if tb_is_any(b, b.open[i], names) { return true }
+        if tb_scope_edge(b, b.open[i], scope) { return false }
+    }
+    false
+}
+
+priv fn tb_node_in_scope(b: Builder, id: u64) -> bool {
+    let i = b.open.len()
+    while i > 0 {
+        i -= 1
+        if b.open[i] == id { return true }
+        if tb_scope_edge(b, b.open[i], .Plain) { return false }
+    }
+    false
+}
+
+priv const TB_IMPLIED: [str; 10] = ["dd", "dt", "li", "optgroup", "option", "p", "rb", "rp", "rt", "rtc"]
+
+/// Generate implied end tags, except for `except`.
+priv fn tb_implied(mut b: Builder, except: str) {
+    while !b.open.is_empty() {
+        let id = tb_current(b)
+        if !tb_is_any(b, id, TB_IMPLIED) || tb_is(b, id, except) { return }
+        tb_pop(mut b)
+    }
+}
+
+priv fn tb_close_p(mut b: Builder) {
+    tb_implied(mut b, "p")
+    tb_pop_until(mut b, "p")
+}
+
+priv fn tb_close_p_in_button_scope(mut b: Builder) {
+    if tb_in_scope(b, "p", .Button) { tb_close_p(mut b) }
+}
+
+priv const TB_SPECIAL: [str; 84] = [
+    "address", "applet", "area", "article", "aside", "base", "basefont", "bgsound", "blockquote", "body", "br", "button",
+    "caption", "center", "col", "colgroup", "dd", "details", "dir", "div", "dl", "dt", "embed", "fieldset", "figcaption",
+    "figure", "footer", "form", "frame", "frameset", "h1", "h2", "h3", "h4", "h5", "h6", "head", "header", "hgroup", "hr",
+    "html", "iframe", "img", "input", "keygen", "li", "link", "listing", "main", "marquee", "menu", "meta", "nav",
+    "noembed", "noframes", "noscript", "object", "ol", "p", "param", "plaintext", "pre", "script", "search", "section",
+    "select", "source", "style", "summary", "table", "tbody", "td", "template", "textarea", "tfoot", "th", "thead",
+    "title", "tr", "track", "ul", "wbr", "xmp", "dialog",
+]
+
+/// Whether `id` is in the standard's special category.
+priv fn tb_special(b: Builder, id: u64) -> bool {
+    let node = b.tree.nodes[id]
+    match node.ns {
+        // `dialog` is not special in the standard. It is last in the table to keep the count plain.
+        .Html => node.name != "dialog" && tb_any(node.name, TB_SPECIAL),
+        .MathMl => tb_any(node.name, TB_MATH_TEXT) || node.name == "annotation-xml",
+        .Svg => tb_any(node.name, TB_SVG_HTML),
+    }
+}
+
+// The list of active formatting elements.
+
+priv const TB_MARKER: u64 = 0
+
+priv fn tb_formatting_mark(mut b: Builder) {
+    b.formatting.push(TB_MARKER)
+}
+
+priv fn tb_formatting_clear(mut b: Builder) {
+    while !b.formatting.is_empty() {
+        let last = b.formatting[b.formatting.len() - 1]
+        b.formatting.truncate(b.formatting.len() - 1)
+        if last == TB_MARKER { return }
+    }
+}
+
+/// Where the standard reconstructs the active formatting elements. An entry
+/// that is no longer open would be opened again here. The builder leaves it
+/// closed and records that.
+priv fn tb_reconstruct(mut b: Builder) {
+    if b.formatting.is_empty() { return }
+    let last = b.formatting[b.formatting.len() - 1]
+    if last != TB_MARKER && !b.open.contains(last) { tb_note(mut b, .Reconstruction) }
+}
+
+/// The latest active formatting element named `name` after the last marker.
+priv fn tb_formatting_find(b: Builder, name: str) -> Option<u64> {
+    let i = b.formatting.len()
+    while i > 0 {
+        i -= 1
+        if b.formatting[i] == TB_MARKER { return .None }
+        if tb_is(b, b.formatting[i], name) { return .Some(i) }
+    }
+    .None
+}
+
+/// Close the formatting element at `entry` of the list, if it is open and in
+/// scope. The standard runs the adoption agency algorithm here. When no
+/// special element is open inside the formatting element, both only close it.
+/// Otherwise the standard re-parents that content, and the builder closes
+/// the formatting element with everything open inside it.
+priv fn tb_close_formatting(mut b: Builder, entry: u64) {
+    let id = b.formatting[entry]
+    if !b.open.contains(id) {
+        let _ = b.formatting.remove(entry) ?? 0
+        return
+    }
+    if !tb_node_in_scope(b, id) { return }
+    let _ = b.formatting.remove(entry) ?? 0
+    let i = b.open.len()
+    while i > 0 && b.open[i - 1] != id {
+        i -= 1
+        if tb_special(b, b.open[i]) { tb_note(mut b, .AdoptionAgency) }
+    }
+    if i > 0 { b.open.truncate(i - 1) }
+}
+
+priv fn tb_remove_open(mut b: Builder, id: u64) {
+    for i in 0..b.open.len() {
+        if b.open[i] == id {
+            let _ = b.open.remove(i) ?? 0
+            return
+        }
+    }
+}
+
+priv fn tb_remove_formatting(mut b: Builder, id: u64) {
+    for i in 0..b.formatting.len() {
+        if b.formatting[i] == id {
+            let _ = b.formatting.remove(i) ?? 0
+            return
+        }
+    }
+}
+
+// Before the body.
+
+priv fn tb_initial(mut b: Builder, mut t: Tok) -> bool {
+    if tb_blank(t) { return false }
+    if tb_is_note(t) {
+        tb_insert_note(mut b, t, 0)
+        return false
+    }
+    if t.kind is .Doctype {
+        tb_append(mut b, 0, tb_node(.Doctype, t.name, ""))
+        b.tree.public_id = (t.public_id ?? "").clone()
+        b.tree.system_id = (t.system_id ?? "").clone()
+        b.tree.quirks = quirks_doctype(t)
+        b.mode = .BeforeHtml
+        return false
+    }
+    b.tree.quirks = true
+    b.mode = .BeforeHtml
+    true
+}
+
+priv const TB_HEAD_BODY_HTML_BR: [str; 4] = ["head", "body", "html", "br"]
+priv const TB_BODY_HTML_BR: [str; 3] = ["body", "html", "br"]
+
+priv fn tb_before_html(mut b: Builder, mut t: Tok) -> bool {
+    if t.kind is .Doctype || tb_blank(t) { return false }
+    if tb_is_note(t) {
+        tb_insert_note(mut b, t, 0)
+        return false
+    }
+    b.mode = .BeforeHead
+    if tb_start(t, "html") {
+        tb_insert_html(mut b, t)
+        return false
+    }
+    if t.kind is .End && !tb_any(t.name, TB_HEAD_BODY_HTML_BR) {
+        b.mode = .BeforeHtml
+        return false
+    }
+    tb_insert_named(mut b, "html")
+    true
+}
+
+priv fn tb_before_head(mut b: Builder, mut t: Tok) -> bool {
+    if t.kind is .Doctype || tb_blank(t) { return false }
+    if tb_is_note(t) {
+        tb_insert_note(mut b, t, tb_current(b))
+        return false
+    }
+    if tb_start(t, "html") { return tb_in_body(mut b, mut t) }
+    if tb_start(t, "head") {
+        b.head = tb_insert_html(mut b, t)
+        b.mode = .InHead
+        return false
+    }
+    if t.kind is .End && !tb_any(t.name, TB_HEAD_BODY_HTML_BR) { return false }
+    b.head = tb_insert_named(mut b, "head")
+    b.mode = .InHead
+    true
+}
+
+priv const TB_HEAD_VOID: [str; 5] = ["base", "basefont", "bgsound", "link", "meta"]
+priv const TB_HEAD_RAW: [str; 2] = ["noframes", "style"]
+
+/// Open a raw text or RCDATA element and read its content as text.
+priv fn tb_raw_text(mut b: Builder, t: Tok, mode: TextMode) {
+    let before = b.open.len()
+    tb_insert_html(mut b, t)
+    b.text_open = b.open.len() > before
+    b.next_mode = mode
+    b.original = b.mode
+    b.mode = .Text
+}
+
+priv fn tb_in_head(mut b: Builder, mut t: Tok) -> bool {
+    if tb_blank(t) {
+        tb_insert_text(mut b, t.text)
+        return false
+    }
+    if tb_is_note(t) {
+        tb_insert_note(mut b, t, tb_current(b))
+        return false
+    }
+    if t.kind is .Doctype { return false }
+    if tb_start(t, "html") { return tb_in_body(mut b, mut t) }
+    if tb_start_any(t, TB_HEAD_VOID) {
+        tb_insert_void(mut b, t)
+        return false
+    }
+    if tb_start(t, "title") {
+        tb_raw_text(mut b, t, .Rcdata)
+        return false
+    }
+    if tb_start(t, "noscript") {
+        tb_insert_html(mut b, t)
+        b.mode = .InHeadNoscript
+        return false
+    }
+    if tb_start_any(t, TB_HEAD_RAW) {
+        tb_raw_text(mut b, t, .Rawtext)
+        return false
+    }
+    if tb_start(t, "script") {
+        tb_raw_text(mut b, t, .ScriptData)
+        return false
+    }
+    if tb_end(t, "head") {
+        tb_pop(mut b)
+        b.mode = .AfterHead
+        return false
+    }
+    if tb_start(t, "template") {
+        // The standard parses the content into a separate fragment. Here it
+        // becomes children, read with the rules for the body.
+        tb_note(mut b, .Template)
+        tb_insert_html(mut b, t)
+        tb_formatting_mark(mut b)
+        b.template_modes.push(b.mode)
+        b.mode = .InBody
+        return false
+    }
+    if tb_end(t, "template") {
+        if !tb_on_stack(b, "template") { return false }
+        tb_pop_until(mut b, "template")
+        tb_formatting_clear(mut b)
+        b.mode = b.template_modes.pop() ?? .InBody
+        return false
+    }
+    if tb_start(t, "head") || (t.kind is .End && !tb_any(t.name, TB_BODY_HTML_BR)) { return false }
+    tb_pop(mut b)
+    b.mode = .AfterHead
+    true
+}
+
+priv const TB_NOSCRIPT_HEAD: [str; 6] = ["basefont", "bgsound", "link", "meta", "noframes", "style"]
+priv const TB_HEAD_NOSCRIPT: [str; 2] = ["head", "noscript"]
+
+priv fn tb_in_head_noscript(mut b: Builder, mut t: Tok) -> bool {
+    if t.kind is .Doctype { return false }
+    if tb_start(t, "html") { return tb_in_body(mut b, mut t) }
+    if tb_end(t, "noscript") {
+        tb_pop(mut b)
+        b.mode = .InHead
+        return false
+    }
+    if tb_blank(t) || tb_is_note(t) || tb_start_any(t, TB_NOSCRIPT_HEAD) { return tb_in_head(mut b, mut t) }
+    if tb_start_any(t, TB_HEAD_NOSCRIPT) || (t.kind is .End && t.name != "br") { return false }
+    tb_pop(mut b)
+    b.mode = .InHead
+    true
+}
+
+priv const TB_HEAD_TAGS: [str; 10] = ["base", "basefont", "bgsound", "link", "meta", "noframes", "script", "style", "template", "title"]
+
+priv fn tb_after_head(mut b: Builder, mut t: Tok) -> bool {
+    if tb_blank(t) {
+        tb_insert_text(mut b, t.text)
+        return false
+    }
+    if tb_is_note(t) {
+        tb_insert_note(mut b, t, tb_current(b))
+        return false
+    }
+    if t.kind is .Doctype { return false }
+    if tb_start(t, "html") { return tb_in_body(mut b, mut t) }
+    if tb_start(t, "body") {
+        tb_insert_html(mut b, t)
+        b.mode = .InBody
+        return false
+    }
+    if tb_start_any(t, TB_HEAD_TAGS) {
+        // These belong in the head, which is reopened for them.
+        let head = b.head
+        b.open.push(head)
+        tb_in_head(mut b, mut t)
+        tb_remove_open(mut b, head)
+        return false
+    }
+    if tb_end(t, "template") { return tb_in_head(mut b, mut t) }
+    if tb_start(t, "head") || (t.kind is .End && !tb_any(t.name, TB_BODY_HTML_BR)) { return false }
+    // A frameset would replace the body. Frames are left out, so a body is implied.
+    if tb_start(t, "frameset") { tb_note(mut b, .Frameset) }
+    tb_insert_named(mut b, "body")
+    b.mode = .InBody
+    true
+}
+
+/// The content of a raw text or RCDATA element.
+priv fn tb_text(mut b: Builder, mut t: Tok) -> bool {
+    if t.kind is .Text {
+        tb_insert_text(mut b, t.text)
+        return false
+    }
+    if b.text_open { tb_pop(mut b) }
+    b.mode = b.original
+    t.kind is .Eof
+}
+
+// After the body.
+
+priv fn tb_after_body(mut b: Builder, mut t: Tok) -> bool {
+    if tb_blank(t) || tb_start(t, "html") { return tb_in_body(mut b, mut t) }
+    if tb_is_note(t) {
+        tb_insert_note(mut b, t, if b.open.is_empty() { 0 } else { b.open[0] })
+        return false
+    }
+    if t.kind is .Doctype | .Eof { return false }
+    if tb_end(t, "html") {
+        b.mode = .AfterAfterBody
+        return false
+    }
+    b.mode = .InBody
+    true
+}
+
+priv fn tb_after_after_body(mut b: Builder, mut t: Tok) -> bool {
+    if tb_is_note(t) {
+        tb_insert_note(mut b, t, 0)
+        return false
+    }
+    if t.kind is .Doctype || tb_blank(t) || tb_start(t, "html") { return tb_in_body(mut b, mut t) }
+    if t.kind is .Eof { return false }
+    b.mode = .InBody
+    true
+}
+
+// The body.
+
+priv const TB_BLOCK_START: [str; 25] = [
+    "address", "article", "aside", "blockquote", "center", "details", "dialog", "dir", "div", "dl", "fieldset", "figcaption",
+    "figure", "footer", "header", "hgroup", "main", "menu", "nav", "ol", "p", "search", "section", "summary", "ul",
+]
+priv const TB_BLOCK_END: [str; 28] = [
+    "address", "article", "aside", "blockquote", "button", "center", "details", "dialog", "dir", "div", "dl", "fieldset",
+    "figcaption", "figure", "footer", "header", "hgroup", "listing", "main", "menu", "nav", "ol", "pre", "search", "section",
+    "select", "summary", "ul",
+]
+priv const TB_HEADINGS: [str; 6] = ["h1", "h2", "h3", "h4", "h5", "h6"]
+priv const TB_PRE: [str; 2] = ["pre", "listing"]
+priv const TB_DD_DT: [str; 2] = ["dd", "dt"]
+priv const TB_FORMATTING: [str; 12] = ["b", "big", "code", "em", "font", "i", "s", "small", "strike", "strong", "tt", "u"]
+priv const TB_FORMATTING_END: [str; 14] = ["a", "b", "big", "code", "em", "font", "i", "nobr", "s", "small", "strike", "strong", "tt", "u"]
+priv const TB_MARKED: [str; 3] = ["applet", "marquee", "object"]
+priv const TB_VOID: [str; 6] = ["area", "br", "embed", "img", "keygen", "wbr"]
+priv const TB_VOID_PLAIN: [str; 3] = ["param", "source", "track"]
+priv const TB_RAW: [str; 2] = ["iframe", "noembed"]
+priv const TB_RB: [str; 2] = ["rb", "rtc"]
+priv const TB_RP: [str; 2] = ["rp", "rt"]
+priv const TB_FOREIGN_ROOTS: [str; 2] = ["math", "svg"]
+priv const TB_TABLE_ONLY: [str; 11] = ["caption", "col", "colgroup", "frame", "head", "tbody", "td", "tfoot", "th", "thead", "tr"]
+priv const TB_LI_PASS: [str; 3] = ["address", "div", "p"]
+
+priv fn tb_in_body(mut b: Builder, mut t: Tok) -> bool {
+    match t.kind {
+        .Text => {
+            tb_reconstruct(mut b)
+            tb_insert_text(mut b, t.text)
+            false
+        }
+        .Comment | .Instruction => {
+            tb_insert_note(mut b, t, tb_current(b))
+            false
+        }
+        .Doctype => false,
+        .Eof => {
+            // An open template ends with the input, and what follows it is implied.
+            if !tb_on_stack(b, "template") { return false }
+            tb_pop_until(mut b, "template")
+            tb_formatting_clear(mut b)
+            b.mode = b.template_modes.pop() ?? .InBody
+            true
+        }
+        .Start => tb_body_start(mut b, mut t),
+        .End => tb_body_end(mut b, mut t),
+    }
+}
+
+priv fn tb_body_start(mut b: Builder, mut t: Tok) -> bool {
+    let name = t.name.clone()
+    if name == "html" {
+        if !tb_on_stack(b, "template") && !b.open.is_empty() { tb_merge_attrs(mut b, b.open[0], t.attrs) }
+        return false
+    }
+    if tb_any(name, TB_HEAD_TAGS) { return tb_in_head(mut b, mut t) }
+    if name == "body" {
+        if b.open.len() >= 2 && tb_is(b, b.open[1], "body") && !tb_on_stack(b, "template") { tb_merge_attrs(mut b, b.open[1], t.attrs) }
+        return false
+    }
+    if name == "frameset" {
+        // The standard replaces an empty body with the frameset. Frames are left out.
+        tb_note(mut b, .Frameset)
+        return false
+    }
+    if tb_any(name, TB_BLOCK_START) {
+        tb_close_p_in_button_scope(mut b)
+        tb_insert_html(mut b, t)
+        return false
+    }
+    if tb_any(name, TB_HEADINGS) {
+        tb_close_p_in_button_scope(mut b)
+        if tb_is_any(b, tb_current(b), TB_HEADINGS) { tb_pop(mut b) }
+        tb_insert_html(mut b, t)
+        return false
+    }
+    if tb_any(name, TB_PRE) {
+        tb_close_p_in_button_scope(mut b)
+        tb_insert_html(mut b, t)
+        b.skip_newline = true
+        return false
+    }
+    if name == "form" {
+        let in_template = tb_on_stack(b, "template")
+        if b.form != 0 && !in_template { return false }
+        tb_close_p_in_button_scope(mut b)
+        let id = tb_insert_html(mut b, t)
+        if !in_template { b.form = id }
+        return false
+    }
+    if name == "li" || tb_any(name, TB_DD_DT) {
+        tb_close_item(mut b, name == "li")
+        tb_close_p_in_button_scope(mut b)
+        tb_insert_html(mut b, t)
+        return false
+    }
+    if name == "plaintext" {
+        tb_close_p_in_button_scope(mut b)
+        tb_insert_html(mut b, t)
+        b.next_mode = .Plaintext
+        return false
+    }
+    if name == "button" {
+        if tb_in_scope(b, "button", .Plain) {
+            tb_implied(mut b, "")
+            tb_pop_until(mut b, "button")
+        }
+        tb_reconstruct(mut b)
+        tb_insert_html(mut b, t)
+        return false
+    }
+    if name == "a" || name == "nobr" || tb_any(name, TB_FORMATTING) {
+        tb_formatting_start(mut b, t)
+        return false
+    }
+    if tb_any(name, TB_MARKED) {
+        tb_reconstruct(mut b)
+        tb_insert_html(mut b, t)
+        tb_formatting_mark(mut b)
+        return false
+    }
+    if name == "table" {
+        if !b.tree.quirks { tb_close_p_in_button_scope(mut b) }
+        tb_insert_html(mut b, t)
+        b.mode = .InTable
+        return false
+    }
+    if name == "image" {
+        t.name = "img"
+        return true
+    }
+    if tb_any(name, TB_VOID) || name == "input" {
+        if name == "input" && tb_in_scope(b, "select", .Plain) { tb_pop_until(mut b, "select") }
+        tb_reconstruct(mut b)
+        tb_insert_void(mut b, t)
+        return false
+    }
+    if tb_any(name, TB_VOID_PLAIN) {
+        tb_insert_void(mut b, t)
+        return false
+    }
+    if name == "hr" {
+        tb_close_p_in_button_scope(mut b)
+        if tb_in_scope(b, "select", .Plain) { tb_implied(mut b, "") }
+        tb_insert_void(mut b, t)
+        return false
+    }
+    if name == "textarea" {
+        tb_raw_text(mut b, t, .Rcdata)
+        b.skip_newline = true
+        return false
+    }
+    if name == "xmp" {
+        tb_close_p_in_button_scope(mut b)
+        tb_reconstruct(mut b)
+        tb_raw_text(mut b, t, .Rawtext)
+        return false
+    }
+    if tb_any(name, TB_RAW) {
+        tb_raw_text(mut b, t, .Rawtext)
+        return false
+    }
+    if name == "select" {
+        if tb_in_scope(b, "select", .Plain) {
+            tb_pop_until(mut b, "select")
+            return false
+        }
+        tb_reconstruct(mut b)
+        tb_insert_html(mut b, t)
+        return false
+    }
+    if name == "option" || name == "optgroup" {
+        if tb_in_scope(b, "select", .Plain) {
+            tb_implied(mut b, if name == "option" { "optgroup" } else { "" })
+        } else if tb_is(b, tb_current(b), "option") {
+            tb_pop(mut b)
+        }
+        tb_reconstruct(mut b)
+        tb_insert_html(mut b, t)
+        return false
+    }
+    if tb_any(name, TB_RB) || tb_any(name, TB_RP) {
+        if tb_in_scope(b, "ruby", .Plain) { tb_implied(mut b, if tb_any(name, TB_RP) { "rtc" } else { "" }) }
+        tb_insert_html(mut b, t)
+        return false
+    }
+    if tb_any(name, TB_FOREIGN_ROOTS) {
+        // Foreign elements keep their lowercase names and their attributes
+        // as written. The standard restores the case of some of them.
+        tb_note(mut b, .ForeignContent)
+        tb_reconstruct(mut b)
+        let before = b.open.len()
+        tb_insert(mut b, name, t.attrs, if name == "svg" { .Svg } else { .MathMl })
+        if t.self_closing { b.open.truncate(before) }
+        return false
+    }
+    if tb_any(name, TB_TABLE_ONLY) { return false }
+    tb_reconstruct(mut b)
+    tb_insert_html(mut b, t)
+    false
+}
+
+/// A new `li`, `dd` or `dt` closes the one that is open.
+priv fn tb_close_item(mut b: Builder, list_item: bool) {
+    let i = b.open.len()
+    while i > 0 {
+        i -= 1
+        let id = b.open[i]
+        let closes = if list_item { tb_is(b, id, "li") } else { tb_is_any(b, id, TB_DD_DT) }
+        if closes {
+            let name = b.tree.nodes[id].name.clone()
+            tb_implied(mut b, name)
+            tb_pop_until(mut b, name)
+            return
+        }
+        if tb_special(b, id) && !tb_is_any(b, id, TB_LI_PASS) { return }
+    }
+}
+
+priv fn tb_formatting_start(mut b: Builder, t: Tok) {
+    if t.name == "a" {
+        if tb_formatting_find(b, "a") is .Some(entry) {
+            let id = b.formatting[entry]
+            tb_close_formatting(mut b, entry)
+            tb_remove_formatting(mut b, id)
+            tb_remove_open(mut b, id)
+        }
+    }
+    tb_reconstruct(mut b)
+    if t.name == "nobr" && tb_in_scope(b, "nobr", .Plain) {
+        if tb_formatting_find(b, "nobr") is .Some(entry) { tb_close_formatting(mut b, entry) }
+        tb_reconstruct(mut b)
+    }
+    let before = b.open.len()
+    let id = tb_insert_html(mut b, t)
+    if b.open.len() > before { b.formatting.push(id) }
+    // Entries stay in the list after their elements close. Past the bound the oldest goes.
+    if b.formatting.len() > MAX_DEPTH * 2 {
+        let _ = b.formatting.remove(0) ?? 0
+        tb_note(mut b, .DepthLimit)
+    }
+}
+
+priv fn tb_body_end(mut b: Builder, mut t: Tok) -> bool {
+    let name = t.name.clone()
+    if name == "template" { return tb_in_head(mut b, mut t) }
+    if name == "body" || name == "html" {
+        if !tb_in_scope(b, "body", .Plain) { return false }
+        b.mode = .AfterBody
+        return name == "html"
+    }
+    if tb_any(name, TB_BLOCK_END) {
+        if !tb_in_scope(b, name, .Plain) { return false }
+        tb_implied(mut b, "")
+        tb_pop_until(mut b, name)
+        return false
+    }
+    if name == "form" {
+        if tb_on_stack(b, "template") {
+            if !tb_in_scope(b, "form", .Plain) { return false }
+            tb_implied(mut b, "")
+            tb_pop_until(mut b, "form")
+            return false
+        }
+        let form = b.form
+        b.form = 0
+        if form == 0 || !tb_node_in_scope(b, form) { return false }
+        tb_implied(mut b, "")
+        tb_remove_open(mut b, form)
+        return false
+    }
+    if name == "p" {
+        if !tb_in_scope(b, "p", .Button) { tb_insert_named(mut b, "p") }
+        tb_close_p(mut b)
+        return false
+    }
+    if name == "li" {
+        if !tb_in_scope(b, "li", .ListItem) { return false }
+        tb_implied(mut b, "li")
+        tb_pop_until(mut b, "li")
+        return false
+    }
+    if tb_any(name, TB_DD_DT) {
+        if !tb_in_scope(b, name, .Plain) { return false }
+        tb_implied(mut b, name)
+        tb_pop_until(mut b, name)
+        return false
+    }
+    if tb_any(name, TB_HEADINGS) {
+        if !tb_in_scope_any(b, TB_HEADINGS, .Plain) { return false }
+        tb_implied(mut b, "")
+        tb_pop_until_any(mut b, TB_HEADINGS)
+        return false
+    }
+    if tb_any(name, TB_FORMATTING_END) {
+        let current = tb_current(b)
+        if tb_is(b, current, name) && !b.formatting.contains(current) {
+            tb_pop(mut b)
+            return false
+        }
+        if tb_formatting_find(b, name) is .Some(entry) {
+            tb_close_formatting(mut b, entry)
+            return false
+        }
+        tb_any_other_end(mut b, name)
+        return false
+    }
+    if tb_any(name, TB_MARKED) {
+        if !tb_in_scope(b, name, .Plain) { return false }
+        tb_implied(mut b, "")
+        tb_pop_until(mut b, name)
+        tb_formatting_clear(mut b)
+        return false
+    }
+    if name == "br" {
+        t.kind = .Start
+        t.attrs = []
+        return true
+    }
+    tb_any_other_end(mut b, name)
+    false
+}
+
+/// Close the nearest open element named `name`, unless a special element is
+/// open inside it. A stray end tag is ignored.
+priv fn tb_any_other_end(mut b: Builder, name: str) {
+    let i = b.open.len()
+    while i > 0 {
+        i -= 1
+        let id = b.open[i]
+        if tb_is(b, id, name) {
+            tb_implied(mut b, name)
+            if i < b.open.len() { b.open.truncate(i) }
+            return
+        }
+        if tb_special(b, id) { return }
+    }
+}
+
+// Tables.
+
+priv const TB_TABLE_CONTEXT: [str; 3] = ["table", "template", "html"]
+priv const TB_BODY_CONTEXT: [str; 5] = ["tbody", "tfoot", "thead", "template", "html"]
+priv const TB_ROW_CONTEXT: [str; 3] = ["tr", "template", "html"]
+priv const TB_TABLE_PARENTS: [str; 6] = ["table", "tbody", "template", "tfoot", "thead", "tr"]
+priv const TB_SECTIONS: [str; 3] = ["tbody", "tfoot", "thead"]
+priv const TB_CELLS: [str; 2] = ["td", "th"]
+priv const TB_CELLS_ROW: [str; 3] = ["td", "th", "tr"]
+priv const TB_TABLE_END_IGNORED: [str; 11] = ["body", "caption", "col", "colgroup", "html", "tbody", "td", "tfoot", "th", "thead", "tr"]
+priv const TB_TABLE_HEAD: [str; 3] = ["style", "script", "template"]
+priv const TB_TABLE_PARTS: [str; 9] = ["caption", "col", "colgroup", "tbody", "td", "tfoot", "th", "thead", "tr"]
+priv const TB_CAPTION_END_IGNORED: [str; 10] = ["body", "col", "colgroup", "html", "tbody", "td", "tfoot", "th", "thead", "tr"]
+priv const TB_BODY_BREAK: [str; 6] = ["caption", "col", "colgroup", "tbody", "tfoot", "thead"]
+priv const TB_BODY_END_IGNORED: [str; 8] = ["body", "caption", "col", "colgroup", "html", "td", "th", "tr"]
+priv const TB_ROW_BREAK: [str; 7] = ["caption", "col", "colgroup", "tbody", "tfoot", "thead", "tr"]
+priv const TB_ROW_END_IGNORED: [str; 7] = ["body", "caption", "col", "colgroup", "html", "td", "th"]
+priv const TB_CELL_END_IGNORED: [str; 5] = ["body", "caption", "col", "colgroup", "html"]
+priv const TB_CELL_END_CLOSING: [str; 5] = ["table", "tbody", "tfoot", "thead", "tr"]
+
+/// The mode that fits the stack, after a table or a template ends.
+priv fn tb_reset_mode(mut b: Builder) {
+    let i = b.open.len()
+    while i > 0 {
+        i -= 1
+        let name = b.tree.nodes[b.open[i]].name
+        if !(b.tree.nodes[b.open[i]].ns is .Html) { continue }
+        let mode: Option<Mode> = match name {
+            "td" | "th" => if i == 0 { .None } else { .Some(.InCell) },
+            "tr" => .Some(.InRow),
+            "tbody" | "thead" | "tfoot" => .Some(.InTableBody),
+            "caption" => .Some(.InCaption),
+            "colgroup" => .Some(.InColumnGroup),
+            "table" => .Some(.InTable),
+            "template" | "body" => .Some(.InBody),
+            "head" => if i == 0 { .None } else { .Some(.InHead) },
+            "html" => .Some(if b.head == 0 { .BeforeHead } else { .AfterHead }),
+            _ => .None,
+        }
+        if mode is .Some(found) {
+            b.mode = found
+            return
+        }
+    }
+    b.mode = .InBody
+}
+
+/// A token that a table cannot hold. The standard moves what it adds to
+/// before the table ("foster parenting"). The builder adds it where the
+/// rules for the body put it, which is inside the table.
+priv fn tb_table_other(mut b: Builder, mut t: Tok) -> bool {
+    if tb_is_any(b, tb_current(b), TB_TABLE_PARENTS) && !tb_is(b, tb_current(b), "template") {
+        let adds = t.kind is .Start || t.kind is .Text || tb_end(t, "p") || tb_end(t, "br")
+        if adds { tb_note(mut b, .FosterParenting) }
+    }
+    tb_in_body(mut b, mut t)
+}
+
+priv fn tb_in_table(mut b: Builder, mut t: Tok) -> bool {
+    if t.kind is .Text {
+        if tb_blank(t) && tb_is_any(b, tb_current(b), TB_TABLE_PARENTS) {
+            tb_insert_text(mut b, t.text)
+            return false
+        }
+        return tb_table_other(mut b, mut t)
+    }
+    if tb_is_note(t) {
+        tb_insert_note(mut b, t, tb_current(b))
+        return false
+    }
+    if t.kind is .Doctype { return false }
+    if t.kind is .Eof { return tb_in_body(mut b, mut t) }
+    let name = t.name.clone()
+    if t.kind is .Start {
+        if name == "caption" {
+            tb_clear_to(mut b, TB_TABLE_CONTEXT)
+            tb_formatting_mark(mut b)
+            tb_insert_html(mut b, t)
+            b.mode = .InCaption
+            return false
+        }
+        if name == "colgroup" || name == "col" {
+            tb_clear_to(mut b, TB_TABLE_CONTEXT)
+            if name == "col" { tb_insert_named(mut b, "colgroup") } else { tb_insert_html(mut b, t) }
+            b.mode = .InColumnGroup
+            return name == "col"
+        }
+        if tb_any(name, TB_SECTIONS) || tb_any(name, TB_CELLS_ROW) {
+            tb_clear_to(mut b, TB_TABLE_CONTEXT)
+            let implied = tb_any(name, TB_CELLS_ROW)
+            if implied { tb_insert_named(mut b, "tbody") } else { tb_insert_html(mut b, t) }
+            b.mode = .InTableBody
+            return implied
+        }
+        if name == "table" {
+            if !tb_in_scope(b, "table", .Table) { return false }
+            tb_pop_until(mut b, "table")
+            tb_reset_mode(mut b)
+            return true
+        }
+        if tb_any(name, TB_TABLE_HEAD) { return tb_in_head(mut b, mut t) }
+        if name == "input" && std.text.ascii_lower_str(tb_attr(t, "type") ?? "") == "hidden" {
+            tb_insert_void(mut b, t)
+            return false
+        }
+        if name == "form" {
+            let in_template = tb_on_stack(b, "template")
+            if b.form != 0 && !in_template { return false }
+            let before = b.open.len()
+            let id = tb_insert_html(mut b, t)
+            if !in_template { b.form = id }
+            b.open.truncate(before)
+            return false
+        }
+        return tb_table_other(mut b, mut t)
+    }
+    if name == "table" {
+        if !tb_in_scope(b, "table", .Table) { return false }
+        tb_pop_until(mut b, "table")
+        tb_reset_mode(mut b)
+        return false
+    }
+    if tb_any(name, TB_TABLE_END_IGNORED) { return false }
+    if name == "template" { return tb_in_head(mut b, mut t) }
+    tb_table_other(mut b, mut t)
+}
+
+priv fn tb_attr(t: Tok, name: str) -> Option<str> {
+    for attr in t.attrs {
+        if attr.name == name { return .Some(attr.value.clone()) }
+    }
+    .None
+}
+
+priv fn tb_in_caption(mut b: Builder, mut t: Tok) -> bool {
+    let closes = tb_end(t, "caption") || tb_end(t, "table") || tb_start_any(t, TB_TABLE_PARTS)
+    if closes {
+        if !tb_in_scope(b, "caption", .Table) { return false }
+        tb_implied(mut b, "")
+        tb_pop_until(mut b, "caption")
+        tb_formatting_clear(mut b)
+        b.mode = .InTable
+        return !tb_end(t, "caption")
+    }
+    if tb_end_any(t, TB_CAPTION_END_IGNORED) { return false }
+    tb_in_body(mut b, mut t)
+}
+
+priv fn tb_in_column_group(mut b: Builder, mut t: Tok) -> bool {
+    if tb_blank(t) {
+        tb_insert_text(mut b, t.text)
+        return false
+    }
+    if tb_is_note(t) {
+        tb_insert_note(mut b, t, tb_current(b))
+        return false
+    }
+    if t.kind is .Doctype || tb_end(t, "col") { return false }
+    if tb_start(t, "html") || t.kind is .Eof { return tb_in_body(mut b, mut t) }
+    if tb_start(t, "col") {
+        tb_insert_void(mut b, t)
+        return false
+    }
+    if tb_start(t, "template") || tb_end(t, "template") { return tb_in_head(mut b, mut t) }
+    if !tb_is(b, tb_current(b), "colgroup") { return false }
+    tb_pop(mut b)
+    b.mode = .InTable
+    !tb_end(t, "colgroup")
+}
+
+priv fn tb_in_table_body(mut b: Builder, mut t: Tok) -> bool {
+    if tb_start(t, "tr") || tb_start_any(t, TB_CELLS) {
+        tb_clear_to(mut b, TB_BODY_CONTEXT)
+        let implied = t.name != "tr"
+        if implied { tb_insert_named(mut b, "tr") } else { tb_insert_html(mut b, t) }
+        b.mode = .InRow
+        return implied
+    }
+    if tb_end_any(t, TB_SECTIONS) {
+        if !tb_in_scope(b, t.name, .Table) { return false }
+        tb_clear_to(mut b, TB_BODY_CONTEXT)
+        tb_pop(mut b)
+        b.mode = .InTable
+        return false
+    }
+    if tb_start_any(t, TB_BODY_BREAK) || tb_end(t, "table") {
+        if !tb_in_scope_any(b, TB_SECTIONS, .Table) { return false }
+        tb_clear_to(mut b, TB_BODY_CONTEXT)
+        tb_pop(mut b)
+        b.mode = .InTable
+        return true
+    }
+    if tb_end_any(t, TB_BODY_END_IGNORED) { return false }
+    tb_in_table(mut b, mut t)
+}
+
+priv fn tb_in_row(mut b: Builder, mut t: Tok) -> bool {
+    if tb_start_any(t, TB_CELLS) {
+        tb_clear_to(mut b, TB_ROW_CONTEXT)
+        tb_insert_html(mut b, t)
+        b.mode = .InCell
+        tb_formatting_mark(mut b)
+        return false
+    }
+    let section_end = tb_end_any(t, TB_SECTIONS)
+    if tb_end(t, "tr") || tb_end(t, "table") || section_end || tb_start_any(t, TB_ROW_BREAK) {
+        if section_end && !tb_in_scope(b, t.name, .Table) { return false }
+        if !tb_in_scope(b, "tr", .Table) { return false }
+        tb_clear_to(mut b, TB_ROW_CONTEXT)
+        tb_pop(mut b)
+        b.mode = .InTableBody
+        return !tb_end(t, "tr")
+    }
+    if tb_end_any(t, TB_ROW_END_IGNORED) { return false }
+    tb_in_table(mut b, mut t)
+}
+
+priv fn tb_close_cell(mut b: Builder) {
+    tb_implied(mut b, "")
+    tb_pop_until_any(mut b, TB_CELLS)
+    tb_formatting_clear(mut b)
+    b.mode = .InRow
+}
+
+priv fn tb_in_cell(mut b: Builder, mut t: Tok) -> bool {
+    if tb_end_any(t, TB_CELLS) {
+        if !tb_in_scope(b, t.name, .Table) { return false }
+        tb_implied(mut b, "")
+        tb_pop_until(mut b, t.name)
+        tb_formatting_clear(mut b)
+        b.mode = .InRow
+        return false
+    }
+    if tb_start_any(t, TB_TABLE_PARTS) {
+        if !tb_in_scope_any(b, TB_CELLS, .Table) { return false }
+        tb_close_cell(mut b)
+        return true
+    }
+    if tb_end_any(t, TB_CELL_END_IGNORED) { return false }
+    if tb_end_any(t, TB_CELL_END_CLOSING) {
+        if !tb_in_scope(b, t.name, .Table) { return false }
+        tb_close_cell(mut b)
+        return true
+    }
+    tb_in_body(mut b, mut t)
+}
+
+// Foreign content: `svg` and `math`.
+
+priv const TB_BREAKOUT: [str; 44] = [
+    "b", "big", "blockquote", "body", "br", "center", "code", "dd", "div", "dl", "dt", "em", "embed", "h1", "h2", "h3", "h4",
+    "h5", "h6", "head", "hr", "i", "img", "li", "listing", "menu", "meta", "nobr", "ol", "p", "pre", "ruby", "s", "small",
+    "span", "strong", "strike", "sub", "sup", "table", "tt", "u", "ul", "var",
+]
+priv const TB_MATH_NOT_HTML: [str; 2] = ["mglyph", "malignmark"]
+priv const TB_FONT_ATTRS: [str; 3] = ["color", "face", "size"]
+priv const TB_BR_P: [str; 2] = ["br", "p"]
+
+priv fn tb_foreign(b: Builder, id: u64) -> bool {
+    !(b.tree.nodes[id].ns is .Html)
+}
+
+priv fn tb_math_text_point(b: Builder, id: u64) -> bool {
+    let node = b.tree.nodes[id]
+    node.ns is .MathMl && tb_any(node.name, TB_MATH_TEXT)
+}
+
+/// Whether `id` is a foreign element whose content is HTML.
+priv fn tb_html_point(b: Builder, id: u64) -> bool {
+    let node = b.tree.nodes[id]
+    if node.ns is .Svg { return tb_any(node.name, TB_SVG_HTML) }
+    if !(node.ns is .MathMl) || node.name != "annotation-xml" { return false }
+    for attr in node.attrs {
+        if attr.name == "encoding" {
+            let encoding = std.text.ascii_lower_str(attr.value)
+            return encoding == "text/html" || encoding == "application/xhtml+xml"
+        }
+    }
+    false
+}
+
+/// Whether the token is read with the rules for foreign content.
+priv fn tb_in_foreign(b: Builder, t: Tok) -> bool {
+    if b.open.is_empty() || t.kind is .Eof { return false }
+    let id = tb_current(b)
+    if !tb_foreign(b, id) { return false }
+    if tb_math_text_point(b, id) {
+        if t.kind is .Text { return false }
+        if t.kind is .Start && !tb_any(t.name, TB_MATH_NOT_HTML) { return false }
+    }
+    if b.tree.nodes[id].ns is .MathMl && b.tree.nodes[id].name == "annotation-xml" && tb_start(t, "svg") { return false }
+    if tb_html_point(b, id) && (t.kind is .Start || t.kind is .Text) { return false }
+    true
+}
+
+priv fn tb_foreign_content(mut b: Builder, mut t: Tok) -> bool {
+    match t.kind {
+        .Text => {
+            tb_insert_text(mut b, t.text)
+            false
+        }
+        .Comment | .Instruction => {
+            tb_insert_note(mut b, t, tb_current(b))
+            false
+        }
+        .Doctype | .Eof => false,
+        .Start => {
+            let breaks = tb_any(t.name, TB_BREAKOUT) || (t.name == "font" && tb_has_any_attr(t, TB_FONT_ATTRS))
+            if breaks {
+                tb_leave_foreign(mut b)
+                return true
+            }
+            let before = b.open.len()
+            tb_insert(mut b, t.name, t.attrs, b.tree.nodes[tb_current(b)].ns)
+            if t.self_closing { b.open.truncate(before) }
+            false
+        }
+        .End => {
+            if tb_any(t.name, TB_BR_P) {
+                tb_leave_foreign(mut b)
+                return true
+            }
+            let i = b.open.len()
+            while i > 1 {
+                i -= 1
+                let id = b.open[i]
+                if !tb_foreign(b, id) { return tb_mode(mut b, mut t) }
+                if b.tree.nodes[id].name == t.name {
+                    b.open.truncate(i)
+                    return false
+                }
+            }
+            false
+        }
+    }
+}
+
+priv fn tb_has_any_attr(t: Tok, names: [str]) -> bool {
+    for attr in t.attrs {
+        if tb_any(attr.name, names) { return true }
+    }
+    false
+}
+
+/// Close foreign elements until HTML content can continue.
+priv fn tb_leave_foreign(mut b: Builder) {
+    while b.open.len() > 1 {
+        let id = tb_current(b)
+        if !tb_foreign(b, id) || tb_math_text_point(b, id) || tb_html_point(b, id) { return }
+        tb_pop(mut b)
+    }
+}

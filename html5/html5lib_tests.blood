@@ -1,8 +1,8 @@
 namespace html5
 
-/// Where `blood test` finds the stored html5lib tests: from the workspace
+/// Where `blood test` finds the stored tests: from the workspace
 /// root or from this package.
-priv const H5_ROOTS: [str; 2] = ["html5/tests/html5lib/", "tests/html5lib/"]
+priv const H5_ROOTS: [str; 2] = ["html5/tests/", "tests/"]
 
 priv const H5_TOKENIZER_FILES: [str; 14] = [
     "contentModelFlags.test", "domjs.test", "entities.test", "escapeFlag.test", "namedEntities.test",
@@ -158,13 +158,13 @@ priv fn h5_passes(case: std.json.Value) -> bool {
 
 test "the html5lib tokenizer tests pass or are listed" {
     provide { std.sys.Host } {
-        let listed = h5_listed("tokenizer-not-passing.tsv")?
+        let listed = h5_listed("html5lib/tokenizer-not-passing.tsv")?
         let ran: u64 = 0
         let unlisted = ""
         let stale = ""
         for file in H5_TOKENIZER_FILES {
             if listed.contains("$file\t*") { continue }
-            let suite = std.json.Value.parse_bytes(h5_read("tokenizer/$file")?)?
+            let suite = std.json.Value.parse_bytes(h5_read("html5lib/tokenizer/$file")?)?
             let tests = suite.get("tests")?
             for i in 0..tests.len() {
                 let case = tests.at(i)?
