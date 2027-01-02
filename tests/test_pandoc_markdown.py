@@ -29,9 +29,19 @@ def blocks(text):
     return json.loads(result.stdout)["blocks"]
 
 
+def nested_grid(depth):
+    text = "+---+\n| a |\n+---+\n"
+    for _ in range(depth):
+        lines = text.rstrip("\n").split("\n")
+        width = max(len(line) for line in lines)
+        border = "+" + "-" * (width + 2) + "+\n"
+        text = border + "".join("| " + line.ljust(width) + " |\n" for line in lines) + border
+    return text
+
+
 class PandocMarkdown(unittest.TestCase):
     def test_stored_documents(self):
-        self.assertGreaterEqual(len(sources()), 37)
+        self.assertGreaterEqual(len(sources()), 38)
         for source in sources():
             with self.subTest(source=source.name):
                 result = subprocess.run([CLI, "-f", "markdown", "-t", "json", str(source)], capture_output=True)
@@ -479,6 +489,57 @@ class PandocMarkdown(unittest.TestCase):
         # A multiline table needs its last line of dashes.
         self.assertNotIn("Table", [block["t"] for block in blocks("-------\na   b\n\n3   4\n\ntext\n")])
 
+    def test_grid_tables(self):
+        word = lambda text: {"t": "Str", "c": text}
+        none = ["", [], []]
+        cell = lambda blocks, rows=1, columns=1: [none, {"t": "AlignDefault"}, rows, columns, blocks]
+        plain = lambda text: [{"t": "Plain", "c": [word(text)]}]
+        table = blocks("+---+----+\n| a | b  |\n+===+====+\n| 1 | 2  |\n+---+----+\n")[0]
+        self.assertEqual(table["t"], "Table")
+        self.assertEqual(table["c"][2], [[{"t": "AlignDefault"}, {"t": "ColWidth", "c": 4 / 72}], [{"t": "AlignDefault"}, {"t": "ColWidth", "c": 5 / 72}]])
+        self.assertEqual(table["c"][3][1], [[none, [cell(plain("a")), cell(plain("b"))]]])
+        self.assertEqual(table["c"][4][0][3], [[none, [cell(plain("1")), cell(plain("2"))]]])
+        # Colons align, in the `=` border or else in the first line.
+        aligned = lambda text: [column[0]["t"] for column in blocks(text)[0]["c"][2]]
+        self.assertEqual(aligned("+---+---+---+\n| a | b | c |\n+:==+==:+:=:+\n| 1 | 2 | 3 |\n+---+---+---+\n"), ["AlignLeft", "AlignRight", "AlignCenter"])
+        self.assertEqual(aligned("+:--+--:+\n| a | b |\n+---+---+\n"), ["AlignLeft", "AlignRight"])
+        # A footer stands between two `=` borders at the end.
+        footed = blocks("+---+\n| h |\n+===+\n| b |\n+===+\n| f |\n+===+\n")[0]
+        self.assertEqual(footed["c"][5][1], [[none, [cell(plain("f"))]]])
+        self.assertEqual(footed["c"][4][0][3], [[none, [cell(plain("b"))]]])
+        # Cells span columns and rows.
+        spanned = blocks("+---+---+\n| a     |\n+---+---+\n| b | c |\n+   +---+\n|   | d |\n+---+---+\n")[0]["c"][4][0][3]
+        self.assertEqual(spanned[0][1], [cell(plain("a"), 1, 2)])
+        self.assertEqual(spanned[1][1], [cell(plain("b"), 2, 1), cell(plain("c"))])
+        self.assertEqual(spanned[2][1], [cell(plain("d"))])
+        # Blocks in a cell, and then every cell holds paragraphs.
+        blocky = blocks("+-----+-----+\n| - a | b   |\n| - c |     |\n+-----+-----+\n")[0]["c"][4][0][3][0][1]
+        self.assertEqual(blocky[0][4][0]["t"], "BulletList")
+        self.assertEqual(blocky[1][4][0]["t"], "Para")
+        nested = blocks("+-------+\n| +---+ |\n| | a | |\n| +---+ |\n+-------+\n")[0]["c"][4][0][3][0][1][0][4][0]
+        self.assertEqual(nested["t"], "Table")
+        # `--columns` sets the line that the widths are shares of.
+        narrow = json.loads(read("+---+----+\n| a | b  |\n+---+----+\n", "--columns=20").stdout)["blocks"][0]
+        self.assertEqual([column[1]["c"] for column in narrow["c"][2]], [4 / 20, 5 / 20])
+        # The last column may lack its border, and an indent is allowed.
+        self.assertEqual(blocks("+---+---+\n| a | long text\n+---+---+\n")[0]["t"], "Table")
+        self.assertEqual(blocks("  +---+\n  | a |\n  +---+\n")[0]["t"], "Table")
+        for text in ("+---+\n| a |\n", "+---+\ntext\n", "    +---+\n    | a |\n    +---+\n", "text\n+---+\n| a |\n+---+\n"):
+            with self.subTest(text=text):
+                self.assertNotIn("Table", [block["t"] for block in blocks(text)])
+
+    def test_broken_grid_tables_are_read(self):
+        # Pandoc stops with an error on these.
+        for text in ("+---+\n| a |\n+====\n", "+---+\n| a |\n+===:\n", "+---+\n|\u0301\n| a |\n+---+\n"):
+            with self.subTest(text=text):
+                self.assertEqual(read(text).returncode, 0)
+
+    def test_a_table_that_is_looked_for_leaves_no_trace(self):
+        # The caption is tried as a definition first. The heading in the
+        # cell must get its identifier once.
+        document = blocks("Term\n\n: cap\n\n+---+\n| # |\n+---+\n")
+        self.assertEqual(document[1]["c"][4][0][3][0][1][0][4][0]["c"][1][0], "section")
+
     def test_table_captions(self):
         word = lambda text: {"t": "Str", "c": text}
         text = "| a |\n|---|\n| 1 |\n"
@@ -669,6 +730,16 @@ class PandocMarkdown(unittest.TestCase):
             "backticks in a row": "| " + "`a " * 20000 + "|\n|---|\n",
             "tags in a row": "| " + "<a " * 20000 + "|\n|---|\n",
             "code open over rows": "| `a |\n|---|\n" + "| b |\n" * 30000,
+            "a long grid table": "+---+---+---+\n" + "| a | a | a |\n+---+---+---+\n" * 20000,
+            "a wide grid table": "+" + "---+" * 3000 + "\n" + ("|" + " a |" * 3000 + "\n+" + "---+" * 3000 + "\n") * 20,
+            "many grid tables": "+---+---+\n| a | a |\n+---+---+\n\n" * 10000,
+            "a grid of corners": ("+" * 300 + "\n") * 300,
+            "borders with no cells": "+-+\n" + ("+" + "-+" * 200 + "\n") * 400,
+            "a grid table with no end": "+---+---+\n" + "| a | b |\n" * 30000,
+            "a grid table with one long line": "+---+\n| " + "a" * 20000 + "\n" + "| a |\n" * 20000 + "+---+\n",
+            "grid tables in grid tables": nested_grid(120),
+            "grid lines that end with no width": "+---+\n" + "| a\u0301\u0301\n" * 20000 + "+---+\n",
+            "grid borders on a line of cells": "<td>+-+" * 30000,
             "a long simple table": "a   b\n--- ---\n" + "1   2\n" * 30000,
             "a wide simple table": "a " * 5000 + "\n" + "- " * 5000 + "\n" + ("1 " * 5000 + "\n") * 10,
             "many simple tables": "a   b\n--- ---\n1   2\n\n" * 15000,
@@ -764,6 +835,7 @@ class PandocMarkdown(unittest.TestCase):
                      "[^", "[^a", "[^a]", "[^a]:", "[^a]: ", "[^]:", "^[", "^[a", "^[]", "[^a]:\n\n    ", "@a", "-@", "-@a", "@{", "@{a", "@{}", "[@", "[@a", "[@a;", "[@a; ", "[-@",
                      "@a [", "@a [p", "@a []", "[;@a]", "@*", "@a [^b]", "[@a]:", "@a\n[", "[\n@a\n]",
                      "-", "--\n", "- -\n", "a\n-", "a\n-\n", "a\n-\nb", "-\na\n-", "-\na\n-\nb\n-", "--- ---\n", "--- ---\n\n--- ---", "a  b\n-- --\n\u65e5", "\u65e5\n-\n\u65e5",
+                     "+", "+-", "+-+", "+-+\n", "+-+\n|", "+-+\n|\n", "+-+\n+", "+-+\n+-+", "++\n++\n", "+-+\n|\n+", "+:+\n| |\n+-+\n", "+-+\n|\u0301", "+-+\n+=", "+-+\n+=+\n+=+\n", " +-+\n |a|\n +-+",
                      "|", "||", "|\n|", "|\n|-", "|\n|-|", "a|\n-|", "|a\n|-\n|", "|\n|-|\n|", "Table:", ":", ": {", "Table: {#i}", "|a|\n|-|\n:", "|`\n|-|", "|$\n|-|", "|\\\n|-|", "|<\n|-|",
                      "---", "---\n", "---\na", "---\na:", "---\n---", "---\n...", "---\na: b\n---", "---\n:\n---\n", "---\n?\n---\n", "%", "% ", "%\n%", "%\n%\n%", "%;", "%\n%;;", "% a\n ",
                      ":", ": ", "a\n:", "a\n: ", "a\n\n:", "~", "a\n~ ", "|", "| ", "|\n|", "| a\n ", "@", "(@", "(@)", "(@) ", "@.", "@a", "(@a)", "9999999999999999999999@. a", "@a-", "a\n: \n: "):

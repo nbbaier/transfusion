@@ -32,14 +32,14 @@ priv fn resolved_blocks(p: Markdown, move blocks: Vec<Block>) -> Vec<Block> {
                 }
                 out.push(.DefinitionList { entries: move kept })
             },
-            .Table { table } => out.push(.Table { table: Table {
+            .Table { table } => out.push(.Table { table: compact_table(Table {
                 attr: table.attr.clone(),
                 caption: Caption { values: Pair { first: .None, second: Blocks { items: resolved_cell(p, move table.caption.values.second.items) } } },
                 columns: move table.columns,
                 head: TableSection { values: Pair { first: no_attr(), second: resolved_rows(p, move table.head.values.second) } },
                 bodies: resolved_bodies(p, move table.bodies),
                 foot: TableSection { values: Pair { first: no_attr(), second: resolved_rows(p, move table.foot.values.second) } },
-            } }),
+            }) }),
             .BulletList { items } => out.push(.BulletList { items: resolved_items(p, move items) }),
             .OrderedList { list } => out.push(.OrderedList { list: Pair { first: list.first, second: resolved_items(p, move list.second) } }),
             other => out.push(move other),

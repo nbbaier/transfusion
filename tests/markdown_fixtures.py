@@ -16,9 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MARKDOWN = ROOT / "tests/fixtures/markdown"
 
 # Extensions that are on in Pandoc's `markdown` and not read yet.
-UNBUILT = (
-    "grid_tables",
-)
+UNBUILT = ()
 
 # The format name that makes Pandoc read what Transfusion reads today.
 PANDOC_FORMAT = "markdown" + "".join(f"-{name}" for name in UNBUILT)

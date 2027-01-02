@@ -1,0 +1,508 @@
+namespace transfusion
+
+// Grid tables: tables drawn with `+`, `-`, `=` and `|`.
+//
+//     +-------+-------+
+//     | Fruit | Price |
+//     +=======+=======+
+//     | apple | 2.05  |
+//     +-------+-------+
+//
+// The cells are found as Pandoc finds them, by the way of the
+// gridtables library (see THIRD-PARTY-NOTICES.md): from each corner,
+// follow the border right, down, left and up again.
+
+// What stands at one place of the grid, besides a character: the second
+// half of a wide character, nothing because the line is short, or, from
+// `GRID_JOINED` on, a character with characters of no width before it.
+priv const GRID_HALF: u32 = 0x110001
+priv const GRID_MISSING: u32 = 0x110002
+priv const GRID_JOINED: u32 = 0x200000
+
+priv struct CharGrid {
+    rows: Vec<Vec<u32>>,
+    width: u64,
+    // The characters of each joined place.
+    joined: Vec<Vec<std.text.Char>>,
+    // What the search has cost, and what it may cost.
+    steps: u64,
+    limit: u64,
+}
+
+// One cell that the search found, by the rows and columns of its borders.
+priv struct TracedCell {
+    top: u64,
+    left: u64,
+    bottom: u64,
+    right: u64,
+}
+
+// The borders that the search of one cell passed.
+priv struct TracedWay {
+    bottom: u64,
+    right: u64,
+    row_marks: Vec<u64>,
+    column_marks: Vec<u64>,
+}
+
+// A part of a border line between two `+`, with its alignment.
+priv struct BorderPart {
+    start: u64,
+    end: u64,
+    alignment: Alignment,
+}
+
+// Rows and columns count from one, as in the library.
+priv fn grid_at(mut grid: CharGrid, row: u64, column: u64) -> u32 {
+    grid.steps += 1
+    let line = grid.rows[row - 1]
+    if column - 1 < line.len() { line[column - 1] } else { GRID_MISSING }
+}
+
+priv fn grid_has(grid: CharGrid, row: u64, column: u64) -> bool {
+    row >= 1 && row <= grid.rows.len() && column >= 1 && column <= grid.width
+}
+
+// White space as Haskell's `isSpace` knows it.
+priv fn grid_space(c: u32) -> bool {
+    c == ' ' || (c >= 0x09 && c <= 0x0d) || c == 0xa0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200a) || c == 0x202f || c == 0x205f || c == 0x3000
+}
+
+// One line as places of the grid.
+priv fn grid_code(c: std.text.Char) -> u32 {
+    c
+}
+
+// Gives false for a line that ends in characters of no width: the
+// library then makes the row too short, and every later row starts early.
+priv fn grid_row(line: Vec<std.text.Char>, width: u64, mut joined: Vec<Vec<std.text.Char>>, mut out: Vec<u32>) -> bool {
+    let whole = true
+    grid_places(line, width, mut joined, mut out, mut whole)
+    whole
+}
+
+priv fn grid_places(line: Vec<std.text.Char>, width: u64, mut joined: Vec<Vec<std.text.Char>>, mut out: Vec<u32>, mut whole: bool) {
+    let i: u64 = 0
+    while i < line.len() && out.len() < width {
+        let c = line[i]
+        let wide = char_width(c)
+        i += 1
+        if wide > 0 {
+            out.push(grid_code(c))
+            if wide == 2 { out.push(GRID_HALF) }
+            continue
+        }
+        let group: Vec<std.text.Char> = [c]
+        while i < line.len() && char_width(line[i]) == 0 {
+            group.push(line[i])
+            i += 1
+        }
+        let last: std.text.Char = if i < line.len() { line[i] } else { std.text.Char(0) }
+        group.push(last)
+        out.push(GRID_JOINED + joined.len().to_u32())
+        joined.push(move group)
+        if i < line.len() {
+            if char_width(last) == 2 { out.push(GRID_HALF) }
+            i += 1
+        } else {
+            whole = false
+        }
+    }
+    if out.len() > width { out.truncate(width) }
+}
+
+// The parts of a border line made with `mark`, if the row is one.
+priv fn grid_parts(mut grid: CharGrid, mark: u32, row: u64) -> Option<Vec<BorderPart>> {
+    if grid.width == 0 || grid_at(mut grid, row, 1) != '+' { return .None }
+    let parts: Vec<BorderPart> = []
+    let start: u64 = 2
+    while start < grid.width {
+        let left = grid_at(mut grid, row, start) == ':'
+        let end = start + 1
+        let right = false
+        loop {
+            // Pandoc stops with an error where a line runs past the grid.
+            if end > grid.width { return .None }
+            let c = grid_at(mut grid, row, end)
+            if c == '+' { break }
+            if c == ':' {
+                if end + 1 > grid.width || grid_at(mut grid, row, end + 1) != '+' { return .None }
+                end += 1
+                right = true
+                break
+            }
+            if c != mark { return .None }
+            end += 1
+        }
+        let alignment: Alignment = if left && right { .AlignCenter } else if left { .AlignLeft } else if right { .AlignRight } else { .AlignDefault }
+        parts.push(BorderPart { start, end, alignment })
+        start = end + 1
+    }
+    .Some(move parts)
+}
+
+// From the top left corner, follow the top border to a `+` from which a
+// way leads down and back.
+priv fn grid_right(mut grid: CharGrid, top: u64, left: u64) -> Option<TracedWay> {
+    let column_marks: Vec<u64> = []
+    let column = left + 1
+    loop {
+        if grid.steps > grid.limit { return .None }
+        if !grid_has(grid, top, column) { break }
+        let c = grid_at(mut grid, top, column)
+        if c == '+' {
+            column_marks.push(column)
+            if grid_down(mut grid, top, left, column) is .Some(scan) {
+                for mark in column_marks { scan.column_marks.push(mark) }
+                return .Some(move scan)
+            }
+        } else if c != '-' {
+            break
+        }
+        column += 1
+    }
+    // The last cell of a row may have a border that is too short.
+    if column_marks.is_empty() { return .None }
+    let after = column_marks[column_marks.len() - 1] + 1
+    if !grid_has(grid, top, after) || grid_at(mut grid, top, after) != GRID_MISSING { return .None }
+    let last = grid.width
+    for row in top + 1..grid.rows.len() + 1 {
+        if grid.steps > grid.limit { return .None }
+        if grid_rest(mut grid, left, row) {
+            return .Some(TracedWay { bottom: row, right: last, row_marks: [row], column_marks: [last] })
+        }
+    }
+    .None
+}
+
+// Whether a border runs from `left` to the end of the row, however long
+// the row is.
+priv fn grid_rest(mut grid: CharGrid, left: u64, row: u64) -> bool {
+    if grid_at(mut grid, row, left) != '+' { return false }
+    let length = grid.rows[row - 1].len()
+    for column in left + 1..length + 1 {
+        let c = grid_at(mut grid, row, column)
+        if c != '+' && c != '-' && c != GRID_MISSING { return false }
+    }
+    true
+}
+
+// Follow the right border down to a `+` from which a way leads back.
+priv fn grid_down(mut grid: CharGrid, top: u64, left: u64, right: u64) -> Option<TracedWay> {
+    let row_marks: Vec<u64> = []
+    let row = top + 1
+    loop {
+        if grid.steps > grid.limit || !grid_has(grid, row, right) { return .None }
+        let c = grid_at(mut grid, row, right)
+        if c == '+' {
+            row_marks.push(row)
+            if grid_left(mut grid, top, left, row, right) is .Some(scan) {
+                for mark in row_marks { scan.row_marks.push(mark) }
+                return .Some(move scan)
+            }
+        } else if c != '|' && right != grid.width {
+            // Only the last column may lack its border.
+            return .None
+        }
+        row += 1
+    }
+}
+
+// Follow the bottom border left, and the left border up.
+priv fn grid_left(mut grid: CharGrid, top: u64, left: u64, bottom: u64, right: u64) -> Option<TracedWay> {
+    if grid_at(mut grid, bottom, left) != '+' { return .None }
+    let column_marks: Vec<u64> = []
+    for column in left + 1..right {
+        let c = grid_at(mut grid, bottom, column)
+        if c == '+' {
+            column_marks.push(column)
+        } else if c != '-' {
+            return .None
+        }
+    }
+    let row_marks: Vec<u64> = []
+    for row in top + 1..bottom {
+        let c = grid_at(mut grid, row, left)
+        if c == '+' {
+            row_marks.push(row)
+        } else if c != '|' {
+            return .None
+        }
+    }
+    .Some(TracedWay { bottom, right, row_marks: move row_marks, column_marks: move column_marks })
+}
+
+// The lines inside a cell, as characters.
+priv fn grid_text(mut grid: CharGrid, cell: TracedCell) -> Vec<std.text.Char> {
+    let lines: Vec<Vec<std.text.Char>> = []
+    let indented = true
+    for row in cell.top + 1..cell.bottom {
+        let line: Vec<std.text.Char> = []
+        for column in cell.left + 1..cell.right {
+            let c = grid_at(mut grid, row, column)
+            if c >= GRID_JOINED {
+                for part in grid.joined[(c - GRID_JOINED).to_u64()] { line.push(part) }
+            } else if c < GRID_HALF {
+                line.push(std.text.Char(c))
+            }
+        }
+        while !line.is_empty() && grid_space(grid_code(line[line.len() - 1])) { line.truncate(line.len() - 1) }
+        if !line.is_empty() && line[0] != ' ' { indented = false }
+        lines.push(move line)
+    }
+    // One space after the border is no part of the text.
+    let text: Vec<std.text.Char> = []
+    for line in lines {
+        let from: u64 = if indented && !line.is_empty() { 1 } else { 0 }
+        for i in from..line.len() { text.push(line[i]) }
+        text.push(std.text.Char(0x0a))
+    }
+    text.push(std.text.Char(0x0a))
+    text
+}
+
+// Add a number to a list kept in order, once.
+priv fn grid_note(mut list: Vec<u64>, value: u64) {
+    let at = list.len()
+    while at > 0 && list[at - 1] > value { at -= 1 }
+    if at > 0 && list[at - 1] == value { return }
+    list.push(value)
+    let i = list.len() - 1
+    while i > at {
+        list[i] = list[i - 1]
+        i -= 1
+    }
+    list[at] = value
+}
+
+// The lines of a grid table that start at `p.at`: each starts with `+`
+// or `|` after the same few spaces. The first is a border.
+priv fn grid_lines(mut p: Markdown) -> Vec<Vec<std.text.Char>> {
+    let lines: Vec<Vec<std.text.Char>> = []
+    let indent: u64 = 0
+    while peek(p, indent) == ' ' { indent += 1 }
+    if indent > 3 || peek(p, indent) != '+' { return lines }
+    // The first line: `+`, then dashes that may have colons, and `+`.
+    let at = p.at + indent + 1
+    let parts: u64 = 0
+    loop {
+        let from = at
+        if peek_at(p, at) == ':' { at += 1 }
+        let dashes = at
+        while peek_at(p, at) == '-' { at += 1 }
+        if at == dashes { at = from; break }
+        if peek_at(p, at) == ':' { at += 1 }
+        if peek_at(p, at) != '+' { at = from; break }
+        at += 1
+        parts += 1
+    }
+    let end = at
+    while is_blank_char(peek_at(p, at)) { at += 1 }
+    if parts == 0 || peek_at(p, at) != '\n' { return lines }
+    let first: Vec<std.text.Char> = []
+    for i in p.at + indent..end { first.push(p.chars[i]) }
+    lines.push(move first)
+    at += 1
+    loop {
+        let spaces: u64 = 0
+        while spaces < indent && peek_at(p, at + spaces) == ' ' { spaces += 1 }
+        let c = peek_at(p, at + spaces)
+        if spaces < indent || (c != '+' && c != '|') { break }
+        let from = at + spaces
+        let to = from
+        while to < p.chars.len() && p.chars[to] != '\n' { to += 1 }
+        if to >= p.chars.len() { break }
+        let line: Vec<std.text.Char> = []
+        for i in from..to { line.push(p.chars[i]) }
+        while !line.is_empty() && grid_space(grid_code(line[line.len() - 1])) { line.truncate(line.len() - 1) }
+        lines.push(move line)
+        at = to + 1
+    }
+    if lines.len() < 2 {
+        lines.clear()
+        return lines
+    }
+    p.at = at
+    lines
+}
+
+priv fn grid_table(mut p: Markdown) -> Option<TableParts> {
+    let start = p.at
+    if !may_nest(p) { return .None }
+    let lines = grid_lines(mut p)
+    if lines.is_empty() { return .None }
+    let size: u64 = 0
+    let width: u64 = 0
+    for line in lines {
+        size += line.len() + 1
+        let wide = text_width(template_text(line[0..line.len()]))
+        if wide > width { width = wide }
+    }
+    let grid = CharGrid { rows: [], width, joined: [], steps: 0, limit: size * 64 + 100000 }
+    let shifted = false
+    let short: Vec<bool> = []
+    for line in lines {
+        let row: Vec<u32> = []
+        let cut = !grid_row(line, width, mut grid.joined, mut row) && row.len() < width
+        if cut { shifted = true }
+        short.push(cut)
+        grid.rows.push(move row)
+    }
+    let height = grid.rows.len()
+    if shifted {
+        // Lay the rows end to end, each as long as the library makes
+        // it, and cut them anew.
+        if height * width > size * 16 + 1000000 { return .None }
+        let flat: Vec<u32> = []
+        for i in 0..height {
+            let row = grid.rows[i]
+            for place in row { flat.push(place) }
+            if !short[i] {
+                for _ in row.len()..width { flat.push(GRID_MISSING) }
+            }
+        }
+        grid.rows.clear()
+        for i in 0..height {
+            let row: Vec<u32> = []
+            for j in i * width..(i + 1) * width {
+                if j < flat.len() { row.push(flat[j]) }
+            }
+            grid.rows.push(move row)
+        }
+    }
+    // Alignments come from the first line made with `=`, or else from
+    // the first line of the table.
+    let first_parts = grid_parts(mut grid, '-', 1)
+    let part_rows: Vec<u64> = []
+    let part_specs: Vec<BorderPart> = []
+    for row in 1..height + 1 {
+        if grid_parts(mut grid, '=', row) is .Some(parts) {
+            if part_rows.is_empty() { part_specs = move parts }
+            part_rows.push(row)
+        }
+    }
+    if part_rows.is_empty() {
+        if first_parts is .Some(parts) { part_specs = move parts }
+    }
+    // These lines are borders like any other from here on.
+    let plain: Vec<u64> = [1]
+    for row in part_rows { plain.push(row) }
+    for row in plain {
+        for i in 0..grid.rows[row - 1].len() {
+            let c = grid.rows[row - 1][i]
+            if c == '=' || c == ':' { grid.rows[row - 1][i] = '-' }
+        }
+    }
+    // Find the cells. Each cell gives two new corners to look at, both
+    // after its own, so the corners are gone through in order.
+    let corners: Vec<Vec<u64>> = Vec.filled(height + 1, [])
+    corners[1].push(1)
+    let row_marks: Vec<u64> = [1]
+    let column_marks: Vec<u64> = [1]
+    let cells: Vec<TracedCell> = []
+    for top in 1..height + 1 {
+        let next: u64 = 0
+        while next < corners[top].len() {
+            let left = corners[top][next]
+            next += 1
+            if grid_right(mut grid, top, left) is .Some(scan) {
+                for mark in scan.row_marks { grid_note(mut row_marks, mark) }
+                for mark in scan.column_marks { grid_note(mut column_marks, mark) }
+                grid_note(mut corners[top], scan.right)
+                grid_note(mut corners[scan.bottom], left)
+                cells.push(TracedCell { top, left, bottom: scan.bottom, right: scan.right })
+            }
+            if grid.steps > grid.limit { break }
+        }
+        if grid.steps > grid.limit { break }
+    }
+    p.effort += grid.steps
+    if cells.is_empty() || grid.steps > grid.limit {
+        p.at = start
+        return .None
+    }
+    // The rows and columns of the table are the borders that were passed.
+    let row_count = row_marks.len() - 1
+    let column_count = column_marks.len() - 1
+    let row_index: Vec<u64> = Vec.filled(height + 2, 0)
+    for i in 0..row_marks.len() { row_index[row_marks[i]] = i + 1 }
+    let column_index: Vec<u64> = Vec.filled(width + 2, 0)
+    for i in 0..column_marks.len() { column_index[column_marks[i]] = i + 1 }
+    // Which cell fills each place: its number and one, or zero for none
+    // and `COVERED` for a place under a cell that spans.
+    let covered = cells.len() + 1
+    let filled: Vec<u64> = Vec.filled(row_count * column_count, 0)
+    for number in 0..cells.len() {
+        let cell = cells[number]
+        let row = row_index[cell.top] - 1
+        let column = column_index[cell.left] - 1
+        let down = row_index[cell.bottom] - 1
+        let across = column_index[cell.right] - 1
+        for r in row..down {
+            for c in column..across { filled[r * column_count + c] = covered }
+        }
+        filled[row * column_count + column] = number + 1
+    }
+    let head_rows: u64 = 0
+    if !part_rows.is_empty() && row_index[part_rows[0]] > 0 { head_rows = row_index[part_rows[0]] - 1 }
+    let foot_from = row_count
+    if part_rows.len() > 1 && part_rows[part_rows.len() - 1] == row_marks[row_marks.len() - 1] {
+        let index = row_index[part_rows[part_rows.len() - 2]]
+        if index > 0 { foot_from = if index - 1 > head_rows { index - 1 } else { head_rows } }
+    }
+    let head: Vec<Row> = []
+    let rows: Vec<Row> = []
+    let foot: Vec<Row> = []
+    for r in 0..row_count {
+        let row: Vec<Cell> = []
+        for c in 0..column_count {
+            let which = filled[r * column_count + c]
+            if which == covered { continue }
+            let blocks: Vec<Block> = []
+            let row_span: i64 = 1
+            let col_span: i64 = 1
+            if which > 0 {
+                let cell = cells[which - 1]
+                row_span = (row_index[cell.bottom] - row_index[cell.top]).to_i64()
+                col_span = (column_index[cell.right] - column_index[cell.left]).to_i64()
+                if !p.table_probe { blocks = blocks_from(mut p, grid_text(mut grid, cell)) }
+            }
+            row.push(Cell { attr: no_attr(), alignment: .AlignDefault, row_span, col_span, blocks: Blocks { items: move blocks } })
+        }
+        let whole = Row { values: Pair { first: no_attr(), second: move row } }
+        if r < head_rows {
+            head.push(move whole)
+        } else if r < foot_from {
+            rows.push(move whole)
+        } else {
+            foot.push(move whole)
+        }
+    }
+    // A header of one row with nothing in it is no header.
+    if head.len() == 1 {
+        let empty = true
+        for cell in head[0].values.second {
+            if !cell.blocks.items.is_empty() || cell.row_span != 1 || cell.col_span != 1 { empty = false }
+        }
+        if empty { head.clear() }
+    }
+    // Widths are shares of the line, or of the table where it is wider.
+    let total: u64 = 0
+    for i in 0..column_count { total += column_marks[i + 1] - column_marks[i] }
+    let whole = if total + column_count < 2 + p.columns { p.columns } else { total + column_count - 2 }
+    let columns: Vec<Pair<Alignment, ColWidth>> = []
+    for i in 0..column_count {
+        let left = column_marks[i]
+        let right = column_marks[i + 1]
+        let alignment: Alignment = .AlignDefault
+        for part in part_specs {
+            if part.start <= left + 1 && right <= part.end {
+                alignment = part.alignment
+                break
+            }
+        }
+        columns.push(Pair { first: alignment, second: .ColWidth { width: (right - left).to_f64() / whole.to_f64() } })
+    }
+    blank_lines(mut p)
+    .Some(TableParts { columns: move columns, head: move head, rows: move rows, foot: move foot, spans: true })
+}

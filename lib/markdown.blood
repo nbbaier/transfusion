@@ -48,6 +48,9 @@ priv struct Markdown {
     identifiers: Map<str, bool>,
     // The line length that decides whether a table gets column widths.
     columns: u64,
+    // Set while a table is only looked for, so that what is in its
+    // cells is not read and leaves no trace.
+    table_probe: bool,
     // A stretch of one line that is known to have no `|`, and the end
     // of the line that was last looked for, with where the look began.
     pipeless_from: u64,
@@ -220,7 +223,7 @@ priv fn new_markdown(source: str) -> Markdown {
     let budget = chars.len() * 64 + 1000000
     Markdown {
         chars: move chars, at: 0, last_word_end: NOWHERE, allow_breaks: true,
-        identifiers: Map.new(), columns: 72, pipeless_from: NOWHERE, pipeless_to: 0, line_from: NOWHERE, line_to: 0, identifier_numbers: Map.new(), code_failed: [], fences: no_fences(), tex_pieces: [], notes: Map.new(), note_labels: [], finished_notes: Map.new(), in_note: false, note_left: -1, note_number: 0, meta_names: [], meta_values: [], meta_held: .Text { text: "" }, meta_open: [], yaml_error: BadMetadata { line: 0, column: 0, message: "" }, split: false, parts: [], in_text: false, place_chunk: NOWHERE, place_at: 0, place_line: 0, place_start: 0, cites: [], has_cites: false, key_chunk: NOWHERE, key_from: 0, key_to: 0, key_found: false, examples: Map.new(), next_example: 1, example_label: "", example_given: -1, example_read: false, term_chunk: NOWHERE, term_from: 0, term_to: 0, plain_chunk: NOWHERE, plain_from: 0, plain_to: 0, span_failed: NOWHERE, span_chunk: NOWHERE, html_block: "", div_level: 0, macro_loop: "", tex: new_tex(), depth: 0, entities: Map.new(),
+        identifiers: Map.new(), columns: 72, table_probe: false, pipeless_from: NOWHERE, pipeless_to: 0, line_from: NOWHERE, line_to: 0, identifier_numbers: Map.new(), code_failed: [], fences: no_fences(), tex_pieces: [], notes: Map.new(), note_labels: [], finished_notes: Map.new(), in_note: false, note_left: -1, note_number: 0, meta_names: [], meta_values: [], meta_held: .Text { text: "" }, meta_open: [], yaml_error: BadMetadata { line: 0, column: 0, message: "" }, split: false, parts: [], in_text: false, place_chunk: NOWHERE, place_at: 0, place_line: 0, place_start: 0, cites: [], has_cites: false, key_chunk: NOWHERE, key_from: 0, key_to: 0, key_found: false, examples: Map.new(), next_example: 1, example_label: "", example_given: -1, example_read: false, term_chunk: NOWHERE, term_from: 0, term_to: 0, plain_chunk: NOWHERE, plain_from: 0, plain_to: 0, span_failed: NOWHERE, span_chunk: NOWHERE, html_block: "", div_level: 0, macro_loop: "", tex: new_tex(), depth: 0, entities: Map.new(),
         allow_links: true, in_list: false, quote: 0, keys: Map.new(), heading_keys: Map.new(), pending: [],
         effort: 0, budget, base: 0, nesting: 0, chunk: 0, chunks: 0, failed: Map.new(),
     }
