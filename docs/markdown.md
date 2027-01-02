@@ -42,6 +42,12 @@ grammars differ. For example, `a_b_c` has no emphasis here, and
 | Spans | `[text]{#id .class key=value}`. The classes `smallcaps`, `ul` and `underline` become small caps and underline elements |
 | Strikeout | `~~text~~` |
 | Superscript and subscript | `^text^` and `~text~`, without spaces. Escape a space to keep it: `~a\ b~` |
+| Bullet lists | `-`, `*` or `+`, which may be mixed in one list. A blank line before the list is needed. An item's further lines are indented by the width of its marker, or just go on with its paragraph |
+| Ordered lists | `1.`, `a.`, `A.`, `i.`, `I.` and `#.`, with a period, one parenthesis or two. The first marker gives the start number, the style and the delimiter. A change of style or delimiter starts a new list. A capital letter and a period need two spaces after them, so that an initial is not a marker |
+| Tight and loose lists | A list with a blank line between items or a second paragraph in an item has paragraphs in every item |
+| Check boxes | `- [ ]` and `- [x]` become ☐ and ☒ |
+| Block quotes | Lines that start with `>`. A line without the mark goes on with the quoted paragraph. A blank line before the quote is needed |
+| Indented code | Lines indented by four spaces or a tab, after a blank line |
 | Smart punctuation | Straight quotes become quotations, `--` an en dash, `---` an em dash and `...` an ellipsis. A quote that opens nothing is an apostrophe or a closing mark. A space after an abbreviation such as `Mr.` or `e.g.` becomes a non-breaking space |
 
 Pandoc's extensions for these are `auto_identifiers`, `header_attributes`,
@@ -49,12 +55,14 @@ Pandoc's extensions for these are `auto_identifiers`, `header_attributes`,
 `all_symbols_escapable`, `escaped_line_breaks`, `shortcut_reference_links`,
 `implicit_header_references`, `link_attributes`, `inline_code_attributes`,
 `bracketed_spans`, `implicit_figures`, `strikeout`, `superscript`,
-`subscript` and `smart`. They cannot be switched off yet.
+`subscript`, `smart`, `fancy_lists`, `startnum`, `task_lists` and
+`blank_before_blockquote`. They cannot be switched off yet.
 
 ## What is not read yet
 
-Lists, block quotes, code blocks, footnotes, citations, math, raw HTML
-and TeX, divisions, HTML spans, metadata and tables. Each has an issue in the
+Definition lists, example lists, line blocks, fenced code blocks,
+footnotes, citations, math, raw HTML and TeX, divisions, HTML spans,
+metadata and tables. Each has an issue in the
 [v0.7 milestone](https://github.com/nbbaier/transfusion/milestone/7).
 
 ## Differences from Pandoc
@@ -63,8 +71,9 @@ All differences are also listed in [Testing Pandoc compatibility](compatibility.
 
 - Tabs are expanded to four-column stops before parsing, as the `pandoc`
   command does. Pandoc's library function leaves that to its caller.
-- More than 200 levels of emphasis, quotations, strikeout and bracketed
-  text nested inside each other are read as text. Pandoc has no limit.
+- More than 200 levels of emphasis, quotations, strikeout, bracketed
+  text, lists and block quotes nested inside each other are read as text.
+  Pandoc has no limit.
 - Pandoc reads some text more than once, such as the text of an undefined
   reference, and on a few contrived inputs the work doubles with each
   level of nesting. Transfusion stops reading text again after a fixed

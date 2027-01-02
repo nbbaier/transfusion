@@ -34,6 +34,9 @@ priv struct Markdown {
     entities: Map<str, str>,
     // Whether a link may start here. It may not inside a link's text.
     allow_links: bool,
+    // Whether a list item is being read. A line that starts a list item
+    // then ends a paragraph without a blank line before it.
+    in_list: bool,
     // The quotation being read: 0 for none, 1 for single, 2 for double.
     quote: u64,
     // Link definitions by key, and headings that a link can name.
@@ -109,7 +112,7 @@ priv fn new_markdown(source: str) -> Markdown {
     Markdown {
         chars: move chars, at: 0, last_word_end: NOWHERE, allow_breaks: true,
         identifiers: Map.new(), code_failed: [], depth: 0, entities: Map.new(),
-        allow_links: true, quote: 0, keys: Map.new(), heading_keys: Map.new(), pending: [],
+        allow_links: true, in_list: false, quote: 0, keys: Map.new(), heading_keys: Map.new(), pending: [],
         effort: 0, budget, base: 0, nesting: 0, chunk: 0, chunks: 0, failed: Map.new(),
     }
 }
@@ -153,12 +156,41 @@ priv fn markdown_blocks(mut p: Markdown) -> Vec<Block> {
     while p.at < p.chars.len() {
         let start = p.at
         if blank_lines(mut p) { continue }
+        // The first character of the line, after any indentation, says
+        // which blocks can start here.
+        let offset: u64 = 0
+        while is_blank_char(peek(p, offset)) { offset += 1 }
+        let first = peek(p, offset)
+        if first == '-' || first == '*' || first == '+' {
+            if bullet_list(mut p) is .Some(list) {
+                blocks.push(move list)
+                continue
+            }
+        }
         if setext_heading(mut p, mut blocks) || atx_heading(mut p, mut blocks) { continue }
+        if offset > 0 {
+            if indented_code(mut p) is .Some(code) {
+                blocks.push(move code)
+                continue
+            }
+        }
+        if first == '>' {
+            if block_quote(mut p) is .Some(quote) {
+                blocks.push(move quote)
+                continue
+            }
+        }
         if markdown_rule(mut p) {
             blocks.push(.HorizontalRule)
             continue
         }
-        if reference_key(mut p) { continue }
+        if is_digit(first) || is_lower_letter(first) || is_upper_letter(first) || first == '(' || first == '#' || first == '@' {
+            if ordered_list(mut p) is .Some(list) {
+                blocks.push(move list)
+                continue
+            }
+        }
+        if first == '[' && reference_key(mut p) { continue }
         markdown_paragraph(mut p, mut blocks)
         // Nothing reads this character. Pandoc would stop with an error.
         if p.at == start { p.at += 1 }

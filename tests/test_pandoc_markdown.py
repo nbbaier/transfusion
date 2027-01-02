@@ -24,7 +24,7 @@ def blocks(text):
 
 class PandocMarkdown(unittest.TestCase):
     def test_stored_documents(self):
-        self.assertGreaterEqual(len(sources()), 13)
+        self.assertGreaterEqual(len(sources()), 17)
         for source in sources():
             with self.subTest(source=source.name):
                 result = subprocess.run([CLI, "-f", "markdown", "-t", "json", str(source)], capture_output=True)
@@ -113,6 +113,52 @@ class PandocMarkdown(unittest.TestCase):
         self.assertEqual(first("^a\\ b^\n"), {"t": "Superscript", "c": [word("a\u00a0b")]})
         self.assertEqual(first("~a b~\n"), word("~a"))
 
+    def test_lists(self):
+        word = lambda text: {"t": "Str", "c": text}
+        plain = lambda text: [{"t": "Plain", "c": [word(text)]}]
+        para = lambda text: [{"t": "Para", "c": [word(text)]}]
+        self.assertEqual(blocks("- a\n+ b\n"), [{"t": "BulletList", "c": [plain("a"), plain("b")]}])
+        # One blank line between items makes every item a paragraph.
+        self.assertEqual(blocks("- a\n- b\n\n- c\n"), [{"t": "BulletList", "c": [para("a"), para("b"), para("c")]}])
+        # The marker's width is the indentation, not CommonMark's content column.
+        nested = blocks("- a\n  - b\n\n        code\n")[0]["c"][0]
+        self.assertEqual(nested[1]["c"][0][1], {"t": "CodeBlock", "c": [["", [], []], "code"]})
+        self.assertEqual(blocks("text\n- a\n")[0]["t"], "Para")
+        self.assertEqual(len(blocks("text\n- a\n")), 1)
+
+    def test_ordered_list_markers(self):
+        attributes = lambda text: blocks(text)[0]["c"][0]
+        style = lambda number, name, delim: [number, {"t": name}, {"t": delim}]
+        self.assertEqual(attributes("3. a\n"), style(3, "Decimal", "Period"))
+        self.assertEqual(attributes("#. a\n"), style(1, "DefaultStyle", "DefaultDelim"))
+        self.assertEqual(attributes("b) a\n"), style(2, "LowerAlpha", "OneParen"))
+        self.assertEqual(attributes("(C) a\n"), style(3, "UpperAlpha", "TwoParens"))
+        self.assertEqual(attributes("xiv. a\n"), style(14, "LowerRoman", "Period"))
+        self.assertEqual(attributes("IX) a\n"), style(9, "UpperRoman", "OneParen"))
+        self.assertEqual(attributes("i. a\n"), style(1, "LowerRoman", "Period"))
+        self.assertEqual(attributes("v. a\n"), style(22, "LowerAlpha", "Period"))
+        # An initial is not a marker, unless two spaces follow it.
+        self.assertEqual(blocks("B. Russell\n")[0]["t"], "Para")
+        self.assertEqual(attributes("B.  Russell\n"), style(2, "UpperAlpha", "Period"))
+        self.assertEqual(blocks("p. 5\n")[0]["t"], "Para")
+        # A new style starts a new list.
+        self.assertEqual([block["t"] for block in blocks("1. a\n\na) b\n")], ["OrderedList", "OrderedList"])
+
+    def test_check_boxes(self):
+        items = blocks("- [ ] a\n- [x] b\n- [y] c\n")[0]["c"]
+        self.assertEqual([item[0]["c"][0]["c"] for item in items], ["\u2610", "\u2612", "[y]"])
+        linked = blocks("- [x] a\n\n[x]: /u\n")[0]["c"][0][0]["c"][0]
+        self.assertEqual(linked["t"], "Link")
+
+    def test_block_quotes_and_code(self):
+        word = lambda text: {"t": "Str", "c": text}
+        quote = blocks("> a\nb\n> > c\n")[0]
+        self.assertEqual(quote["t"], "BlockQuote")
+        self.assertEqual(quote["c"][0]["c"], [word("a"), {"t": "SoftBreak"}, word("b"), {"t": "SoftBreak"}, word(">"), {"t": "Space"}, word("c")])
+        self.assertEqual(blocks("a\n> b\n")[0]["t"], "Para")
+        self.assertEqual(blocks("    a\n\n     b\n\nc\n")[0], {"t": "CodeBlock", "c": [["", [], []], "a\n\n b"]})
+        self.assertEqual(blocks("a\n    b\n")[0]["t"], "Para")
+
     def test_line_endings_and_tabs(self):
         self.assertEqual(blocks("a\r\nb\r\n"), blocks("a\nb\n"))
         self.assertEqual(blocks("a\tb"), blocks("a b\n"))
@@ -157,6 +203,15 @@ class PandocMarkdown(unittest.TestCase):
             "definitions": "[a]: u\n" * 5000,
             "strikeout openers": "~~a " * 20000,
             "angle brackets": "<https://a.b" * 5000,
+            "bullets on one line": "- " * 5000 + "a\n",
+            "quotes on one line": "> " * 5000 + "a\n",
+            "deeper and deeper": "".join("  " * level + "- a\n" for level in range(300)),
+            "long list": "- item\n" * 50000,
+            "loose list": "1. item\n\n" * 20000,
+            "lazy lines": "- a\n" + "lazy\n" * 50000,
+            "quoted lines": "> line\n" * 50000,
+            "code lines": "    code\n" * 50000,
+            "long numeral": "M" * 50000 + ". a\n",
             "many links": 'A [link](https://example.com/a "title"), *emphasis* and "a quotation". ' * 5000,
         }
         for name, text in cases.items():
@@ -169,7 +224,8 @@ class PandocMarkdown(unittest.TestCase):
 
     def test_odd_input_does_not_crash(self):
         for text in ("\x00", "\\", "&", "`", "#", "# {", "{#", "*\n", "_", "a\n=", "\n\n\n", " ", "\t", "\ufffe", "\u2028", "# \\", "``` `", "&#x110000;", "&#;",
-                     "[", "]", "[]", "[]()", "![", "![]", "[a](", "[a]:", "[]:", "<", "<a@", "<http:", "\"", "'", "~~", "^", "[a]{", "[a][", "[\n\n]"):
+                     "[", "]", "[]", "[]()", "![", "![]", "[a](", "[a]:", "[]:", "<", "<a@", "<http:", "\"", "'", "~~", "^", "[a]{", "[a][", "[\n\n]",
+                     "-", "- ", "-\n-", "1.", "1. ", "(", "(1", "#.", ">", "> ", ">\n>", "    ", "    a", "- >", "> -", "- - -", "-   \n\n\n    a"):
             with self.subTest(text=text):
                 result = read(text)
                 self.assertEqual(result.returncode, 0, result.stderr[:200])

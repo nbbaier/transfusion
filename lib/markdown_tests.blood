@@ -43,3 +43,17 @@ test "read Pandoc Markdown links" {
     assert doc.blocks[1] is .Figure { figure: _ }
     assert doc.blocks.len() == 2
 }
+
+test "read Pandoc Markdown lists and quotes" {
+    let doc = read_markdown("- [x] a\n- b\n\n  c\n\niv) d\n\n> e\nf\n\n    g\n")
+    let done: Vec<Block> = [.Para { inlines: Inlines { items: [.Str { text: "\u{2612}" }, .Space, .Str { text: "a" }] } }]
+    let two: Vec<Block> = [.Para { inlines: Inlines { items: [.Str { text: "b" }] } }, .Para { inlines: Inlines { items: [.Str { text: "c" }] } }]
+    assert doc.blocks[0] == .BulletList { items: [Blocks { items: move done }, Blocks { items: move two }] }
+    let four: Vec<Block> = [.Plain { inlines: Inlines { items: [.Str { text: "d" }] } }]
+    let attributes = ListAttributes { values: Triple { first: 4, second: .LowerRoman, third: .OneParen } }
+    assert doc.blocks[1] == .OrderedList { list: Pair { first: attributes, second: [Blocks { items: move four }] } }
+    let quoted: Vec<Block> = [.Para { inlines: Inlines { items: [.Str { text: "e" }, .SoftBreak, .Str { text: "f" }] } }]
+    assert doc.blocks[2] == .BlockQuote { blocks: Blocks { items: move quoted } }
+    assert doc.blocks[3] == .CodeBlock { content: Pair { first: no_attr(), second: "g" } }
+    assert doc.blocks.len() == 4
+}
