@@ -300,7 +300,7 @@ priv fn render_inline_items(items: [Inline], mut html: str, mut notes: Footnotes
                 notes.deferred = ""
             }
             .Image { content } => render_image(content, mut html),
-            .Code { content } => render_code(content, mut html),
+            .Code { content } => render_code(content, mut html, notes.marks),
             .Math { content } => {
                 notes.used.math = true
                 render_math(content, mut html, notes.marks)
