@@ -50,6 +50,8 @@ Move the definition outside the list to avoid it.
 
 ## Differences from Pandoc
 
+All differences are also listed in [Testing Pandoc compatibility](compatibility.md#differences-from-pandoc).
+
 The reader follows the CommonMark specification where Pandoc 3.15 does not.
 
 - An unclosed fence ends without an extra newline. The same applies to an

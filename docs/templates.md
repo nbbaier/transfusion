@@ -106,6 +106,8 @@ A directive alone on its line leaves no blank line.
 
 ## Differences from Pandoc
 
+All differences are also listed in [Testing Pandoc compatibility](compatibility.md#differences-from-pandoc).
+
 - The `left`, `right` and `center` pipes are not supported. A template that
   uses one fails with a message. See
   [issue #59](https://github.com/nbbaier/transfusion/issues/59).

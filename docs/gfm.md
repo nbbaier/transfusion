@@ -48,6 +48,8 @@ turns that into a checkbox. Two more rules follow Pandoc.
 
 ## Differences from Pandoc
 
+All differences are also listed in [Testing Pandoc compatibility](compatibility.md#differences-from-pandoc).
+
 In these cases the parser follows the [GFM specification](https://github.github.com/gfm/)
 and Pandoc 3.15 does not. The [CommonMark differences](commonmark.md#differences-from-pandoc)
 apply too.
