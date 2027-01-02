@@ -1,0 +1,7 @@
+# html5lib tokenizer tests that do not pass, each with its reason.
+# file<TAB>description<TAB>reason. A description of * lists the whole file.
+xmlViolation.test	*	Expects the XML infoset coercion of the standard, which a tokenizer for HTML does not apply.
+unicodeCharsProblematic.test	Invalid Unicode character U+DFFF	The input is an unpaired surrogate, which a UTF-8 string cannot hold. Invalid UTF-8 is replaced with U+FFFD before tokenizing.
+unicodeCharsProblematic.test	Invalid Unicode character U+D800	The input is an unpaired surrogate, which a UTF-8 string cannot hold. Invalid UTF-8 is replaced with U+FFFD before tokenizing.
+unicodeCharsProblematic.test	Invalid Unicode character U+DFFF with valid preceding character	The input is an unpaired surrogate, which a UTF-8 string cannot hold. Invalid UTF-8 is replaced with U+FFFD before tokenizing.
+unicodeCharsProblematic.test	Invalid Unicode character U+D800 with valid following character	The input is an unpaired surrogate, which a UTF-8 string cannot hold. Invalid UTF-8 is replaced with U+FFFD before tokenizing.

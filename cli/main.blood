@@ -74,7 +74,7 @@ priv fn input_format(mut options: Options) -> str fails { Failure } {
         if input == "-" { continue }
         named = true
         let format = extension_format(input)
-        if format == "json" { return format }
+        if format == "json" || format == "html" { return format }
         if format == "markdown" { return "gfm" }
         if !format.is_empty() { fail Failure { code: 21, message: "Cannot read $format yet: $input" } }
         extensions.push(file_extension(input))
@@ -107,7 +107,7 @@ priv fn named_format(name: str, reading: bool) -> str fails { Failure } {
     if name.contains("+") || name.contains("-") {
         fail Failure { code: 23, message: "Format extensions are not supported yet: $name" }
     }
-    if name == "json" || (reading && (name == "commonmark" || name == "gfm" || name == "markdown")) { return name.clone() }
+    if name == "json" || (reading && (name == "commonmark" || name == "gfm" || name == "html" || name == "markdown")) { return name.clone() }
     if !reading && (name == "html" || name == "html5") { return "html" }
     if !reading && (name == "latex" || name == "typst") { return name.clone() }
     let known = if reading { PANDOC_INPUTS } else { PANDOC_OUTPUTS }
@@ -427,7 +427,7 @@ priv fn read_inputs(inputs: Vec<str>) -> Vec<str> needs { std.sys.Stdio, std.sys
 
 // Several JSON documents join as in Pandoc: blocks follow one another and
 // a later document's metadata fields replace an earlier one's. Several
-// Markdown files are read as one text with a blank line after each.
+// Markdown or HTML files are read as one text with a blank line after each.
 priv fn read_document(options: Options, sources: Vec<str>) -> transfusion.Document fails { std.json.Bad, transfusion.MacroLoop } {
     if options.from == "json" {
         let doc = transfusion.decode(sources[0])?
@@ -454,6 +454,7 @@ priv fn read_document(options: Options, sources: Vec<str>) -> transfusion.Docume
     match options.from {
         "commonmark" => transfusion.read_commonmark(source),
         "gfm" => transfusion.read_gfm(source),
+        "html" => transfusion.read_html(source),
         _ => transfusion.read_markdown(source)?,
     }
 }
@@ -502,7 +503,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std
         std.sys.Stdio.write_out(match options.action {
             "help" => HELP,
             "version" => "transfusion $VERSION\nReads and writes the JSON of Pandoc 3.15, API version 1.24.\n",
-            "inputs" => format_list(["commonmark", "gfm", "json", "markdown"]),
+            "inputs" => format_list(["commonmark", "gfm", "html", "json", "markdown"]),
             "template" => transfusion.default_template(options.to) ?? "",
             _ => format_list(["html", "html5", "json", "latex", "typst"]),
         })?

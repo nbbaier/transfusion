@@ -1,0 +1,142 @@
+namespace html5
+
+priv const H5_TREE_FILES: [str; 62] = [
+    "adoption01.dat", "adoption02.dat", "blocks.dat", "comments01.dat", "doctype01.dat", "domjs-unsafe.dat",
+    "entities01.dat", "entities02.dat", "foreign-fragment.dat", "html5test-com.dat", "inbody01.dat", "isindex.dat",
+    "main-element.dat", "math.dat", "menuitem-element.dat", "namespace-sensitivity.dat", "noscript01.dat",
+    "pending-spec-changes-plain-text-unsafe.dat", "pending-spec-changes.dat", "plain-text-unsafe.dat",
+    "processing-instructions.dat", "quirks01.dat", "ruby.dat", "scriptdata01.dat", "scripted_adoption01.dat",
+    "scripted_ark.dat", "scripted_foster01.dat", "scripted_webkit01.dat", "search-element.dat", "svg.dat", "tables01.dat",
+    "template.dat", "tests1.dat", "tests10.dat", "tests11.dat", "tests12.dat", "tests14.dat", "tests15.dat",
+    "tests16.dat", "tests17.dat", "tests18.dat", "tests19.dat", "tests2.dat", "tests20.dat", "tests21.dat", "tests22.dat",
+    "tests23.dat", "tests24.dat", "tests25.dat", "tests26.dat", "tests3.dat", "tests4.dat", "tests5.dat", "tests6.dat",
+    "tests7.dat", "tests8.dat", "tests9.dat", "tests_innerHTML_1.dat", "tricky01.dat", "void-in-phrasing.dat",
+    "webkit01.dat", "webkit02.dat",
+]
+
+/// One test of a `.dat` file.
+priv struct TreeCase {
+    data: str
+    document: str
+    fragment: bool
+    script_on: bool
+}
+
+/// The name a left-out rule has in `tests/wpt/tree-construction-not-passing.tsv`.
+priv fn h5_rule_name(rule: Rule) -> str {
+    match rule {
+        .AdoptionAgency => "adoption-agency",
+        .Reconstruction => "reconstruction",
+        .FosterParenting => "foster-parenting",
+        .Template => "template",
+        .ForeignContent => "foreign-content",
+        .Frameset => "frameset",
+        .DepthLimit => "depth-limit",
+    }
+}
+
+/// Split a `.dat` file into its tests. A test starts at a `#data` line that
+/// or a `#description` line that starts the file or follows an empty line.
+priv fn h5_tree_cases(text: str) -> Vec<TreeCase> {
+    let cases: Vec<TreeCase> = []
+    let lines = text.split("\n")
+    let section = ""
+    let data = ""
+    let document = ""
+    let fragment = false
+    let script_on = false
+    let started = false
+    for i in 0..lines.len() {
+        let line = lines[i]
+        let opens = (line == "#data" && section != "#description") || line == "#description"
+        if opens && (i == 0 || lines[i - 1].is_empty()) {
+            if started { cases.push(TreeCase { data: h5_chomp(data), document: h5_chomp(h5_chomp(document)), fragment: fragment, script_on: script_on }) }
+            started = true
+            section = line.clone()
+            data = ""
+            document = ""
+            fragment = false
+            script_on = false
+            continue
+        }
+        if section != "#document" && line.starts_with("#") && h5_section(line) {
+            section = line.clone()
+            if line == "#document-fragment" { fragment = true }
+            if line == "#script-on" { script_on = true }
+            continue
+        }
+        if section == "#data" { data.push("$line\n") }
+        if section == "#document" { document.push("$line\n") }
+    }
+    if started { cases.push(TreeCase { data: h5_chomp(data), document: h5_chomp(h5_chomp(document)), fragment: fragment, script_on: script_on }) }
+    cases
+}
+
+priv fn h5_section(line: str) -> bool {
+    line == "#data" || line == "#errors" || line == "#new-errors" || line == "#document-fragment" || line == "#script-on" || line == "#script-off" || line == "#document"
+}
+
+/// `text` without one line feed at its end.
+priv fn h5_chomp(text: str) -> str {
+    if text.ends_with("\n") { text[0..text.len() - 1].clone() } else { text.clone() }
+}
+
+/// The rules that explain why a test does not pass: what the test itself
+/// asks for, and what the builder left out while reading it.
+priv fn h5_joined(items: Vec<str>) -> str {
+    let out = ""
+    for item in items {
+        if !out.is_empty() { out.push(",") }
+        out.push(item)
+    }
+    out
+}
+
+priv fn h5_tree_needs(case: TreeCase, tree: Tree) -> Vec<str> {
+    let needs: Vec<str> = []
+    if case.fragment { needs.push("fragment") }
+    if case.script_on { needs.push("scripting") }
+    // Filling `selectedcontent` from the selected option is the work of the
+    // element, not of the parser.
+    if case.data.contains("<selectedcontent") { needs.push("selectedcontent") }
+    for rule in tree.left_out { needs.push(h5_rule_name(rule)) }
+    needs
+}
+
+test "the html5lib tree-construction tests pass or are listed with the rule they need" {
+    provide { std.sys.Host } {
+        let listed = h5_listed("wpt/tree-construction-not-passing.tsv")?
+        let rules: Set<str> = []
+        for line in std.text.from_utf8_lossy(h5_read("wpt/tree-construction-not-passing.tsv")?).lines() {
+            if !line.is_empty() && !line.starts_with("#") { rules.insert(line.clone()) }
+        }
+        let ran: u64 = 0
+        let passed: u64 = 0
+        let unlisted = ""
+        let stale = ""
+        let unexplained = ""
+        for file in H5_TREE_FILES {
+            let cases = h5_tree_cases(std.text.from_utf8_lossy(h5_read("wpt/tree-construction/$file")?))
+            for i in 0..cases.len() {
+                let case = cases[i]
+                let key = "$file\t$i"
+                ran += 1
+                let tree = parse(case.data)
+                let passes = !case.fragment && !case.script_on && tree.dump() == "${case.document}\n"
+                if passes { passed += 1 }
+                if passes == listed.contains(key) {
+                    if passes { stale.push("$key\n") } else { unlisted.push("$key\t${h5_joined(h5_tree_needs(case, tree))}\n") }
+                    continue
+                }
+                if passes { continue }
+                let needs = h5_joined(h5_tree_needs(case, tree))
+                if !rules.contains("$key\t$needs") { unexplained.push("$key\t$needs\n") }
+            }
+        }
+        assert ran > 1900
+        assert passed > 1300
+        assert unlisted == ""
+        assert stale == ""
+        assert unexplained == ""
+    }
+}

@@ -1,0 +1,503 @@
+namespace transfusion
+
+/// Read `figure`. Each `figcaption` directly inside it is part of the
+/// caption, wherever it stands, and the rest is the content.
+priv fn rh_figure(mut reader: HtmlReader, id: u64, mut out: HtmlBlocks) {
+    rh_flush(mut out)
+    let caption: Vec<Block> = []
+    let content = HtmlBlocks { blocks: [], run: [], paragraph: false }
+    let children = reader.tree.nodes[id].children.clone()
+    for child in children {
+        if reader.tree.is_element(child, "figcaption") {
+            rh_flush(mut content)
+            for block in rh_blocks_in(mut reader, child) { caption.push(block.clone()) }
+            continue
+        }
+        match reader.tree.nodes[child].kind {
+            .Text => rh_text(reader.tree.nodes[child].text, reader.pre, mut content.run),
+            .Element => rh_block_element(mut reader, child, mut content),
+            _ => (),
+        }
+    }
+    rh_flush(mut content)
+    out.blocks.push(.Figure { figure: Triple {
+        first: rh_attr(reader.tree.nodes[id].attrs, ""),
+        second: Caption { values: Pair { first: .None, second: Blocks { items: move caption } } },
+        third: Blocks { items: content.blocks.clone() },
+    } })
+}
+
+/// The parts of a `table` element that Pandoc reads as a table.
+priv struct HtmlTable {
+    /// The `caption`, `thead`, `tbody` and `tfoot` elements in order.
+    sections: Vec<u64>
+    columns: Vec<u64>
+    /// The first row, when it stands for a missing `thead`. 0 for none.
+    head_row: u64
+    /// Whether `head_row` has cells. Pandoc drops an empty first row.
+    head_kept: bool
+}
+
+/// Read `table`. Pandoc reads a table from an optional caption, columns,
+/// an optional head, bodies, and a foot before or after the bodies, with
+/// at least one row. From anything else it reads no table, and the
+/// content stands where the table was.
+priv fn rh_table(mut reader: HtmlReader, id: u64, mut out: HtmlBlocks) {
+    rh_flush(mut out)
+    let .Some(shape) = rh_table_shape(reader.tree, id) else {
+        rh_block_children(mut reader, id, mut out)
+        rh_flush(mut out)
+        return
+    }
+    let caption: Vec<Block> = []
+    let head = TableSection { values: Pair { first: no_attr(), second: [] } }
+    let foot: Option<TableSection> = .None
+    let bodies: Vec<TableBody> = []
+    if shape.head_row != 0 {
+        // The cells are read even when the row is dropped.
+        let row = rh_row(mut reader, shape.head_row)
+        if shape.head_kept { head.values.second.push(move row) }
+    }
+    for section in shape.sections {
+        let name = reader.tree.nodes[section].name.clone()
+        let attr = rh_attr(reader.tree.nodes[section].attrs, "")
+        if name == "caption" {
+            caption = rh_blocks_in(mut reader, section)
+            continue
+        }
+        let rows: Vec<Row> = []
+        let head_cells: Vec<i64> = []
+        // Rows of header cells at the start of a body are its head.
+        let body_head: u64 = 0
+        let leading = name == "tbody"
+        for row in rh_elements(reader.tree, section) {
+            if row == shape.head_row { continue }
+            if leading && rh_header_row(reader.tree, row) { body_head += 1 } else { leading = false }
+            head_cells.push(rh_leading_headers(reader.tree, row))
+            rows.push(rh_row(mut reader, row))
+        }
+        rh_resolve_spans(mut rows)
+        if name == "thead" {
+            head = TableSection { values: Pair { first: move attr, second: move rows } }
+        } else if name == "tfoot" {
+            // Of two feet the first is the foot.
+            if foot is .None { foot = .Some(TableSection { values: Pair { first: move attr, second: move rows } }) }
+        } else if !rows.is_empty() || !reader.tree.nodes[section].implied {
+            let body_rows: Vec<Row> = []
+            for i in body_head..rows.len() { body_rows.push(rows[i].clone()) }
+            rows.truncate(body_head)
+            let stub = rh_row_headers(body_rows, head_cells[body_head..head_cells.len()])
+            bodies.push(TableBody { attr: move attr, row_header_columns: stub, head: move rows, rows: move body_rows })
+        }
+    }
+    let table = Table {
+        attr: rh_attr(reader.tree.nodes[id].attrs, ""),
+        caption: Caption { values: Pair { first: .None, second: Blocks { items: move caption } } },
+        columns: [],
+        head: move head,
+        bodies: move bodies,
+        foot: foot ?? TableSection { values: Pair { first: no_attr(), second: [] } },
+    }
+    rh_table_columns(mut table, rh_column_widths(reader.tree, shape.columns))
+    rh_normalize_table(mut table)
+    out.blocks.push(.Table { table: move table })
+}
+
+priv fn rh_elements(tree: html5.Tree, parent: u64) -> Vec<u64> {
+    let elements: Vec<u64> = []
+    for id in tree.nodes[parent].children {
+        if tree.nodes[id].kind is .Element { elements.push(id) }
+    }
+    elements
+}
+
+/// Whether text other than white space stands directly in an element.
+priv fn rh_has_text(tree: html5.Tree, parent: u64) -> bool {
+    for id in tree.nodes[parent].children {
+        if tree.nodes[id].kind is .Text && !rh_stripped(tree.nodes[id].text).is_empty() { return true }
+    }
+    false
+}
+
+priv fn rh_table_shape(tree: html5.Tree, id: u64) -> Option<HtmlTable> {
+    let shape = HtmlTable { sections: [], columns: [], head_row: 0, head_kept: false }
+    // Text outside the cells and the caption makes it no table, so that
+    // the text is kept.
+    if rh_has_text(tree, id) { return .None }
+    let parts = rh_elements(tree, id)
+    let at: u64 = 0
+    let rows: u64 = 0
+    let dropped: u64 = 0
+    if at < parts.len() && tree.is_element(parts[at], "caption") {
+        shape.sections.push(parts[at])
+        at += 1
+    }
+    // Column groups are all written out, or else one is implied around
+    // `col` elements.
+    let groups: u64 = 0
+    let implied = false
+    while at < parts.len() && tree.is_element(parts[at], "colgroup") {
+        if groups > 0 && (implied || tree.nodes[parts[at]].implied) { return .None }
+        implied = tree.nodes[parts[at]].implied
+        if rh_has_text(tree, parts[at]) { return .None }
+        for column in rh_elements(tree, parts[at]) {
+            if !tree.is_element(column, "col") { return .None }
+            shape.columns.push(column)
+        }
+        groups += 1
+        at += 1
+    }
+    if at < parts.len() && tree.is_element(parts[at], "thead") {
+        rows += rh_section_rows(tree, parts[at])?
+        shape.sections.push(parts[at])
+        at += 1
+    } else if at < parts.len() && tree.is_element(parts[at], "tbody") && tree.nodes[parts[at]].implied {
+        // Without `thead`, a first row of header cells is the head. The
+        // row has to stand directly in the table.
+        let first = rh_elements(tree, parts[at])
+        if !first.is_empty() && tree.is_element(first[0], "tr") && rh_header_row(tree, first[0]) {
+            shape.head_row = first[0]
+            shape.head_kept = !rh_elements(tree, first[0]).is_empty()
+            if !shape.head_kept { dropped = 1 }
+        }
+    }
+    if at < parts.len() && tree.is_element(parts[at], "tfoot") {
+        rows += rh_section_rows(tree, parts[at])?
+        shape.sections.push(parts[at])
+        at += 1
+    }
+    while at < parts.len() && tree.is_element(parts[at], "tbody") {
+        rows += rh_section_rows(tree, parts[at])?
+        shape.sections.push(parts[at])
+        at += 1
+    }
+    if at < parts.len() && tree.is_element(parts[at], "tfoot") {
+        rows += rh_section_rows(tree, parts[at])?
+        shape.sections.push(parts[at])
+        at += 1
+    }
+    if at != parts.len() || rows == dropped { return .None }
+    .Some(shape)
+}
+
+/// The number of rows in a part of a table, or nothing when it holds
+/// anything but rows of cells.
+priv fn rh_section_rows(tree: html5.Tree, id: u64) -> Option<u64> {
+    let rows = rh_elements(tree, id)
+    if rh_has_text(tree, id) { return .None }
+    for row in rows {
+        if !tree.is_element(row, "tr") || tree.nodes[row].implied || rh_has_text(tree, row) { return .None }
+        for cell in rh_elements(tree, row) {
+            if !tree.is_element(cell, "td") && !tree.is_element(cell, "th") { return .None }
+        }
+    }
+    .Some(rows.len())
+}
+
+/// Whether a row has header cells only.
+priv fn rh_header_row(tree: html5.Tree, row: u64) -> bool {
+    for cell in rh_elements(tree, row) {
+        if !tree.is_element(cell, "th") { return false }
+    }
+    true
+}
+
+priv fn rh_leading_headers(tree: html5.Tree, row: u64) -> i64 {
+    let count: i64 = 0
+    for cell in rh_elements(tree, row) {
+        if !tree.is_element(cell, "th") { break }
+        count += 1
+    }
+    count
+}
+
+priv fn rh_row(mut reader: HtmlReader, id: u64) -> Row {
+    let cells: Vec<Cell> = []
+    for cell in rh_elements(reader.tree, id) { cells.push(rh_cell(mut reader, cell)) }
+    Row { values: Pair { first: rh_attr(reader.tree.nodes[id].attrs, ""), second: move cells } }
+}
+
+/// Read `td` or `th`. The alignment comes from `align` or else from
+/// `text-align` in `style`, and neither stays among the attributes.
+priv fn rh_cell(mut reader: HtmlReader, id: u64) -> Cell {
+    let attrs = reader.tree.nodes[id].attrs.clone()
+    let rules = rh_style_rules(rh_source_attr(attrs, "style") ?? "")
+    let align = rh_source_attr(attrs, "align") ?? (rh_lookup(rules, "text-align") ?? "")
+    let kept: Vec<html5.Attribute> = []
+    for item in attrs {
+        if item.name == "align" || item.name == "colspan" || item.name == "rowspan" || item.name == "text-align" { continue }
+        if item.name != "style" {
+            kept.push(item.clone())
+            continue
+        }
+        let rest: Vec<str> = []
+        for rule in rules {
+            if rule.first != "text-align" { rest.push("${rule.first}: ${rule.second}") }
+        }
+        if !rest.is_empty() { kept.push(html5.Attribute { name: "style", value: std.text.join(rest, "; ") }) }
+    }
+    Cell {
+        attr: rh_attr(kept, ""),
+        alignment: match align {
+            "left" => .AlignLeft,
+            "right" => .AlignRight,
+            "center" => .AlignCenter,
+            _ => .AlignDefault,
+        },
+        row_span: rh_integer(rh_source_attr(attrs, "rowspan") ?? "") ?? 1,
+        // A span below one would leave the cell no column.
+        col_span: rh_column_span(rh_source_attr(attrs, "colspan") ?? ""),
+        blocks: Blocks { items: rh_blocks_in(mut reader, id) },
+    }
+}
+
+priv fn rh_column_span(text: str) -> i64 {
+    let span = rh_integer(text) ?? 1
+    if span < 1 { 1 } else { span }
+}
+
+/// `rowspan="0"` reaches the end of its part of the table.
+priv fn rh_resolve_spans(mut rows: Vec<Row>) {
+    let count = rows.len()
+    for i in 0..count {
+        for j in 0..rows[i].values.second.len() {
+            if rows[i].values.second[j].row_span == 0 { rows[i].values.second[j].row_span = (count - i).to_i64() }
+        }
+    }
+}
+
+/// The number of columns that header cells at the start of each row
+/// take. Pandoc makes them row headers only when every row agrees.
+priv fn rh_row_headers(rows: [Row], head_cells: [i64]) -> i64 {
+    let columns: Vec<i64> = Vec.filled(rows.len(), 0)
+    for i in 0..rows.len() {
+        for j in 0..head_cells[i].to_u64() {
+            let cell = rows[i].values.second[j]
+            // Only the rows the cell covers, so that a long table is read
+            // in time that grows with its length.
+            let k = i
+            while k < rows.len() && k.to_i64() < i.to_i64() + cell.row_span {
+                columns[k] += cell.col_span
+                k += 1
+            }
+        }
+    }
+    for count in columns {
+        if count != columns[0] { return 0 }
+    }
+    if columns.is_empty() { 0 } else { columns[0] }
+}
+
+/// The width each `col` gives its column: a percentage in `width` or in
+/// a `style` that starts with `width:`. A width such as `2*` is a share of
+/// what the percentages leave. Other widths are not read.
+priv fn rh_column_widths(tree: html5.Tree, columns: [u64]) -> Vec<ColWidth> {
+    let widths: Vec<ColWidth> = []
+    let shares: Vec<i64> = []
+    let taken: f64 = 0.0
+    let shared: i64 = 0
+    for column in columns {
+        let pairs = rh_pairs(tree.nodes[column].attrs, "")
+        let width: ColWidth = .ColWidthDefault
+        let share: i64 = 0
+        if rh_lookup(pairs, "width") is .Some(value) {
+            if value.ends_with("*") {
+                share = rh_integer(value[0..value.len() - 1]) ?? 1
+            } else if value.ends_with("%") && rh_number(value[0..value.len() - 1]) is .Some(percent) {
+                width = .ColWidth { width: percent / 100.0 }
+            }
+        } else if rh_lookup(pairs, "style") is .Some(style) && style.starts_with("width:") && style.contains("%") {
+            let digits = ""
+            for c in style[6..].chars() {
+                if !(c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '%' || c == '\'' || c == '"' || c == ';') {
+                    std.text.push_char(mut digits, c)
+                }
+            }
+            if rh_number(digits) is .Some(percent) { width = .ColWidth { width: percent / 100.0 } }
+        }
+        if width is .ColWidth { width: part } { taken += part }
+        shared += share
+        shares.push(share)
+        widths.push(width)
+    }
+    if shared == 0 { return widths }
+    // A column without a share keeps its width, and so does one with a
+    // share of 0 beside others.
+    let unit = (1.0 - taken) / shared.to_f64()
+    for i in 0..widths.len() {
+        if columns.len() > i && rh_is_share(tree, columns[i]) { widths[i] = .ColWidth { width: shares[i].to_f64() * unit } }
+    }
+    widths
+}
+
+priv fn rh_is_share(tree: html5.Tree, column: u64) -> bool {
+    (rh_lookup(rh_pairs(tree.nodes[column].attrs, ""), "width") ?? "").ends_with("*")
+}
+
+/// A decimal number such as `33.3`, with white space around it allowed.
+priv fn rh_number(text: str) -> Option<f64> {
+    let digits = rh_stripped(text)
+    let negative = digits.starts_with("-")
+    if negative { digits = digits[1..].clone() }
+    let whole: f64 = 0.0
+    let scale: f64 = 1.0
+    let fraction = false
+    let count: u64 = 0
+    let after: u64 = 0
+    for i in 0..digits.len() {
+        let byte = digits.byte(i)
+        if byte == '.' && !fraction && count > 0 {
+            fraction = true
+            continue
+        }
+        if byte < '0' || byte > '9' || count > 15 { return .None }
+        whole = whole * 10.0 + (byte - '0').to_u64().to_f64()
+        count += 1
+        if fraction {
+            scale = scale * 10.0
+            after += 1
+        }
+    }
+    if count == 0 || (fraction && after == 0) { return .None }
+    let value = whole / scale
+    .Some(if negative { -value } else { value })
+}
+
+/// Set the columns of a table as Pandoc does: alignments from the first
+/// row of the bodies, and widths from `col`. Without `col`, a table whose
+/// cells are all one line has default widths, and any other table equal
+/// ones.
+priv fn rh_table_columns(mut table: Table, widths: Vec<ColWidth>) {
+    let count: i64 = 0
+    let simple = true
+    let first: Option<Row> = .None
+    let sections: Vec<Vec<Row>> = [table.head.values.second.clone()]
+    for body in table.bodies {
+        sections.push(body.head.clone())
+        sections.push(body.rows.clone())
+    }
+    sections.push(table.foot.values.second.clone())
+    for i in 0..sections.len() {
+        for row in sections[i] {
+            // The first and the last are the head and the foot.
+            if first is .None && i > 0 && i + 1 < sections.len() { first = .Some(row.clone()) }
+            let width: i64 = 0
+            for cell in row.values.second {
+                width += cell.col_span
+                if !rh_simple_cell(cell.blocks.items) { simple = false }
+            }
+            if width > count { count = width }
+        }
+    }
+    let alignments: Vec<Alignment> = []
+    if first is .Some(row) {
+        for cell in row.values.second {
+            let span: i64 = 0
+            while span < cell.col_span {
+                alignments.push(cell.alignment)
+                span += 1
+            }
+        }
+    }
+    let columns: u64 = if count > 0 { count.to_u64() } else { 0 }
+    for i in 0..columns {
+        let width: ColWidth = if widths.is_empty() {
+            if simple { .ColWidthDefault } else { .ColWidth { width: 1.0 / columns.to_f64() } }
+        } else if i < widths.len() {
+            widths[i]
+        } else {
+            .ColWidthDefault
+        }
+        table.columns.push(Pair { first: if i < alignments.len() { alignments[i] } else { .AlignDefault }, second: width })
+    }
+}
+
+/// Whether a cell is at most one plain block or paragraph without a line break.
+priv fn rh_simple_cell(blocks: [Block]) -> bool {
+    if blocks.is_empty() { return true }
+    if blocks.len() != 1 { return false }
+    match blocks[0] {
+        .Plain { inlines } | .Para { inlines } => !rh_has_line_break(inlines.items),
+        _ => false,
+    }
+}
+
+priv fn rh_has_line_break(items: [Inline]) -> bool {
+    for inline in items {
+        let found = match inline {
+            .LineBreak => true,
+            .Emph { inlines } | .Strong { inlines } | .Underline { inlines } | .Strikeout { inlines }
+            | .Superscript { inlines } | .Subscript { inlines } | .SmallCaps { inlines } => rh_has_line_break(inlines.items),
+            .Quoted { content } => rh_has_line_break(content.second.items),
+            .Span { content } => rh_has_line_break(content.second.items),
+            .Cite { content } => rh_has_line_break(content.second.items),
+            .Link { content } | .Image { content } => rh_has_line_break(content.second.items),
+            _ => false,
+        }
+        if found { return true }
+    }
+    false
+}
+
+/// Fit each part of a table to its columns, as Pandoc's table builder
+/// does: a span that reaches past the table or over an earlier cell is
+/// cut, a cell that has no room is dropped, and a short row gets empty cells.
+priv fn rh_normalize_table(mut table: Table) {
+    let columns = table.columns.len()
+    rh_normalize_rows(mut table.head.values.second, 0, columns)
+    for i in 0..table.bodies.len() {
+        let stub = table.bodies[i].row_header_columns
+        let head: u64 = if stub < 0 { 0 } else if stub.to_u64() > columns { columns } else { stub.to_u64() }
+        table.bodies[i].row_header_columns = head.to_i64()
+        rh_normalize_rows(mut table.bodies[i].head, 0, columns)
+        rh_normalize_rows(mut table.bodies[i].rows, head, columns - head)
+    }
+    rh_normalize_rows(mut table.foot.values.second, 0, columns)
+}
+
+/// Lay the cells of each row on a grid of `head` row header columns and
+/// `rest` other columns. A cell does not cross from the first to the second.
+priv fn rh_normalize_rows(mut rows: Vec<Row>, head: u64, rest: u64) {
+    let count = rows.len()
+    let head_hang: Vec<i64> = Vec.filled(head, 1)
+    let rest_hang: Vec<i64> = Vec.filled(rest, 1)
+    for i in 0..count {
+        let cells = rows[i].values.second.clone()
+        // A cell reaches at most to the end of its part of the table.
+        let room = (count - i).to_i64()
+        for j in 0..cells.len() {
+            if cells[j].row_span > room { cells[j].row_span = room }
+            if cells[j].row_span < 1 { cells[j].row_span = 1 }
+        }
+        let placed: Vec<Cell> = []
+        let at: u64 = 0
+        head_hang = rh_place_cells(head_hang, cells, mut at, mut placed)
+        rest_hang = rh_place_cells(rest_hang, cells, mut at, mut placed)
+        rows[i].values.second = move placed
+    }
+}
+
+/// Place cells from `cells[at]` on in one row. `hang` has, for each
+/// column, how many rows the cell above still covers, counting its own.
+/// Gives the same for this row.
+priv fn rh_place_cells(hang: Vec<i64>, cells: [Cell], mut at: u64, mut placed: Vec<Cell>) -> Vec<i64> {
+    let next: Vec<i64> = []
+    let column: u64 = 0
+    while column < hang.len() {
+        if hang[column] > 1 {
+            next.push(hang[column] - 1)
+            column += 1
+            continue
+        }
+        let cell = if at < cells.len() { cells[at].clone() } else { empty_cell() }
+        at += 1
+        let wanted: u64 = if cell.col_span > 1 { cell.col_span.to_u64() } else { 1 }
+        let span: u64 = 0
+        while column + span < hang.len() && hang[column + span] == 1 && span < wanted { span += 1 }
+        cell.col_span = span.to_i64()
+        for _ in 0..span { next.push(cell.row_span) }
+        column += span
+        placed.push(move cell)
+    }
+    next
+}

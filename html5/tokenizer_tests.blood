@@ -1,0 +1,118 @@
+namespace html5
+
+test "tokenize tags, attributes, text and a comment" {
+    let tokens = tokenize("<!DOCTYPE html><p class=a id='b' c>T&amp;J<br/><!-- x --></p>")
+    let expected: Vec<Token> = [
+        .Doctype { name: .Some("html"), public_id: .None, system_id: .None, force_quirks: false },
+        .StartTag { name: "p", attrs: [Attribute { name: "class", value: "a" }, Attribute { name: "id", value: "b" }, Attribute { name: "c", value: "" }], self_closing: false },
+        .Text { text: "T&J" },
+        .StartTag { name: "br", attrs: [], self_closing: true },
+        .Comment { text: " x " },
+        .EndTag { name: "p" },
+        .Eof,
+    ]
+    assert tokens == expected
+}
+
+test "read a processing instruction, and an XML declaration as a comment" {
+    let expected: Vec<Token> = [.ProcessingInstruction { target: "page", data: "a=b?" }, .Comment { text: "?xml version=\"1.0\"?" }, .Eof]
+    assert tokenize("<?page  a=b??><?xml version=\"1.0\"?>") == expected
+}
+
+test "raw text and RCDATA elements hold no tags" {
+    let tokens = tokenize("<title>a &lt; <b></title><style>p > a &lt; </b></style><script><!--<script></script>--></script>")
+    let expected: Vec<Token> = [
+        .StartTag { name: "title", attrs: [], self_closing: false },
+        .Text { text: "a < <b>" },
+        .EndTag { name: "title" },
+        .StartTag { name: "style", attrs: [], self_closing: false },
+        .Text { text: "p > a &lt; </b>" },
+        .EndTag { name: "style" },
+        .StartTag { name: "script", attrs: [], self_closing: false },
+        .Text { text: "<!--<script></script>-->" },
+        .EndTag { name: "script" },
+        .Eof,
+    ]
+    assert tokens == expected
+}
+
+test "replace invalid UTF-8 and carriage returns on input" {
+    let source: Vec<u8> = b"a\xff\r\nb\rc"
+    let expected: Vec<Token> = [.Text { text: "a\u{fffd}\nb\nc" }, .Eof]
+    assert tokenize(source) == expected
+}
+
+test "keep NUL in data and replace it elsewhere" {
+    let tokens = tokenize("a\0<p \0=\0>\0<!--\0--><title>\0</title>")
+    let expected: Vec<Token> = [
+        .Text { text: "a\0" },
+        .StartTag { name: "p", attrs: [Attribute { name: "\u{fffd}", value: "\u{fffd}" }], self_closing: false },
+        .Text { text: "\0" },
+        .Comment { text: "\u{fffd}" },
+        .StartTag { name: "title", attrs: [], self_closing: false },
+        .Text { text: "\u{fffd}" },
+        .EndTag { name: "title" },
+        .Eof,
+    ]
+    assert tokens == expected
+}
+
+priv const TK_SAMPLE: str = "<!DOCTYPE html PUBLIC \"-//W3C//DTD\" 'x.dtd'><a b=\"c&amp;\" d='e' f=g h/><!-- i --!> --><?j k?><![CDATA[l]]></a>&lt;<script><!--<script></script>--></script><title>&#x41;</title m>"
+
+/// The tokens of `source` read from `mode`, as a count. Ending at all is the check.
+priv fn tk_count(source: [u8], mode: TextMode) -> u64 {
+    let tokenizer = Tokenizer.new(source)
+    tokenizer.allow_cdata = true
+    tokenizer.switch_to(mode, "script")
+    let count: u64 = 0
+    while !(tokenizer.next() is .Eof) { count += 1 }
+    assert tokenizer.next() is .Eof
+    count
+}
+
+test "every truncation of a document ends in every mode" {
+    let bytes = std.bytes.of_str(TK_SAMPLE)
+    let modes: [TextMode; 6] = [.Data, .Rcdata, .Rawtext, .ScriptData, .Plaintext, .Cdata]
+    let total: u64 = 0
+    for end in 0..bytes.len() + 1 {
+        for mode in modes { total += tk_count(bytes.view_of()[0..end], mode) }
+    }
+    assert total > bytes.len()
+}
+
+@overflow(wrap)
+priv fn tk_step(state: u64) -> u64 {
+    state * 6364136223846793005 + 1442695040888963407
+}
+
+test "arbitrary bytes end" (seed: u64) {
+    // A small alphabet makes markup likely. The rest are NUL, invalid UTF-8 and text.
+    let alphabet: Vec<u8> = b"<>/!-?=\"'& \n\r\0\xff\xc3[]aZscript"
+    let state = seed
+    let source: Vec<u8> = []
+    for _ in 0..2000 {
+        state = tk_step(state)
+        source.push(alphabet[(state >> 33) % alphabet.len()])
+    }
+    let modes: [TextMode; 6] = [.Data, .Rcdata, .Rawtext, .ScriptData, .Plaintext, .Cdata]
+    for mode in modes { assert tk_count(source, mode) <= source.len() + 1 }
+    assert tokenize(source).len() > 0
+}
+
+test "decode character references by context" {
+    assert decode_references("&amp;&notit;&not=&#128;&#x41&#0;&#xD800;&#99999999999;", false) == "&¬it;¬=€A\u{fffd}\u{fffd}\u{fffd}"
+    assert decode_references("?a=1&copy=2&copy;&copy &notit;&not", true) == "?a=1&copy=2©© &notit;¬"
+    assert decode_references("&;&x;&#;&#x;&#xg;& &&amp", false) == "&;&x;&#;&#x;&#xg;& &&"
+    assert decode_references("&NotEqualTilde;&nGt;", false) == "\u{2242}\u{338}\u{226b}\u{20d2}"
+}
+
+test "a CDATA section needs the flag and its exact marker" {
+    let source = "<![CDATA[<a>&amp;]]><![cdata[b]]>"
+    let comments: Vec<Token> = [.Comment { text: "[CDATA[<a" }, .Text { text: "&]]>" }, .Comment { text: "[cdata[b]]" }, .Eof]
+    assert tokenize(source) == comments
+    let tokenizer = Tokenizer.new(source)
+    tokenizer.allow_cdata = true
+    assert tokenizer.next() == .Text { text: "<a>&amp;" }
+    assert tokenizer.next() == .Comment { text: "[cdata[b]]" }
+    assert tokenizer.next() is .Eof
+}

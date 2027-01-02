@@ -1,0 +1,197 @@
+namespace transfusion
+
+/// Read `pre`. With `code` as its first child it is a code block. Otherwise
+/// Pandoc reads its content as usual, with each line end a line break and
+/// each space a no-break space.
+priv fn rh_pre(mut reader: HtmlReader, id: u64, mut out: HtmlBlocks) {
+    rh_flush(mut out)
+    let first = if reader.tree.nodes[id].children.is_empty() { 0 } else { reader.tree.nodes[id].children[0] }
+    if first != 0 && reader.tree.is_element(first, "code") {
+        // The attributes of `pre` come first, so they win over those of `code`.
+        let attrs: Vec<html5.Attribute> = []
+        for source in [id, first] {
+            for item in reader.tree.nodes[source].attrs {
+                let value = if item.name == "class" { rh_language_classes(item.value) } else { item.value.clone() }
+                attrs.push(html5.Attribute { name: item.name.clone(), value: move value })
+            }
+        }
+        let text = ""
+        rh_code_text(reader.tree, id, mut text)
+        if text.ends_with("\n") { text = text[0..text.len() - 1].clone() }
+        out.blocks.push(.CodeBlock { content: Pair { first: rh_attr(attrs, ""), second: move text } })
+        return
+    }
+    let outer = reader.pre
+    reader.pre = true
+    rh_block_children(mut reader, id, mut out)
+    rh_flush(mut out)
+    reader.pre = outer
+}
+
+/// The classes of a code block, without the `language-` that HTML puts
+/// before the name of a language.
+priv fn rh_language_classes(classes: str) -> str {
+    let words: Vec<str> = []
+    for word in rh_words(classes) {
+        words.push(if word.starts_with("language-") { word[9..].clone() } else { word.clone() })
+    }
+    std.text.join(words, " ")
+}
+
+/// The text inside a code block. `br` is a line end and other tags are dropped.
+priv fn rh_code_text(tree: html5.Tree, parent: u64, mut text: str) {
+    for id in tree.nodes[parent].children {
+        let node = tree.nodes[id]
+        if node.kind is .Text {
+            text.push(node.text)
+        } else if tree.is_element(id, "br") {
+            text.push("\n")
+        } else if node.kind is .Element {
+            rh_code_text(tree, id, mut text)
+        }
+    }
+}
+
+/// Read `div`, `section`, `aside`, `header` or `main` as a division.
+priv fn rh_div(mut reader: HtmlReader, id: u64, name: str, mut out: HtmlBlocks) {
+    rh_flush(mut out)
+    let attrs = reader.tree.nodes[id].attrs.clone()
+    if name == "div" && (rh_source_attr(attrs, "class") ?? "") == "line-block" {
+        if attrs.len() == 1 && !reader.has_block[id] {
+            let content: Vec<Inline> = []
+            rh_inline_children(reader, rh_context(reader), id, mut content)
+            out.blocks.push(.LineBlock { lines: rh_lines(ih_trimmed(content)) })
+            return
+        }
+        // Pandoc reads a line block only from the markup it writes, and no
+        // division where that fails.
+        rh_block_children(mut reader, id, mut out)
+        rh_flush(mut out)
+        return
+    }
+    let inner = HtmlBlocks { blocks: [], run: [], paragraph: false }
+    rh_block_children(mut reader, id, mut inner)
+    rh_flush(mut inner)
+    let read = rh_attr(attrs, "")
+    let attr = Attr { identifier: read.identifier.clone(), classes: [], attributes: [] }
+    if name == "section" || name == "aside" || name == "header" { attr.classes.push(name.clone()) }
+    for class in read.classes { attr.classes.push(class.clone()) }
+    let role = rh_lookup(read.attributes, "role")
+    if name == "main" && role is .None { attr.attributes.push(Pair { first: "role", second: "main" }) }
+    for pair in read.attributes { attr.attributes.push(pair.clone()) }
+    if name == "main" || (role ?? "") == "main" { reader.has_main = true }
+    // A section that Pandoc wrote has its identifier on the division and
+    // on the heading. It belongs to the heading alone.
+    if !inner.blocks.is_empty() && inner.blocks[0] is .Header { heading } && heading.second.identifier == attr.identifier {
+        let plain = Attr { identifier: "", classes: heading.second.classes.clone(), attributes: heading.second.attributes.clone() }
+        inner.blocks[0] = .Header { heading: Triple { first: heading.first, second: move plain, third: heading.third.clone() } }
+    }
+    out.blocks.push(.Div { division: Pair { first: move attr, second: Blocks { items: inner.blocks.clone() } } })
+}
+
+/// The lines of a line block: the content between line breaks, without
+/// soft breaks.
+priv fn rh_lines(content: [Inline]) -> Vec<Inlines> {
+    let lines: Vec<Inlines> = []
+    let line: Vec<Inline> = []
+    for inline in content {
+        if inline is .LineBreak {
+            lines.push(Inlines { items: std.mem.replace(mut line, []) })
+        } else if !(inline is .SoftBreak) {
+            line.push(inline.clone())
+        }
+    }
+    lines.push(Inlines { items: move line })
+    lines
+}
+
+/// The main content, as Pandoc picks it from the blocks it read. One
+/// division with the role `main` stands for the document: its content when
+/// it has no identifier or class, and the division itself otherwise.
+/// Several are kept and the rest of the document is dropped.
+priv fn rh_main(blocks: Vec<Block>) -> Vec<Block> {
+    let found: Vec<Block> = []
+    rh_find_main(blocks, mut found)
+    if found.is_empty() { return blocks.clone() }
+    if found.len() == 1 && found[0] is .Div { division } && division.first.identifier.is_empty() && division.first.classes.is_empty() {
+        return division.second.items.clone()
+    }
+    found
+}
+
+priv fn rh_find_main(blocks: [Block], mut found: Vec<Block>) {
+    for block in blocks {
+        match block {
+            .Div { division } => {
+                if (rh_lookup(division.first.attributes, "role") ?? "") == "main" { found.push(block.clone()) }
+                rh_find_main(division.second.items, mut found)
+            }
+            .BlockQuote { blocks: inner } => rh_find_main(inner.items, mut found),
+            .BulletList { items } => for item in items { rh_find_main(item.items, mut found) },
+            .OrderedList { list } => for item in list.second { rh_find_main(item.items, mut found) },
+            .DefinitionList { entries } => for entry in entries {
+                for definition in entry.second { rh_find_main(definition.items, mut found) }
+            },
+            .Figure { figure } => {
+                rh_find_main(figure.second.values.second.items, mut found)
+                rh_find_main(figure.third.items, mut found)
+            }
+            .Table { table } => {
+                rh_find_main(table.caption.values.second.items, mut found)
+                rh_find_main_rows(table.head.values.second, mut found)
+                for body in table.bodies {
+                    rh_find_main_rows(body.head, mut found)
+                    rh_find_main_rows(body.rows, mut found)
+                }
+                rh_find_main_rows(table.foot.values.second, mut found)
+            }
+            _ => (),
+        }
+    }
+}
+
+priv fn rh_find_main_rows(rows: [Row], mut found: Vec<Block>) {
+    for row in rows {
+        for cell in row.values.second { rh_find_main(cell.blocks.items, mut found) }
+    }
+}
+
+/// The metadata Pandoc reads: the language of the document, its title, and
+/// each `meta` element with a name. A name that repeats gives a list.
+priv fn rh_meta(tree: html5.Tree) -> Map<str, MetaValue> {
+    let meta: Map<str, MetaValue> = Map.new()
+    rh_meta_lang(tree, tree.html(), mut meta)
+    for id in tree.nodes[tree.head()].children {
+        if tree.is_element(id, "title") {
+            let content: Vec<Inline> = []
+            ih_text(tree.text_content(id), true, mut content)
+            meta.insert("title", .MetaInlines { inlines: Inlines { items: ih_trimmed(content) } })
+        } else if tree.is_element(id, "meta") {
+            let name = tree.attr(id, "name") ?? ""
+            if name.is_empty() { continue }
+            let content: Vec<Inline> = []
+            ih_text(tree.attr(id, "content") ?? "", false, mut content)
+            let value: MetaValue = .MetaInlines { inlines: Inlines { items: move content } }
+            let combined: MetaValue = match meta.lookup(name) {
+                .Some(.MetaList { list }) => {
+                    let items = list.items.clone()
+                    items.push(move value)
+                    .MetaList { list: MetaListItems { items: move items } }
+                }
+                .Some(other) => .MetaList { list: MetaListItems { items: [other.clone(), move value] } },
+                .None => move value,
+            }
+            meta.insert(move name, move combined)
+        }
+    }
+    rh_meta_lang(tree, tree.body(), mut meta)
+    meta
+}
+
+priv fn rh_meta_lang(tree: html5.Tree, id: u64, mut meta: Map<str, MetaValue>) {
+    let lang = tree.attr(id, "lang") ?? (tree.attr(id, "xml:lang") ?? "")
+    if tree.attr(id, "lang") is .None && tree.attr(id, "xml:lang") is .None { return }
+    let content: Vec<Inline> = []
+    ih_text(lang, false, mut content)
+    meta.insert("lang", .MetaInlines { inlines: Inlines { items: move content } })
+}
