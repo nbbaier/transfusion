@@ -40,7 +40,7 @@ priv fn yaml_line(p: Markdown, at: u64) -> u64 {
 // Read a block of YAML between `---` and `---` or `...`, as Pandoc's
 // `yamlMetaBlock` does. Its fields are added to the document's metadata.
 priv fn yaml_block(mut p: Markdown) -> bool {
-    if !p.yaml_error.message.is_empty() { return false }
+    if !p.yaml_error.message.is_empty() || !p.x.yaml_metadata_block { return false }
     let start = p.at
     if peek(p, 0) != '-' || peek(p, 1) != '-' || peek(p, 2) != '-' { return false }
     let at = rest_blank(p, start + 3, false)
@@ -395,7 +395,7 @@ priv fn shown_number(negative: bool, digits: str, given: i64) -> str {
 // Read Pandoc's title block: up to three lines that start with `%`, for
 // the title, the authors and the date.
 priv fn title_block(mut p: Markdown) {
-    if peek(p, 0) != '%' { return }
+    if peek(p, 0) != '%' || !p.x.pandoc_title_block { return }
     let title = title_line(mut p)
     let items = trimmed_inlines(inlines_from(mut p, title, true))
     if !items.is_empty() {

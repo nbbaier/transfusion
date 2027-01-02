@@ -11,9 +11,9 @@ In Blood, call `transfusion.read_markdown(source)`. It fails with
 `MacroLoop` when a TeX macro expands to itself without end.
 
 The reader reads all the syntax that is on in Pandoc's `markdown` by
-default. Two steps are left: extensions cannot be switched on or off
-yet, and a Markdown file without `-f` is still read as [`gfm`](gfm.md).
-It will be read as `markdown`, as in Pandoc. See the
+default, and each of those [extensions](#extensions) can be switched
+off. One step is left: a Markdown file without `-f` is still read as
+[`gfm`](gfm.md). It will be read as `markdown`, as in Pandoc. See the
 [tracking issue](https://github.com/nbbaier/transfusion/issues/91).
 
 The reader is a port of Pandoc's, not a layer on CommonMark. The two
@@ -71,28 +71,81 @@ grammars differ. For example, `a_b_c` has no emphasis here, and
 | HTML spans | `<span>` with inlines in it, up to `</span>`, with its attributes. The classes `smallcaps`, `ul` and `underline` become small caps and underline |
 | Smart punctuation | Straight quotes become quotations, `--` an en dash, `---` an em dash and `...` an ellipsis. A quote that opens nothing is an apostrophe or a closing mark. A space after an abbreviation such as `Mr.` or `e.g.` becomes a non-breaking space |
 
-Pandoc's extensions for these are `auto_identifiers`, `header_attributes`,
-`blank_before_header`, `space_in_atx_header`, `intraword_underscores`,
-`all_symbols_escapable`, `escaped_line_breaks`, `shortcut_reference_links`,
-`implicit_header_references`, `link_attributes`, `inline_code_attributes`,
-`bracketed_spans`, `implicit_figures`, `strikeout`, `superscript`,
-`subscript`, `smart`, `fancy_lists`, `startnum`, `task_lists`,
-`blank_before_blockquote`, `fenced_code_blocks`, `backtick_code_blocks`,
-`fenced_code_attributes`, `raw_attribute`, `tex_math_dollars`, `raw_tex`,
-`latex_macros`, `footnotes`, `inline_notes`, `citations`,
-`definition_lists`, `example_lists`, `line_blocks`,
-`yaml_metadata_block`, `pandoc_title_block`, `pipe_tables`,
-`simple_tables`, `multiline_tables`, `grid_tables`, `table_captions`,
-`table_attributes`,
-`raw_html`, `markdown_in_html_blocks`, `native_divs`,
-`fenced_divs` and `native_spans`. They cannot be switched off yet.
+## Extensions
 
-## What is not read yet
+Every extension that is on in Pandoc's `markdown` by default is on here,
+and each can be switched off by name, as in Pandoc:
 
-Syntax that is off in Pandoc's `markdown` by default, such as
-`emoji`, `hard_line_breaks` or `wikilinks`. Switches for extensions have
-an issue in the
-[v0.7 milestone](https://github.com/nbbaier/transfusion/milestone/7).
+```sh
+printf '"Quoted" -- and ~~struck~~\n' | ./transfusion -f markdown-smart-strikeout -t html
+```
+
+`+name` switches one back on, and wins over `-name` wherever the two
+stand, as in Pandoc. In Blood, name the extensions to read without in
+`MarkdownOptions.disabled` and call `transfusion.read_markdown_with`.
+`transfusion.markdown_extensions()` gives the names.
+
+| Extension | What it reads |
+| --- | --- |
+| `all_symbols_escapable` | A backslash escapes any character that is not a letter or a digit. Without it, only ``\`*_{}[]()>#+-.!`` |
+| `auto_identifiers` | Headings get an identifier from their text |
+| `backtick_code_blocks` | Code fenced with backticks, which also ends a paragraph |
+| `blank_before_blockquote` | A quotation needs a blank line before it |
+| `blank_before_header` | A `#` heading needs a blank line before it |
+| `bracketed_spans` | `[text]{.class}` |
+| `citations` | `[@key]` and `@key` |
+| `definition_lists` | Terms with definitions that start with `:` or `~` |
+| `escaped_line_breaks` | A backslash at the end of a line is a line break |
+| `example_lists` | `(@)` lists and `@label` references |
+| `fancy_lists` | Ordered lists with letters, roman numerals, `#` and parentheses. Without it, only `1.` and `#.` |
+| `fenced_code_attributes` | `{#id .class}` on a fenced code block |
+| `fenced_code_blocks` | Code fenced with tildes |
+| `fenced_divs` | Divisions between lines of colons |
+| `footnotes` | `[^label]` and its definition |
+| `grid_tables` | Tables drawn with `+`, `-` and `\|` |
+| `header_attributes` | `{#id .class}` at the end of a heading |
+| `implicit_figures` | A paragraph that is one image becomes a figure |
+| `implicit_header_references` | `[Heading text]` links to that heading |
+| `inline_code_attributes` | `{.class}` after inline code |
+| `inline_notes` | `^[note text]` |
+| `intraword_underscores` | An underscore inside a word is plain |
+| `latex_macros` | TeX macro definitions are applied to math and raw TeX |
+| `line_blocks` | Lines that start with `\| ` |
+| `link_attributes` | `{.class}` after a link, an image or a link definition |
+| `markdown_in_html_blocks` | Markdown is read between the tags of an HTML block |
+| `multiline_tables` | Tables whose rows take several lines |
+| `native_divs` | `<div>` becomes a division |
+| `native_spans` | `<span>` becomes a span |
+| `pandoc_title_block` | `%` lines at the start give title, authors and date |
+| `pipe_tables` | Tables with `\|` between the cells |
+| `raw_attribute` | `{=format}` marks code as raw content |
+| `raw_html` | HTML tags pass through as raw HTML |
+| `raw_tex` | TeX commands and environments pass through as raw TeX |
+| `shortcut_reference_links` | `[key]` alone is a reference link |
+| `simple_tables` | Tables with a line of dashes under the header |
+| `smart` | Quotes, dashes, ellipses and the space after an abbreviation |
+| `space_in_atx_header` | A space must follow the `#` of a heading |
+| `startnum` | An ordered list starts at its first number |
+| `strikeout` | `~~text~~` |
+| `subscript` | `~text~` |
+| `superscript` | `^text^` |
+| `table_attributes` | `{#id .class}` at the end of a table caption |
+| `table_captions` | `Table:` or `:` before or after a table |
+| `task_lists` | `- [ ]` and `- [x]` become check boxes |
+| `tex_math_dollars` | Math between dollar signs |
+| `yaml_metadata_block` | YAML metadata between `---` lines |
+
+The extensions that Pandoc leaves off by default cannot be switched on
+yet. Asking for one fails with exit code 23: `abbreviations`, `alerts`, `angle_brackets_escapable`, `ascii_identifiers`, `autolink_bare_uris`, `east_asian_line_breaks`, `emoji`, `four_space_rule`, `gfm_auto_identifiers`, `gutenberg`, `hard_line_breaks`, `ignore_line_breaks`, `lists_without_preceding_blankline`, `literate_haskell`, `mark`, `markdown_attribute`, `mmd_header_identifiers`, `mmd_link_attributes`, `mmd_title_block`, `old_dashes`, `rebase_relative_paths`, `short_subsuperscripts`, `spaced_reference_links`, `tex_math_double_backslash`, `tex_math_single_backslash`, `wikilinks_title_after_pipe`, `wikilinks_title_before_pipe`.
+
+A name that Pandoc does not have for the format fails with exit code 23
+and Pandoc's message. `./transfusion --list-extensions` prints the list
+as Pandoc does, with a note on each extension that cannot be switched.
+
+`gfm`, `commonmark` and `html` take a switch only when it states the
+format's default, such as `gfm-smart`. Any other switch on them fails
+with exit code 23. Pandoc's other Markdown formats, `markdown_strict`,
+`markdown_mmd`, `markdown_phpextra` and `markdown_github`, are not read.
 
 ## Differences from Pandoc
 
@@ -178,9 +231,10 @@ All differences are also listed in [Testing Pandoc compatibility](compatibility.
 
 The [corpus](../tests/fixtures/markdown) holds a Markdown file for each
 kind of syntax and the JSON that Pandoc 3.15 builds from it, so the
-[tests](../tests/test_pandoc_markdown.py) run without Pandoc. While the
-reader is incomplete, the references are made with the extensions that are
-not read yet switched off in Pandoc. Rebuild them with:
+[tests](../tests/test_pandoc_markdown.py) run without Pandoc. One more
+[document](../tests/fixtures/markdown-switches/switches.md) uses every
+extension, and is stored as Pandoc reads it with each one switched off.
+Rebuild them with:
 
 ```sh
 python3 -B tests/markdown_fixtures.py

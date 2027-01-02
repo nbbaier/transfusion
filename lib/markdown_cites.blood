@@ -234,7 +234,7 @@ priv fn link_follows(mut p: Markdown) -> bool {
     let found = link_target(mut p) is .Some(_)
     if !found {
         p.at = here
-        found = markdown_attributes(mut p) is .Some(_)
+        found = p.x.bracketed_spans && markdown_attributes(mut p) is .Some(_)
     }
     if !found {
         p.at = here
@@ -392,6 +392,13 @@ priv fn textual_cite(mut p: Markdown) -> Option<Inline> {
                 })
                 return .Some(.RawInline { content: Pair { first: CITE, second: "$index" } })
             }
+        }
+        // Pandoc reads the brackets as a link too, and gives up the
+        // citation when it may not.
+        if !p.x.shortcut_reference_links {
+            p.at = start
+            p.note_number = number
+            return .None
         }
     }
     p.at = after

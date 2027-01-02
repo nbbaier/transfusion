@@ -16,6 +16,7 @@ pub fn read_markdown(source: str) -> Document fails { MacroLoop, BadMetadata } {
 pub fn read_markdown_with(source: str, options: MarkdownOptions) -> Document fails { MacroLoop, BadMetadata } {
     let p = new_markdown(source)
     p.columns = options.columns
+    p.x = extensions_without(options.disabled)
     title_block(mut p)
     let parsed = markdown_blocks(mut p)
     if !p.yaml_error.message.is_empty() { fail std.mem.replace(mut p.yaml_error, BadMetadata { line: 0, column: 0, message: "" }) }
@@ -48,6 +49,10 @@ priv struct Markdown {
     identifiers: Map<str, bool>,
     // The line length that decides whether a table gets column widths.
     columns: u64,
+    // The extensions that are on.
+    x: Extensions,
+    // Set while a heading is only looked for.
+    probe: bool,
     // Set while a table is only looked for, so that what is in its
     // cells is not read and leaves no trace.
     table_probe: bool,
@@ -223,7 +228,7 @@ priv fn new_markdown(source: str) -> Markdown {
     let budget = chars.len() * 64 + 1000000
     Markdown {
         chars: move chars, at: 0, last_word_end: NOWHERE, allow_breaks: true,
-        identifiers: Map.new(), columns: 72, table_probe: false, pipeless_from: NOWHERE, pipeless_to: 0, line_from: NOWHERE, line_to: 0, identifier_numbers: Map.new(), code_failed: [], fences: no_fences(), tex_pieces: [], notes: Map.new(), note_labels: [], finished_notes: Map.new(), in_note: false, note_left: -1, note_number: 0, meta_names: [], meta_values: [], meta_held: .Text { text: "" }, meta_open: [], yaml_error: BadMetadata { line: 0, column: 0, message: "" }, split: false, parts: [], in_text: false, place_chunk: NOWHERE, place_at: 0, place_line: 0, place_start: 0, cites: [], has_cites: false, key_chunk: NOWHERE, key_from: 0, key_to: 0, key_found: false, examples: Map.new(), next_example: 1, example_label: "", example_given: -1, example_read: false, term_chunk: NOWHERE, term_from: 0, term_to: 0, plain_chunk: NOWHERE, plain_from: 0, plain_to: 0, span_failed: NOWHERE, span_chunk: NOWHERE, html_block: "", div_level: 0, macro_loop: "", tex: new_tex(), depth: 0, entities: Map.new(),
+        identifiers: Map.new(), columns: 72, x: extensions_without([]), probe: false, table_probe: false, pipeless_from: NOWHERE, pipeless_to: 0, line_from: NOWHERE, line_to: 0, identifier_numbers: Map.new(), code_failed: [], fences: no_fences(), tex_pieces: [], notes: Map.new(), note_labels: [], finished_notes: Map.new(), in_note: false, note_left: -1, note_number: 0, meta_names: [], meta_values: [], meta_held: .Text { text: "" }, meta_open: [], yaml_error: BadMetadata { line: 0, column: 0, message: "" }, split: false, parts: [], in_text: false, place_chunk: NOWHERE, place_at: 0, place_line: 0, place_start: 0, cites: [], has_cites: false, key_chunk: NOWHERE, key_from: 0, key_to: 0, key_found: false, examples: Map.new(), next_example: 1, example_label: "", example_given: -1, example_read: false, term_chunk: NOWHERE, term_from: 0, term_to: 0, plain_chunk: NOWHERE, plain_from: 0, plain_to: 0, span_failed: NOWHERE, span_chunk: NOWHERE, html_block: "", div_level: 0, macro_loop: "", tex: new_tex(), depth: 0, entities: Map.new(),
         allow_links: true, in_list: false, quote: 0, keys: Map.new(), heading_keys: Map.new(), pending: [],
         effort: 0, budget, base: 0, nesting: 0, chunk: 0, chunks: 0, failed: Map.new(),
     }
@@ -315,7 +320,7 @@ priv fn markdown_block(mut p: Markdown, mut blocks: Vec<Block>) -> bool {
         }
     }
     if first == '\\' && raw_tex_block(mut p, mut blocks) { return true }
-    if first == '|' && offset == 0 {
+    if first == '|' && offset == 0 && p.x.line_blocks {
         if line_block(mut p) is .Some(lines) {
             blocks.push(move lines)
             return true
@@ -341,7 +346,7 @@ priv fn markdown_block(mut p: Markdown, mut blocks: Vec<Block>) -> bool {
         blocks.push(move list)
         return true
     }
-    if first == '[' && offset < 4 && note_block(mut p) { return true }
+    if first == '[' && offset < 4 && p.x.footnotes && note_block(mut p) { return true }
     if first == '[' {
         let number = p.note_number
         if reference_key(mut p) { return true }
@@ -366,14 +371,38 @@ priv fn markdown_paragraph(mut p: Markdown, mut blocks: Vec<Block>) {
         p.at += 1
         // A fenced code block ends a paragraph too.
         // So does the end of a `<div>` or of a fenced division.
-        let division = (p.html_block == "div" && html_closer(mut p) is .Some(_)) || (p.div_level > 0 && div_fence_end(p, p.at) is .Some(_))
-        if division || blank_lines(mut p) || at_fenced_code(mut p) {
+        let division = (p.x.native_divs && p.html_block == "div" && html_closer(mut p) is .Some(_)) || (p.div_level > 0 && div_fence_end(p, p.at) is .Some(_))
+        if division || blank_lines(mut p) || (p.x.backtick_code_blocks && at_fenced_code(mut p)) || (!p.x.blank_before_blockquote && quote_ahead(mut p)) || (!p.x.blank_before_header && heading_ahead(mut p)) {
             blocks.push(.Para { inlines: move inlines })
             return
         }
         p.at = after
     }
     blocks.push(.Plain { inlines: move inlines })
+}
+
+// Whether a quotation starts here. Nothing is read.
+priv fn quote_ahead(mut p: Markdown) -> bool {
+    let at = p.at
+    let found = quote_start(mut p)
+    p.at = at
+    found
+}
+
+// Whether a heading starts here. Nothing is read or kept.
+priv fn heading_ahead(mut p: Markdown) -> bool {
+    let at = p.at
+    let word = p.last_word_end
+    let number = p.note_number
+    let probing = p.probe
+    p.probe = true
+    let unused: Vec<Block> = []
+    let found = setext_heading(mut p, mut unused) || atx_heading(mut p, mut unused)
+    p.probe = probing
+    p.at = at
+    p.last_word_end = word
+    p.note_number = number
+    found
 }
 
 // Three or more of `*`, `-` or `_`, with spaces anywhere, alone on a line.
@@ -410,7 +439,9 @@ priv fn atx_heading(mut p: Markdown, mut blocks: Vec<Block>) -> bool {
     }
     // `#.` and `#)` start a list. Any other text must follow a space.
     let next = peek(p, 0)
-    if level == 0 || !(is_blank_char(next) || next == '\n' || next == NO_CHAR) {
+    let listed = p.x.fancy_lists && (next == '.' || next == ')')
+    let spaced = is_blank_char(next) || next == '\n' || next == NO_CHAR
+    if level == 0 || listed || (p.x.space_in_atx_header && !spaced) {
         p.at = start
         p.last_word_end = word
         return false
@@ -444,7 +475,7 @@ priv fn atx_closing(mut p: Markdown) -> Option<Attr> {
     let start = p.at
     while peek(p, 0) == '#' { p.at += 1 }
     skip_spaces(mut p)
-    let attr = markdown_attributes(mut p) ?? no_attr()
+    let attr = if p.x.header_attributes { markdown_attributes(mut p) ?? no_attr() } else { no_attr() }
     if !blank_lines(mut p) {
         p.at = start
         return .None
@@ -501,7 +532,7 @@ priv fn setext_heading(mut p: Markdown, mut blocks: Vec<Block>) -> bool {
 
 priv fn setext_end(mut p: Markdown) -> Option<Attr> {
     let start = p.at
-    let attr = markdown_attributes(mut p) ?? no_attr()
+    let attr = if p.x.header_attributes { markdown_attributes(mut p) ?? no_attr() } else { no_attr() }
     if !blank_lines(mut p) {
         p.at = start
         return .None
@@ -526,7 +557,9 @@ priv fn setext_underline(mut p: Markdown) -> i64 {
 // `registerHeader` gives it.
 priv fn push_heading(mut p: Markdown, mut blocks: Vec<Block>, level: i64, move attr: Attr, move content: Vec<Inline>, raw: str) {
     let items = trimmed_inlines(move content)
-    if attr.identifier.is_empty() {
+    // A heading that is only looked for leaves no trace.
+    if p.probe { return }
+    if attr.identifier.is_empty() && p.x.auto_identifiers {
         // Pandoc names the heading before any link definition is known.
         let base = markdown_identifier(stringified(trimmed_inlines(resolved_inlines(p, items, false))))
         if base.is_empty() { base = "section" }
@@ -543,10 +576,10 @@ priv fn push_heading(mut p: Markdown, mut blocks: Vec<Block>, level: i64, move a
         if p.identifiers.contains_str(identifier) { identifier = move base }
         attr.identifier = move identifier
     }
-    p.identifiers.insert(attr.identifier.clone(), true)
+    if !attr.identifier.is_empty() { p.identifiers.insert(attr.identifier.clone(), true) }
     // `[Heading text]` links to the heading, unless a definition has the key.
     let key = link_key("[$raw]")
-    if !raw.is_empty() && !p.heading_keys.contains_str(key) { p.heading_keys.insert(move key, "#${attr.identifier}") }
+    if p.x.implicit_header_references && !raw.is_empty() && !p.heading_keys.contains_str(key) { p.heading_keys.insert(move key, "#${attr.identifier}") }
     blocks.push(.Header { heading: Triple { first: level, second: move attr, third: Inlines { items: move items } } })
 }
 

@@ -21,14 +21,19 @@ list when a difference is added or fixed.
   empty task stays an item, `mailto:` and `xmpp:` autolinks link whole,
   and an unbalanced `)` stays in an autolink. See
   [GFM differences](gfm.md#differences-from-pandoc).
-- **Pandoc Markdown** (`-f markdown`) reads the default grammar, and
-  its extensions cannot be switched yet. What it reads nests at most
+- **Pandoc Markdown** (`-f markdown`) reads the default grammar. Its
+  extensions can be switched off, and those that Pandoc leaves off
+  cannot be switched on yet. What it reads nests at most
   200 deep, and text that would
   take Pandoc very long to read is cut short. Errors in YAML metadata
   are worded differently, and a few odd YAML inputs and a `<![CDATA[`
   after a block tag are read differently. Some broken grid tables that
   stop Pandoc with an error are read. See
   [Pandoc Markdown differences](markdown.md#differences-from-pandoc).
+- **Format extensions**: `gfm`, `commonmark` and `html` take a switch
+  only when it states the format's default, and no output format takes
+  another. `--list-extensions` adds a note to each extension that cannot
+  be switched. See [Extensions](markdown.md#extensions).
 - **Markdown files** are read as `gfm`, not Pandoc's Markdown, which is
   planned for v0.7. See [Convert files](../README.md#convert-files).
 

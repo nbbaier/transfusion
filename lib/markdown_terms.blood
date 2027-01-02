@@ -40,7 +40,7 @@ priv fn definition_follows(mut p: Markdown) -> bool {
 //     Term
 //     :   Definition
 priv fn definition_list(mut p: Markdown) -> Option<Block> {
-    if p.depth >= MARKDOWN_DEPTH || !definition_follows(mut p) { return .None }
+    if p.depth >= MARKDOWN_DEPTH || !p.x.definition_lists || !definition_follows(mut p) { return .None }
     let entries: Vec<Pair<Inlines, Vec<Blocks>>> = []
     loop {
         let start = p.at
@@ -167,7 +167,7 @@ priv fn resolved_definition(p: Markdown, move blocks: Vec<Block>) -> Vec<Block> 
         }
         kept.push(move block)
     }
-    let resolved = with_check_box(resolved_blocks(p, move kept))
+    let resolved = if p.x.task_lists { with_check_box(resolved_blocks(p, move kept)) } else { resolved_blocks(p, move kept) }
     if !tight { return resolved }
     let out: Vec<Block> = []
     for block in move resolved {

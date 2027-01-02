@@ -5,11 +5,14 @@ pub struct MarkdownOptions {
     /// The line length, as `--columns` gives it. A table with a line
     /// longer than this gets relative column widths.
     pub columns: u64,
+    /// The extensions to read without, by the names Pandoc gives them,
+    /// such as `smart`. See [[markdown_extensions]].
+    pub disabled: Vec<str>,
 }
 
 /// The options Pandoc starts with.
 pub fn markdown_options() -> MarkdownOptions {
-    MarkdownOptions { columns: 72 }
+    MarkdownOptions { columns: 72, disabled: [] }
 }
 
 // A table as its kind of syntax gives it, before the caption is known.
@@ -79,6 +82,7 @@ priv fn table_follows(mut p: Markdown) -> bool {
 priv fn table_caption(mut p: Markdown, mut caption: Vec<Inline>, mut attr: Attr) -> bool {
     let start = p.at
     let word = p.last_word_end
+    if !p.x.table_captions { return false }
     let spaces: u64 = 0
     while spaces < 3 && peek(p, 0) == ' ' {
         p.at += 1
@@ -95,7 +99,7 @@ priv fn table_caption(mut p: Markdown, mut caption: Vec<Inline>, mut attr: Attr)
     let content: Vec<Inline> = []
     let found = no_attr()
     loop {
-        if peek(p, 0) == '{' {
+        if peek(p, 0) == '{' && p.x.table_attributes {
             // Attributes end the caption only when nothing follows them.
             let here = p.at
             if markdown_attributes(mut p) is .Some(read) {
@@ -273,7 +277,7 @@ priv fn row_chunk(mut p: Markdown) -> bool {
     if c == NO_CHAR { return false }
     if c == '`' {
         if code_span(mut p) is .Some(_) { return true }
-    } else if c == '$' {
+    } else if c == '$' && p.x.tex_math_dollars {
         let unused: Vec<Inline> = []
         if markdown_math(mut p, mut unused) { return true }
     } else if c == '<' {
@@ -725,12 +729,20 @@ priv fn multiline_table(mut p: Markdown, headless: bool) -> Option<TableParts> {
 
 // A table of any kind. Pandoc tries them in this order.
 priv fn any_table(mut p: Markdown) -> Option<TableParts> {
-    if pipe_table(mut p) is .Some(parts) { return .Some(move parts) }
-    if multiline_table(mut p, false) is .Some(parts) { return .Some(move parts) }
-    if simple_table(mut p, true) is .Some(parts) { return .Some(move parts) }
-    if simple_table(mut p, false) is .Some(parts) { return .Some(move parts) }
-    if multiline_table(mut p, true) is .Some(parts) { return .Some(move parts) }
-    grid_table(mut p)
+    if p.x.pipe_tables {
+        if pipe_table(mut p) is .Some(parts) { return .Some(move parts) }
+    }
+    if p.x.multiline_tables {
+        if multiline_table(mut p, false) is .Some(parts) { return .Some(move parts) }
+    }
+    if p.x.simple_tables {
+        if simple_table(mut p, true) is .Some(parts) { return .Some(move parts) }
+        if simple_table(mut p, false) is .Some(parts) { return .Some(move parts) }
+    }
+    if p.x.multiline_tables {
+        if multiline_table(mut p, true) is .Some(parts) { return .Some(move parts) }
+    }
+    if p.x.grid_tables { grid_table(mut p) } else { .None }
 }
 
 // Whether these inlines keep Pandoc from making a table compact: every

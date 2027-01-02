@@ -72,7 +72,7 @@ printf '<h1>Menu</h1><p>A <em>café</em>.</p>' | ./transfusion -f html -t typst
 ```
 
 `-f markdown` reads Pandoc's own Markdown, with the extensions that are
-on by default. They cannot be switched yet. See
+on by default. Each can be switched off, as in `-f markdown-smart`. See
 [Pandoc Markdown support](docs/markdown.md).
 
 ## Render HTML fragments

@@ -7,7 +7,7 @@ import subprocess
 import time
 import unittest
 
-from markdown_fixtures import PANDOC_FORMAT, ROOT, expected, sources
+from markdown_fixtures import PANDOC_FORMAT, ROOT, SWITCHED, SWITCHES, expected, sources, without
 
 
 CLI = str(ROOT / "transfusion")
@@ -660,6 +660,113 @@ class PandocMarkdown(unittest.TestCase):
             self.assertTrue(bad.stderr.decode().startswith(f'Error parsing YAML metadata at "{first}" (line '), bad.stderr)
             first.write_text("")
             self.assertEqual(json.loads(read("x\n", "--metadata-file", str(first)).stdout)["meta"], {})
+
+    def test_each_extension_can_be_switched_off(self):
+        self.assertEqual(len(SWITCHES), 47)
+        everything = subprocess.run([CLI, "-f", "markdown", "-t", "json", str(SWITCHED)], capture_output=True)
+        self.assertEqual(everything.returncode, 0, everything.stderr)
+        for name in SWITCHES:
+            with self.subTest(extension=name):
+                result = subprocess.run([CLI, "-f", f"markdown-{name}", "-t", "json", str(SWITCHED)], capture_output=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(result.stdout), json.loads(without(name).read_text()))
+                # The document uses every extension, so each switch shows.
+                self.assertNotEqual(result.stdout, everything.stdout)
+
+    @unittest.skipUnless(shutil.which("pandoc"), "needs Pandoc 3.15")
+    def test_switched_references_match_pandoc(self):
+        for name in SWITCHES:
+            with self.subTest(extension=name):
+                result = subprocess.run(
+                    ["pandoc", "-f", f"markdown-{name}", "-t", "json", str(SWITCHED)], capture_output=True, check=True,
+                )
+                self.assertEqual(json.loads(result.stdout), json.loads(without(name).read_text()))
+
+    def test_switches(self):
+        def through(form, text):
+            result = subprocess.run([CLI, "-f", form, "-t", "json"], input=text.encode(), capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return json.loads(result.stdout)["blocks"]
+
+        quoted = [{"t": "Para", "c": [{"t": "Quoted", "c": [{"t": "DoubleQuote"}, [{"t": "Str", "c": "a"}]]}]}]
+        plain = [{"t": "Para", "c": [{"t": "Str", "c": '"a"'}]}]
+        self.assertEqual(through("markdown", '"a"'), quoted)
+        self.assertEqual(through("markdown-smart", '"a"'), plain)
+        # As in Pandoc, `+` wins over `-` wherever the two stand.
+        self.assertEqual(through("markdown-smart+smart", '"a"'), quoted)
+        self.assertEqual(through("markdown+smart-smart", '"a"'), quoted)
+        self.assertEqual(through("markdown-smart-smart", '"a"'), plain)
+        # Several at once.
+        both = through("markdown-smart-strikeout-subscript", '"a" ~~b~~')
+        self.assertEqual(both, [{"t": "Para", "c": [{"t": "Str", "c": '"a"'}, {"t": "Space"}, {"t": "Str", "c": "~~b~~"}]}])
+        image = through("markdown-implicit_figures", "![a](b.png)")
+        self.assertEqual(image[0]["t"], "Para")
+        self.assertEqual(image[0]["c"][0]["t"], "Image")
+        # A switch that states the default changes nothing.
+        self.assertEqual(through("gfm-smart", '"a"'), plain)
+        self.assertEqual(through("commonmark+raw_html", "<b>a</b>"), through("commonmark", "<b>a</b>"))
+        self.assertEqual(through("html-smart", "<p>a</p>"), through("html", "<p>a</p>"))
+
+    def test_switches_that_are_refused(self):
+        cases = [
+            ("markdown+emoji", "Switching the extension 'emoji' on for markdown is not supported yet."),
+            ("markdown-smart+hard_line_breaks", "Switching the extension 'hard_line_breaks' on for markdown is not supported yet."),
+            ("gfm+smart", "Switching the extension 'smart' on for gfm is not supported yet."),
+            ("gfm-footnotes", "Switching the extension 'footnotes' off for gfm is not supported yet."),
+            ("commonmark+pipe_tables", "Switching the extension 'pipe_tables' on for commonmark is not supported yet."),
+            ("html+smart", "Switching the extension 'smart' on for html is not supported yet."),
+            # Pandoc's own message for a name the format does not have.
+            ("markdown+nope", "The extension 'nope' is not supported for markdown.\nUse --list-extensions=markdown to list supported extensions."),
+            ("markdown+", "The extension '' is not supported for markdown.\nUse --list-extensions=markdown to list supported extensions."),
+            ("gfm+grid_tables", "The extension 'grid_tables' is not supported for gfm.\nUse --list-extensions=gfm to list supported extensions."),
+            ("json+smart", "The extension 'smart' is not supported for json.\nUse --list-extensions=json to list supported extensions."),
+        ]
+        for form, message in cases:
+            with self.subTest(form=form):
+                result = subprocess.run([CLI, "-f", form, "-t", "json"], input=b"a", capture_output=True)
+                self.assertEqual(result.returncode, 23)
+                self.assertEqual(result.stderr.decode(), message + "\n")
+        result = subprocess.run([CLI, "-f", "json", "-t", "html+nope"], input=b"{}", capture_output=True)
+        self.assertEqual(result.returncode, 23)
+        self.assertIn("The extension 'nope' is not supported for html.", result.stderr.decode())
+        # Pandoc's other Markdown formats are not read yet, with or without switches.
+        for form in ("markdown_strict", "markdown_mmd", "markdown_phpextra", "markdown_github", "markdown_strict+smart"):
+            with self.subTest(form=form):
+                result = subprocess.run([CLI, "-f", form, "-t", "json"], input=b"a", capture_output=True)
+                self.assertEqual(result.returncode, 21)
+                self.assertEqual(result.stderr.decode(), f"Cannot read {form.split('+')[0]} yet.\n")
+
+    def test_list_extensions(self):
+        def listed(*options):
+            result = subprocess.run([CLI, *options], capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return result.stdout.decode().splitlines()
+
+        lines = listed("--list-extensions")
+        self.assertEqual(lines, listed("--list-extensions=markdown"))
+        self.assertEqual(len(lines), 74)
+        # What is on by default can be switched, and nothing else yet.
+        self.assertEqual(sorted(line[1:] for line in lines if line.startswith("+")), sorted(SWITCHES))
+        self.assertIn("+smart", lines)
+        self.assertIn("-emoji (cannot be switched yet)", lines)
+        self.assertEqual(listed("--list-extensions=json"), ["-east_asian_line_breaks (cannot be switched yet)"])
+        gfm = listed("--list-extensions=gfm")
+        self.assertEqual(len(gfm), 30)
+        self.assertIn("+footnotes (cannot be switched yet)", gfm)
+        self.assertEqual(listed("--list-extensions=html5"), listed("--list-extensions=html"))
+        for form in ("commonmark", "html", "latex", "typst"):
+            self.assertTrue(all(line.endswith(" (cannot be switched yet)") for line in listed(f"--list-extensions={form}")))
+        unknown = subprocess.run([CLI, "--list-extensions=docx"], capture_output=True)
+        self.assertEqual(unknown.returncode, 6)
+        self.assertIn("docx is not a format that Transfusion reads or writes", unknown.stderr.decode())
+
+    @unittest.skipUnless(shutil.which("pandoc"), "needs Pandoc 3.15")
+    def test_extension_lists_match_pandoc(self):
+        for form in ("markdown", "gfm", "commonmark", "html", "json", "latex", "typst"):
+            with self.subTest(form=form):
+                ours = subprocess.run([CLI, f"--list-extensions={form}"], capture_output=True).stdout.decode()
+                theirs = subprocess.run(["pandoc", f"--list-extensions={form}"], capture_output=True).stdout.decode()
+                self.assertEqual(ours.replace(" (cannot be switched yet)", ""), theirs)
 
     def test_line_endings_and_tabs(self):
         self.assertEqual(blocks("a\r\nb\r\n"), blocks("a\nb\n"))

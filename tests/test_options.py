@@ -28,7 +28,7 @@ FAILURES = [
     (["-f", "rst"], 21, "Cannot read rst yet."),
     (["-t", "nope"], 22, "Unknown output format 'nope'"),
     (["-t", "docx"], 22, "Cannot write docx yet."),
-    (["-f", "gfm+emoji"], 23, "Format extensions are not supported yet: gfm+emoji"),
+    (["-f", "gfm+smart"], 23, "Switching the extension 'smart' on for gfm is not supported yet."),
     (["absent.json"], 1, "absent.json: does not exist or cannot be read"),
     (["-o", "tea.json/out.html"], 1, "tea.json/out.html: cannot be written"),
     (["-t", "html", "--template", "absent"], 97, "Could not read the template absent.html"),

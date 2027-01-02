@@ -92,13 +92,14 @@ priv fn fenced_code(mut p: Markdown) -> Option<Block> {
         while peek(p, count) == mark { count += 1 }
     }
     let kind: u64 = if mark == '~' { 1 } else { 0 }
-    if count < 3 || is_unclosed(p, kind, p.at, count) {
+    let known = if mark == '~' { p.x.fenced_code_blocks } else { p.x.backtick_code_blocks }
+    if count < 3 || !known || is_unclosed(p, kind, p.at, count) {
         p.at = start
         return .None
     }
     p.at += count
     skip_spaces(mut p)
-    let format = raw_attribute(mut p)
+    let format: Option<str> = if p.x.raw_attribute { raw_attribute(mut p) } else { .None }
     let attr = no_attr()
     if format is .None {
         let from = p.at
@@ -109,7 +110,9 @@ priv fn fenced_code(mut p: Markdown) -> Option<Block> {
         }
         let language = language_name(template_text(p.chars[from..p.at]))
         skip_spaces(mut p)
-        if markdown_attributes(mut p) is .Some(found) { attr = move found }
+        if p.x.fenced_code_attributes {
+            if markdown_attributes(mut p) is .Some(found) { attr = move found }
+        }
         if !language.is_empty() {
             let classes: Vec<str> = [move language]
             for class in attr.classes { classes.push(class.clone()) }

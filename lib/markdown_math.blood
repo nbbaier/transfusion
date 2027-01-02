@@ -137,13 +137,13 @@ priv fn markdown_math(mut p: Markdown, mut out: Vec<Inline>) -> bool {
         found = math_between(mut p, 1)
     }
     let .Some(text) = found else { return false }
-    let applied = tex_applied(mut p.tex, text)
+    let applied = if p.x.latex_macros { tex_applied(mut p.tex, text) } else { text.clone() }
     p.effort += p.tex.steps
     if p.macro_loop.is_empty() { p.macro_loop = p.tex.looping.clone() }
     add_inline(mut out, .Math { content: Pair { first: kind, second: move applied } })
     // An apostrophe right after math, as in `$x$'s`.
     let c = peek(p, 0)
-    if c == '\'' || c == 0x2019 {
+    if p.x.smart && (c == '\'' || c == 0x2019) {
         let next = peek(p, 1)
         if next == NO_CHAR || !(is_space_code(next) || is_punctuation(next)) {
             p.at += 1
@@ -245,7 +245,7 @@ priv fn raw_tex_inline(mut p: Markdown) -> Option<Inline> {
 // none. Nothing is read or changed.
 priv fn raw_tex_inline_end(mut p: Markdown) -> u64 {
     let start = p.at
-    if peek(p, 0) != '\\' || !is_letter_code(peek(p, 1)) || p.effort > p.budget { return start }
+    if !p.x.raw_tex || peek(p, 0) != '\\' || !is_letter_code(peek(p, 1)) || p.effort > p.budget { return start }
     if context_environment(mut p, start, 0) is .Some(_) { return start }
     tex_start(mut p.tex, start, p.chars.len())
     p.tex.verbatim = true
@@ -266,6 +266,7 @@ priv fn raw_tex_inline_end(mut p: Markdown) -> u64 {
 // The source between `start` and `end` as raw TeX: macro definitions
 // in it take effect, and macros are expanded.
 priv fn raw_tex_text(mut p: Markdown, start: u64, end: u64) -> str {
+    if !p.x.latex_macros { return template_text(p.chars[start..end]) }
     p.tex.chunk = p.chunk
     p.tex.origin = TEX_END
     tex_start(mut p.tex, start, end)
@@ -301,7 +302,7 @@ priv fn spaces_and_line(p: Markdown, at: u64) -> u64 {
 // block commands of LaTeX, one after another. Nothing is read.
 priv fn raw_tex_block_end(mut p: Markdown) -> u64 {
     let start = p.at
-    if peek(p, 0) != '\\' || p.effort > p.budget { return start }
+    if !p.x.raw_tex || peek(p, 0) != '\\' || p.effort > p.budget { return start }
     let end = start
     loop {
         let .Some(after) = context_environment(mut p, end, 0) else { break }

@@ -15,7 +15,7 @@ prints the same list.
 <!-- Option parsing in cli/main.blood -->
 | Option | Notes |
 | --- | --- |
-| `-f`, `-r`, `--from`, `--read` | `json`, `commonmark`, `gfm`, [`html`](html-reader.md) or `markdown`, which is [read in part](markdown.md). Format extensions such as `gfm+emoji` are not read yet |
+| `-f`, `-r`, `--from`, `--read` | `json`, `commonmark`, `gfm`, [`html`](html-reader.md) or [`markdown`](markdown.md). An extension that is on by default for `markdown` can be switched off, as in `markdown-smart`. Other switches fail unless they state the format's default. See [Extensions](markdown.md#extensions) |
 | `-t`, `-w`, `--to`, `--write` | `json`, `html` (or `html5`), `latex` or `typst` |
 | `-o`, `--output` | A file, or `-` for standard output |
 | `-s`, `--standalone` | A complete HTML page, LaTeX document or Typst document from Pandoc's default template. See [Standalone pages](templates.md#standalone-pages) |
@@ -39,6 +39,7 @@ prints the same list.
 | `--top-level-division` | Whether a level-one heading is a `section`, `chapter` or `part` in LaTeX |
 | `--shift-heading-level-by` | Moves every heading by a number of levels. A heading that opens the document and would rise above level one becomes the title. Any other becomes a paragraph |
 | `--list-input-formats`, `--list-output-formats` | The formats that work today |
+| `--list-extensions[=FORMAT]` | The extensions Pandoc lists for the format, `markdown` unless named, each with `+` or `-` for its default. A note follows those that [cannot be switched](markdown.md#extensions) |
 | `--quiet` | Hides warnings |
 | `--verbose` | Accepted. There is nothing more to report yet |
 | `--fail-if-warnings` | Exits with 3 and writes nothing when there was a warning |
@@ -62,7 +63,7 @@ Each prints one message on standard error and writes no output.
 | 6 | An unknown option, a missing value, or a Pandoc option that is not supported yet |
 | 21 | An unknown input format, or one Pandoc reads and Transfusion does not yet |
 | 22 | The same for output formats |
-| 23 | A format extension |
+| 23 | A format extension that the format does not have, or a switch that is not supported yet |
 | 64 | Input that is not a Pandoc JSON document of API version 1.24 |
 | 91 | A TeX macro in Markdown that expands to itself without end |
 | 92 | Input that is not UTF-8. Pandoc reads it as Latin-1 with a warning |
@@ -79,7 +80,7 @@ planned in the [roadmap](roadmap.md).
 | Option | Milestone |
 | --- | --- |
 | `--eol` | v0.6 |
-| `--tab-stop`, `-p`, `--preserve-tabs`, `--file-scope`, format extensions | v0.7 |
+| `--tab-stop`, `-p`, `--preserve-tabs`, `--file-scope` | v0.7 |
 | `--mathml`, `--katex`, the other values of `--math-method` | v0.8 |
 | `--reference-links`, `--reference-location`, `--markdown-headings` | v0.9 |
 | `-C`, `--citeproc`, `--bibliography`, `--csl`, `--citation-abbreviations`, `--natbib`, `--biblatex` | v0.10 |

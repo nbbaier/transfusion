@@ -2,11 +2,11 @@ namespace filter
 
 priv const VERSION: str = "0.6.0"
 
-priv const HELP: str = "transfusion [OPTIONS] [FILES]\n  -f FORMAT, -r FORMAT  --from=FORMAT, --read=FORMAT\n  -t FORMAT, -w FORMAT  --to=FORMAT, --write=FORMAT\n  -o FILE               --output=FILE\n  -s                    --standalone\n  -D FORMAT             --print-default-template=FORMAT\n  -M KEY[=VALUE]        --metadata=KEY[=VALUE]\n                        --metadata-file=FILE\n                        --template=FILE\n  -c URL                --css=URL\n  -T STRING             --title-prefix=STRING\n  -H FILE               --include-in-header=FILE\n  -B FILE               --include-before-body=FILE\n  -A FILE               --include-after-body=FILE\n                        --math-method=mathjax[:URL]\n                        --mathjax[=URL]\n  -V KEY[=VALUE]        --variable=KEY[=VALUE]\n                        --wrap=auto|none|preserve\n                        --columns=NUMBER\n                        --toc[=true|false], --table-of-contents[=true|false]\n                        --toc-depth=NUMBER\n  -N                    --number-sections[=true|false]\n                        --number-offset=NUMBERS\n                        --section-divs[=true|false]\n                        --top-level-division=section|chapter|part\n                        --shift-heading-level-by=NUMBER\n                        --promote-headings\n                        --list-input-formats\n                        --list-output-formats\n                        --verbose\n                        --quiet\n                        --fail-if-warnings[=true|false]\n  -v                    --version\n  -h                    --help\n"
+priv const HELP: str = "transfusion [OPTIONS] [FILES]\n  -f FORMAT, -r FORMAT  --from=FORMAT, --read=FORMAT\n  -t FORMAT, -w FORMAT  --to=FORMAT, --write=FORMAT\n  -o FILE               --output=FILE\n  -s                    --standalone\n  -D FORMAT             --print-default-template=FORMAT\n  -M KEY[=VALUE]        --metadata=KEY[=VALUE]\n                        --metadata-file=FILE\n                        --template=FILE\n  -c URL                --css=URL\n  -T STRING             --title-prefix=STRING\n  -H FILE               --include-in-header=FILE\n  -B FILE               --include-before-body=FILE\n  -A FILE               --include-after-body=FILE\n                        --math-method=mathjax[:URL]\n                        --mathjax[=URL]\n  -V KEY[=VALUE]        --variable=KEY[=VALUE]\n                        --wrap=auto|none|preserve\n                        --columns=NUMBER\n                        --toc[=true|false], --table-of-contents[=true|false]\n                        --toc-depth=NUMBER\n  -N                    --number-sections[=true|false]\n                        --number-offset=NUMBERS\n                        --section-divs[=true|false]\n                        --top-level-division=section|chapter|part\n                        --shift-heading-level-by=NUMBER\n                        --promote-headings\n                        --list-input-formats\n                        --list-output-formats\n                        --list-extensions[=FORMAT]\n                        --verbose\n                        --quiet\n                        --fail-if-warnings[=true|false]\n  -v                    --version\n  -h                    --help\n"
 
 // Pandoc 3.15's options and formats, to tell what is not supported yet
 // from what is unknown.
-priv const PANDOC_OPTIONS: str = " --abbreviations --ascii --base-header-level --bash-completion --biblatex --bibliography --chunk-template --citation-abbreviations --citeproc --completion --csl --css --data-dir --default-image-extension --defaults --dpi --dump-args --email-obfuscation --embed-resources --eol --epub-chapter-level --epub-cover-image --epub-embed-font --epub-metadata --epub-subdirectory --epub-title-page --extract-media --fail-if-warnings --figure-caption-position --file-scope --filter --from --gladtex --help --highlight-style --html-q-tags --id-prefix --ignore-args --include-after-body --include-before-body --include-in-header --incremental --indented-code-classes --ipynb-output --katex --link-images --list-extensions --list-highlight-languages --list-highlight-styles --list-input-formats --list-of-figures --list-of-tables --list-output-formats --list-tables --listings --lof --log --lot --lua-filter --markdown-headings --math-method --mathjax --mathml --metadata --natbib --no-check-certificate --no-highlight --number-offset --number-sections --output --pdf-engine --pdf-engine-opt --preserve-tabs --print-default-data-file --print-default-template --print-highlight-style --quiet --read --reference-doc --reference-links --reference-location --request-header --resource-path --sandbox --section-divs --self-contained --shift-heading-level-by --slide-level --split-level --standalone --strip-comments --syntax-definition --syntax-highlighting --tab-stop --table-caption-position --table-of-contents --template --title-prefix --to --toc --toc-depth --top-level-division --trace --track-changes --typst-input --variable --variable-json --verbose --version --webtex --write -d -s -N -H -B -A -p -F -L -i -T -c -C -D "
+priv const PANDOC_OPTIONS: str = " --abbreviations --ascii --base-header-level --bash-completion --biblatex --bibliography --chunk-template --citation-abbreviations --citeproc --completion --csl --css --data-dir --default-image-extension --defaults --dpi --dump-args --email-obfuscation --embed-resources --eol --epub-chapter-level --epub-cover-image --epub-embed-font --epub-metadata --epub-subdirectory --epub-title-page --extract-media --fail-if-warnings --figure-caption-position --file-scope --filter --from --gladtex --help --highlight-style --html-q-tags --id-prefix --ignore-args --include-after-body --include-before-body --include-in-header --incremental --indented-code-classes --ipynb-output --katex --link-images --list-highlight-languages --list-highlight-styles --list-input-formats --list-of-figures --list-of-tables --list-output-formats --list-tables --listings --lof --log --lot --lua-filter --markdown-headings --math-method --mathjax --mathml --metadata --natbib --no-check-certificate --no-highlight --number-offset --number-sections --output --pdf-engine --pdf-engine-opt --preserve-tabs --print-default-data-file --print-default-template --print-highlight-style --quiet --read --reference-doc --reference-links --reference-location --request-header --resource-path --sandbox --section-divs --self-contained --shift-heading-level-by --slide-level --split-level --standalone --strip-comments --syntax-definition --syntax-highlighting --tab-stop --table-caption-position --table-of-contents --template --title-prefix --to --toc --toc-depth --top-level-division --trace --track-changes --typst-input --variable --variable-json --verbose --version --webtex --write -d -s -N -H -B -A -p -F -L -i -T -c -C -D "
 priv const PANDOC_INPUTS: str = " asciidoc biblatex bibtex bits commonmark commonmark_x creole csljson csv djot docbook docx dokuwiki endnotexml epub fb2 fodt gfm haddock html ipynb jats jira json latex man markdown markdown_github markdown_mmd markdown_phpextra markdown_strict mdoc mediawiki muse native odt opml org pod pptx ris rst rtf t2t textile tikiwiki tsv twiki typst vimwiki xlsx xml "
 priv const PANDOC_OUTPUTS: str = " ansi asciidoc asciidoc_legacy asciidoctor bbcode bbcode_fluxbb bbcode_hubzilla bbcode_phpbb bbcode_steam bbcode_xenforo beamer biblatex bibtex chunkedhtml commonmark commonmark_x context csljson djot docbook docbook4 docbook5 docx dokuwiki dzslides epub epub2 epub3 fb2 fodt gfm haddock html html4 html5 icml ipynb jats jats_archiving jats_articleauthoring jats_publishing jira json latex man markdown markdown_github markdown_mmd markdown_phpextra markdown_strict markua mediawiki ms muse native odt opendocument opml org pdf plain pptx revealjs rst rtf s5 slideous slidy t2t tei texinfo textile typst vimdoc xml xwiki zimwiki "
 
@@ -37,6 +37,10 @@ priv struct Options {
     includes: Vec<transfusion.Pair<str, str>>,
     metadata: Vec<transfusion.Pair<str, str>>,
     metadata_files: Vec<str>,
+    // The extensions of the input format that are switched off.
+    disabled: Vec<str>,
+    // The text that `--list-extensions` prints.
+    listing: str,
     variables: Vec<transfusion.Pair<str, str>>,
 }
 
@@ -101,13 +105,96 @@ priv fn output_format(mut options: Options) -> str fails { Failure } {
     "html"
 }
 
-// A format named with `-f` or `-t`, as Transfusion names it.
-priv fn named_format(name: str, reading: bool) -> str fails { Failure } {
+
+// The extensions Pandoc 3.15 lists for a format, each with `+` when it is
+// on by default and `-` when it is off, between spaces.
+priv fn pandoc_extensions(format: str) -> str {
+    match format {
+        "markdown" => " -abbreviations -alerts +all_symbols_escapable -angle_brackets_escapable -ascii_identifiers +auto_identifiers -autolink_bare_uris +backtick_code_blocks +blank_before_blockquote +blank_before_header +bracketed_spans +citations +definition_lists -east_asian_line_breaks -emoji +escaped_line_breaks +example_lists +fancy_lists +fenced_code_attributes +fenced_code_blocks +fenced_divs +footnotes -four_space_rule -gfm_auto_identifiers +grid_tables -gutenberg -hard_line_breaks +header_attributes +table_attributes -ignore_line_breaks +implicit_figures +implicit_header_references +inline_code_attributes +inline_notes +intraword_underscores +latex_macros +line_blocks +link_attributes -lists_without_preceding_blankline -literate_haskell -mark -markdown_attribute +markdown_in_html_blocks -mmd_header_identifiers -mmd_link_attributes -mmd_title_block +multiline_tables +native_divs +native_spans -old_dashes +pandoc_title_block +pipe_tables +raw_attribute +raw_html +raw_tex -rebase_relative_paths -short_subsuperscripts +shortcut_reference_links +simple_tables +smart +space_in_atx_header -spaced_reference_links +startnum +strikeout +subscript +superscript +task_lists +table_captions +tex_math_dollars -tex_math_double_backslash -tex_math_single_backslash -wikilinks_title_after_pipe -wikilinks_title_before_pipe +yaml_metadata_block ",
+        "gfm" => " +alerts -ascii_identifiers -attributes +autolink_bare_uris -bracketed_spans -definition_lists -east_asian_line_breaks +emoji -fancy_lists -fenced_divs +footnotes +gfm_auto_identifiers -hard_line_breaks -implicit_figures -implicit_header_references +pipe_tables -raw_attribute +raw_html -rebase_relative_paths -smart -sourcepos +strikeout -subscript -superscript +task_lists +tex_math_dollars +tex_math_gfm -wikilinks_title_after_pipe -wikilinks_title_before_pipe +yaml_metadata_block ",
+        "commonmark" => " -alerts -ascii_identifiers -attributes -autolink_bare_uris -bracketed_spans -definition_lists -east_asian_line_breaks -emoji -fancy_lists -fenced_divs -footnotes -gfm_auto_identifiers -hard_line_breaks -implicit_figures -implicit_header_references -pipe_tables -raw_attribute +raw_html -rebase_relative_paths -smart -sourcepos -strikeout -subscript -superscript -task_lists -tex_math_dollars -tex_math_gfm -wikilinks_title_after_pipe -wikilinks_title_before_pipe -yaml_metadata_block ",
+        "html" => " -ascii_identifiers +auto_identifiers -east_asian_line_breaks -empty_paragraphs -epub_html_exts -gfm_auto_identifiers +line_blocks -literate_haskell +native_divs +native_spans -raw_html -raw_tex -smart -task_lists -tex_math_dollars -tex_math_double_backslash -tex_math_single_backslash ",
+        "json" => " -east_asian_line_breaks ",
+        "latex" => " -ascii_identifiers +auto_identifiers -east_asian_line_breaks -empty_paragraphs -gfm_auto_identifiers +latex_macros -literate_haskell -raw_tex +smart -task_lists ",
+        "typst" => " -ascii_identifiers -auto_identifiers +citations -east_asian_line_breaks -gfm_auto_identifiers +smart ",
+        _ => "",
+    }
+}
+
+// A format with switches, such as `markdown-smart+emoji`: the format's
+// name, and the extensions that are switched off. A switch that
+// Transfusion cannot make is refused.
+priv fn format_switches(spec: str, reading: bool, mut off: Vec<str>) -> str fails { Failure } {
+    let chars: Vec<std.text.Char> = []
+    for c in spec.chars() { chars.push(c) }
+    let end: u64 = 0
+    while end < chars.len() && chars[end] != '+' && chars[end] != '-' { end += 1 }
+    let name = chars_text(chars, 0, end)
+    if end == chars.len() { return name }
+    let format = if name == "html5" { "html" } else { name.clone() }
+    let known = pandoc_extensions(format)
+    // What Transfusion does not read or write is named by the caller.
+    if known.is_empty() || (reading && (format == "latex" || format == "typst")) { return name }
+    let on: Vec<str> = []
+    while end < chars.len() {
+        let enable = chars[end] == '+'
+        let from = end + 1
+        end = from
+        while end < chars.len() && chars[end] != '+' && chars[end] != '-' { end += 1 }
+        let extension = chars_text(chars, from, end)
+        let default_on = known.contains(" +$extension ")
+        if extension.is_empty() || extension.contains(" ") || (!default_on && !known.contains(" -$extension ")) {
+            fail Failure { code: 23, message: "The extension '$extension' is not supported for $name.\nUse --list-extensions=$name to list supported extensions." }
+        }
+        let switchable = format == "markdown" && default_on
+        if !switchable && enable != default_on {
+            let way = if enable { "on" } else { "off" }
+            fail Failure { code: 23, message: "Switching the extension '$extension' $way for $name is not supported yet." }
+        }
+        if !switchable { continue }
+        if enable { on.push(move extension) } else { off.push(move extension) }
+    }
+    // As in Pandoc, `+` wins over `-` wherever the two stand.
+    let kept: Vec<str> = []
+    for extension in off {
+        if !on.contains(extension) && !kept.contains(extension) { kept.push(extension.clone()) }
+    }
+    off = move kept
+    name
+}
+
+priv fn chars_text(chars: Vec<std.text.Char>, from: u64, to: u64) -> str {
+    let text = ""
+    for i in from..to { std.text.push_scalar(mut text, chars[i]) }
+    text
+}
+
+// What `--list-extensions` prints: the extensions Pandoc lists for the
+// format, with `+` or `-` for its default, and a note on those that
+// Transfusion cannot switch.
+priv fn extension_list(format: str) -> str fails { Failure } {
+    let name = if format == "html5" { "html" } else { format.clone() }
+    if pandoc_extensions(name).is_empty() {
+        fail Failure { code: 6, message: "$format is not a format that Transfusion reads or writes" }
+    }
+    // Pandoc's list in Pandoc's order. Only what is on by default for
+    // `markdown` can be switched.
+    let text = ""
+    for entry in pandoc_extensions(name).split(" ") {
+        if entry.is_empty() { continue }
+        text.push(entry)
+        if name != "markdown" || entry.starts_with("-") { text.push(" (cannot be switched yet)") }
+        text.push("\n")
+    }
+    text
+}
+
+// A format named with `-f` or `-t`, as Transfusion names it. `off` gets
+// the extensions that the name switches off.
+priv fn named_format(spec: str, reading: bool, mut off: Vec<str>) -> str fails { Failure } {
     let code: u8 = if reading { 21 } else { 22 }
     let verb = if reading { "read" } else { "write" }
-    if name.contains("+") || name.contains("-") {
-        fail Failure { code: 23, message: "Format extensions are not supported yet: $name" }
-    }
+    let name = format_switches(spec, reading, mut off)?
     if name == "json" || (reading && (name == "commonmark" || name == "gfm" || name == "html" || name == "markdown")) { return name.clone() }
     if !reading && (name == "html" || name == "html5") { return "html" }
     if !reading && (name == "latex" || name == "typst") { return name.clone() }
@@ -139,7 +226,7 @@ priv fn read_options(args: Vec<str>) -> Options fails { Failure } {
     let options = Options {
         from: "", to: "", inputs: [], output: "", warnings: [],
         action: "", quiet: false, fail_if_warnings: false,
-        promote_headings: false, shift_headings: 0, writer: transfusion.writer_options(), template: "", standalone: false, includes: [], metadata: [], metadata_files: [], variables: [],
+        promote_headings: false, shift_headings: 0, writer: transfusion.writer_options(), template: "", standalone: false, includes: [], metadata: [], metadata_files: [], disabled: [], listing: "", variables: [],
     }
     let converting = false
     let i: u64 = 0
@@ -170,6 +257,10 @@ priv fn read_options(args: Vec<str>) -> Options fails { Failure } {
             return options
         } else if name == "--list-input-formats" {
             options.action = "inputs"
+            return options
+        } else if name == "--list-extensions" {
+            options.listing = extension_list(inline ?? "markdown")?
+            options.action = "extensions"
             return options
         } else if name == "--list-output-formats" {
             options.action = "outputs"
@@ -249,7 +340,8 @@ priv fn read_options(args: Vec<str>) -> Options fails { Failure } {
             converting = true
         } else if name == "-D" || name == "--print-default-template" {
             let format = option_value(args, mut i, name, inline)?
-            options.to = named_format(format, false)?
+            let unused: Vec<str> = []
+            options.to = named_format(format, false, mut unused)?
             if options.to == "json" { fail Failure { code: 6, message: "There is no default template for json." } }
             options.action = "template"
             return options
@@ -297,10 +389,11 @@ priv fn read_options(args: Vec<str>) -> Options fails { Failure } {
         } else if name == "-V" || name == "--variable" {
             options.variables.push(key_value(option_value(args, mut i, name, inline)?))
         } else if name == "-f" || name == "--from" || name == "-r" || name == "--read" {
-            options.from = named_format(option_value(args, mut i, name, inline)?, true)?
+            options.from = named_format(option_value(args, mut i, name, inline)?, true, mut options.disabled)?
             converting = true
         } else if name == "-t" || name == "--to" || name == "-w" || name == "--write" {
-            options.to = named_format(option_value(args, mut i, name, inline)?, false)?
+            let unused: Vec<str> = []
+            options.to = named_format(option_value(args, mut i, name, inline)?, false, mut unused)?
             converting = true
         } else if PANDOC_OPTIONS.contains(" $name ") {
             fail Failure { code: 6, message: "Option $name is not supported yet." }
@@ -470,6 +563,7 @@ priv fn read_document(options: Options, sources: Vec<str>) -> transfusion.Docume
         _ => {
             let reading = transfusion.markdown_options()
             reading.columns = options.writer.columns
+            reading.disabled = options.disabled.clone()
             transfusion.read_markdown_with(source, reading)?
         },
     }
@@ -521,6 +615,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std
             "version" => "transfusion $VERSION\nReads and writes the JSON of Pandoc 3.15, API version 1.24.\n",
             "inputs" => format_list(["commonmark", "gfm", "html", "json", "markdown"]),
             "template" => transfusion.default_template(options.to) ?? "",
+            "extensions" => options.listing,
             _ => format_list(["html", "html5", "json", "latex", "typst"]),
         })?
         return 0

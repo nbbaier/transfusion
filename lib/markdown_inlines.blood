@@ -20,7 +20,7 @@ priv fn markdown_inline(mut p: Markdown, mut out: Vec<Inline>) -> bool {
             return true
         }
     } else if c == '\\' {
-        if peek(p, 1) == '\n' {
+        if peek(p, 1) == '\n' && p.x.escaped_line_breaks {
             // The line ending is read next, and joins this break.
             p.at += 1
             add_inline(mut out, .LineBreak)
@@ -38,7 +38,7 @@ priv fn markdown_inline(mut p: Markdown, mut out: Vec<Inline>) -> bool {
         }
         // A backslash that starts a block of raw TeX ends the paragraph.
         if raw_tex_block_end(mut p) > p.at { return false }
-    } else if c == '$' {
+    } else if c == '$' && p.x.tex_math_dollars {
         if markdown_math(mut p, mut out) { return true }
     } else if c == '&' {
         if character_reference(mut p) is .Some(decoded) {
@@ -46,20 +46,26 @@ priv fn markdown_inline(mut p: Markdown, mut out: Vec<Inline>) -> bool {
             return true
         }
     } else if c == '[' {
-        if note_reference(mut p) is .Some(note) {
-            add_inline(mut out, move note)
-            return true
+        if p.x.footnotes {
+            if note_reference(mut p) is .Some(note) {
+                add_inline(mut out, move note)
+                return true
+            }
         }
-        if markdown_cite(mut p) is .Some(cite) {
-            add_inline(mut out, move cite)
-            return true
+        if p.x.citations {
+            if markdown_cite(mut p) is .Some(cite) {
+                add_inline(mut out, move cite)
+                return true
+            }
         }
         // Reading the text in the brackets counts its notes and
         // citations. A reading that comes to nothing must not.
         let number = p.note_number
-        if bracketed_span(mut p) is .Some(span) {
-            add_inline(mut out, move span)
-            return true
+        if p.x.bracketed_spans {
+            if bracketed_span(mut p) is .Some(span) {
+                add_inline(mut out, move span)
+                return true
+            }
         }
         p.note_number = number
         if markdown_link(mut p) is .Some(link) {
@@ -81,38 +87,50 @@ priv fn markdown_inline(mut p: Markdown, mut out: Vec<Inline>) -> bool {
         }
         return html_inline(mut p, mut out)
     } else if c == '~' {
-        if strikeout(mut p) is .Some(struck) {
-            add_inline(mut out, move struck)
-            return true
+        if p.x.strikeout {
+            if strikeout(mut p) is .Some(struck) {
+                add_inline(mut out, move struck)
+                return true
+            }
         }
-        if raised_or_lowered(mut p, c) is .Some(lowered) {
-            add_inline(mut out, move lowered)
-            return true
+        if p.x.subscript {
+            if raised_or_lowered(mut p, c) is .Some(lowered) {
+                add_inline(mut out, move lowered)
+                return true
+            }
         }
     } else if c == '^' {
-        if inline_note(mut p) is .Some(note) {
-            add_inline(mut out, move note)
-            return true
+        if p.x.inline_notes {
+            if inline_note(mut p) is .Some(note) {
+                add_inline(mut out, move note)
+                return true
+            }
         }
-        if raised_or_lowered(mut p, c) is .Some(raised) {
-            add_inline(mut out, move raised)
-            return true
+        if p.x.superscript {
+            if raised_or_lowered(mut p, c) is .Some(raised) {
+                add_inline(mut out, move raised)
+                return true
+            }
         }
     } else if c == '@' {
-        if markdown_cite(mut p) is .Some(cite) {
-            add_inline(mut out, move cite)
-            return true
-        }
-        add_inline(mut out, example_reference(mut p))
-        return true
-    } else if c == '"' || c == '\'' || c == '-' || c == '.' {
-        if c == '-' && peek(p, 1) == '@' {
+        if p.x.citations {
             if markdown_cite(mut p) is .Some(cite) {
                 add_inline(mut out, move cite)
                 return true
             }
         }
-        if smart_punctuation(mut p, c, mut out) { return true }
+        if p.x.example_lists {
+            add_inline(mut out, example_reference(mut p))
+            return true
+        }
+    } else if c == '"' || c == '\'' || c == '-' || c == '.' {
+        if c == '-' && peek(p, 1) == '@' && p.x.citations {
+            if markdown_cite(mut p) is .Some(cite) {
+                add_inline(mut out, move cite)
+                return true
+            }
+        }
+        if p.x.smart && smart_punctuation(mut p, c, mut out) { return true }
     }
     if markdown_word(mut p, mut out) { return true }
     // Any other character stands for itself.
@@ -141,13 +159,13 @@ priv fn markdown_word(mut p: Markdown, mut out: Vec<Inline>) -> bool {
     p.last_word_end = word_here(mut p)
     let word = template_text(p.chars[start..p.at])
     // A space after an abbreviation does not break.
-    if is_blank_char(peek(p, 0)) && ABBREVIATIONS.contains(" $word ") {
+    if p.x.smart && is_blank_char(peek(p, 0)) && ABBREVIATIONS.contains(" $word ") {
         let space: Vec<Inline> = []
         markdown_space(mut p, mut space)
         // Not before a note or a citation.
         let next = peek(p, 0)
-        let marked = note_marker_end(p, p.at) is .Some(_)
-        if !marked && (next == '[' || next == '@' || next == '-') {
+        let marked = p.x.footnotes && note_marker_end(p, p.at) is .Some(_)
+        if !marked && p.x.citations && (next == '[' || next == '@' || next == '-') {
             let here = p.at
             let number = p.note_number
             let ended = p.last_word_end
@@ -187,7 +205,8 @@ priv fn markdown_space(mut p: Markdown, mut out: Vec<Inline>) {
 priv fn line_ending(mut p: Markdown, mut out: Vec<Inline>) -> bool {
     if peek(p, 0) != '\n' || !p.allow_breaks { return false }
     p.at += 1
-    if at_blank_line(p) || (p.in_list && at_list_start(mut p)) || (peek(p, 0) == '`' && at_fenced_code(mut p)) || at_division_end(mut p) {
+    let quoted = !p.x.blank_before_blockquote && quote_ahead(mut p)
+    if quoted || (!p.x.blank_before_header && peek(p, 0) == '#') || at_blank_line(p) || (p.in_list && at_list_start(mut p)) || (peek(p, 0) == '`' && at_fenced_code(mut p)) || at_division_end(mut p) {
         p.at -= 1
         return false
     }
@@ -202,6 +221,7 @@ priv fn escaped_char(mut p: Markdown) -> Option<std.text.Char> {
     if peek(p, 0) != '\\' { return .None }
     let c = peek(p, 1)
     if c == NO_CHAR || c == '\n' || is_alphanumeric(c) { return .None }
+    if !p.x.all_symbols_escapable && !"\\`*_{}[]()>#+-.!".contains(template_text(p.chars[p.at + 1..p.at + 2])) { return .None }
     p.at += 2
     .Some(std.text.Char(c))
 }
@@ -303,10 +323,12 @@ priv fn code_span(mut p: Markdown) -> Option<Inline> {
             text.push(template_text(p.chars[from..p.at]))
         }
     }
-    if raw_attribute(mut p) is .Some(format) {
-        return .Some(.RawInline { content: Pair { first: format, second: trimmed_code(text) } })
+    if p.x.raw_attribute {
+        if raw_attribute(mut p) is .Some(format) {
+            return .Some(.RawInline { content: Pair { first: format, second: trimmed_code(text) } })
+        }
     }
-    let attr = markdown_attributes(mut p) ?? no_attr()
+    let attr = if p.x.inline_code_attributes { markdown_attributes(mut p) ?? no_attr() } else { no_attr() }
     .Some(.Code { content: Pair { first: move attr, second: trimmed_code(text) } })
 }
 
@@ -325,7 +347,7 @@ priv fn trimmed_code(text: str) -> str {
 // of what was read.
 priv fn emphasis(mut p: Markdown, mark: u32) -> Option<Vec<Inline>> {
     // An underscore right after a word is part of the word.
-    if mark == '_' && p.last_word_end == word_here(mut p) { return .None }
+    if mark == '_' && p.x.intraword_underscores && p.last_word_end == word_here(mut p) { return .None }
     let count: u64 = 0
     while peek(p, count) == mark { count += 1 }
     p.at += count
@@ -359,7 +381,7 @@ priv fn at_closer(p: Markdown, mark: u32, count: u64, offset: u64) -> bool {
     for i in 0..count {
         if peek(p, offset + i) != mark { return false }
     }
-    if mark == '*' { return true }
+    if mark == '*' || !p.x.intraword_underscores { return true }
     let next = peek(p, offset + count)
     next == NO_CHAR || !is_alphanumeric(next)
 }

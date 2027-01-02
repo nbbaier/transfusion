@@ -39,6 +39,11 @@ Changes that affect people who use Transfusion. The newest release is first.
   `Table:` or `:`, with attributes for the table in braces at the end
   of the caption. `--columns` decides when a pipe table gets relative
   column widths.
+- Extensions of `markdown` can be switched off by name, as in
+  `-f markdown-smart-implicit_figures`. Every extension that Pandoc has
+  on by default can be. Those it has off cannot be switched on yet.
+  `--list-extensions[=FORMAT]` prints Pandoc's list for a format.
+  See [Extensions](docs/markdown.md#extensions).
 - `-f markdown` reads grid tables: cells with any blocks in them,
   cells that span rows and columns, header and footer rows, and
   alignments. With this the reader reads all that is on in Pandoc's
