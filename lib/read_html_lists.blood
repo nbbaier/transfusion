@@ -1,0 +1,199 @@
+namespace transfusion
+
+/// Read `ul` or `ol`. Content that is not in an item joins the item before
+/// it, or is an item of its own before the first, as in Pandoc.
+priv fn rh_list(mut reader: HtmlReader, id: u64, ordered: bool, mut out: HtmlBlocks) {
+    rh_flush(mut out)
+    let items: Vec<Blocks> = []
+    let current = HtmlBlocks { blocks: [], run: [], paragraph: false }
+    let open = false
+    let identifier: Option<str> = .None
+    let children = reader.tree.nodes[id].children.clone()
+    for child in children {
+        if reader.tree.is_element(child, "li") {
+            if open { items.push(rh_item(mut current, identifier)) }
+            open = true
+            identifier = rh_lookup(rh_pairs(reader.tree.nodes[child].attrs, ""), "id")
+            let outer = reader.item
+            reader.item = true
+            rh_block_children(mut reader, child, mut current)
+            rh_flush(mut current)
+            reader.item = outer
+            continue
+        }
+        match reader.tree.nodes[child].kind {
+            .Text => {
+                let text = reader.tree.nodes[child].text.clone()
+                if !open && rh_stripped(text).is_empty() { continue }
+                if !open { identifier = .None }
+                open = true
+                rh_text(text, reader.pre, mut current.run)
+            }
+            .Element => {
+                // `script` and the like before the first item are no item.
+                if !open && rh_kind(reader.tree.nodes[child]) is .Hidden { continue }
+                if !open { identifier = .None }
+                open = true
+                rh_block_element(mut reader, child, mut current)
+            }
+            _ => (),
+        }
+    }
+    if open { items.push(rh_item(mut current, identifier)) }
+    if !ordered {
+        out.blocks.push(.BulletList { items: move items })
+        return
+    }
+    let pairs = rh_pairs(reader.tree.nodes[id].attrs, "")
+    let attributes = ListAttributes { values: Triple {
+        first: rh_integer(rh_lookup(pairs, "start") ?? "") ?? 1,
+        second: rh_list_style(pairs),
+        third: .DefaultDelim,
+    } }
+    out.blocks.push(.OrderedList { list: Pair { first: move attributes, second: move items } })
+}
+
+/// End a list item. An identifier goes on a span around the first plain
+/// block, or else on a division around the item.
+priv fn rh_item(mut current: HtmlBlocks, identifier: Option<str>) -> Blocks {
+    rh_flush(mut current)
+    let blocks = std.mem.replace(mut current.blocks, [])
+    if identifier is .Some(name) {
+        let attr = Attr { identifier: name.clone(), classes: [], attributes: [] }
+        if !blocks.is_empty() && blocks[0] is .Plain { inlines } {
+            blocks[0] = .Plain { inlines: Inlines { items: [.Span { content: Pair { first: move attr, second: inlines.clone() } }] } }
+        } else {
+            // The item's blocks are settled first, so that an identifier
+            // does not change which of them are paragraphs.
+            let inner = rh_fix_plains(blocks, true)
+            blocks = [.Div { division: Pair { first: move attr, second: Blocks { items: move inner } } }]
+        }
+    }
+    Blocks { items: rh_fix_plains(blocks, true) }
+}
+
+/// The numbering of an ordered list: from `type`, or else a class, or
+/// else the `list-style-type` in `style`.
+priv fn rh_list_style(pairs: [Pair<str, str>]) -> ListNumberStyle {
+    if rh_lookup(pairs, "type") is .Some(kind) {
+        return match kind {
+            "i" => .LowerRoman,
+            "I" => .UpperRoman,
+            "a" => .LowerAlpha,
+            "A" => .UpperAlpha,
+            "1" => .Decimal,
+            _ => .DefaultStyle,
+        }
+    }
+    for class in rh_words(rh_lookup(pairs, "class") ?? "") {
+        let style = rh_style_type(class)
+        if !(style is .DefaultStyle) { return style }
+    }
+    rh_style_type(rh_style(rh_lookup(pairs, "style") ?? "", ["list-style-type", "list-style"]) ?? "")
+}
+
+priv fn rh_style_type(name: str) -> ListNumberStyle {
+    match name {
+        "lower-roman" => .LowerRoman,
+        "upper-roman" => .UpperRoman,
+        "lower-alpha" => .LowerAlpha,
+        "upper-alpha" => .UpperAlpha,
+        "decimal" => .Decimal,
+        _ => .DefaultStyle,
+    }
+}
+
+/// A whole number, with white space around it allowed.
+priv fn rh_integer(text: str) -> Option<i64> {
+    let digits = rh_stripped(text)
+    let negative = digits.starts_with("-")
+    if negative { digits = digits[1..].clone() }
+    if digits.is_empty() || digits.len() > 15 { return .None }
+    let value: i64 = 0
+    for i in 0..digits.len() {
+        let byte = digits.byte(i)
+        if byte < '0' || byte > '9' { return .None }
+        value = value * 10 + (byte - '0').to_i64()
+    }
+    .Some(if negative { -value } else { value })
+}
+
+/// Read `dl`. Each entry is one or more terms and then one or more
+/// definitions. Pandoc reads no list from anything else, and then the
+/// content stands where the list was.
+priv fn rh_definitions(mut reader: HtmlReader, id: u64, mut out: HtmlBlocks) {
+    rh_flush(mut out)
+    let parts: Vec<u64> = []
+    rh_definition_parts(reader.tree, id, mut parts)
+    // Pandoc reads an empty list only from `<dl></dl>`. Content outside
+    // the terms and definitions is kept by reading no list.
+    let blank = parts.is_empty() && !reader.tree.nodes[id].children.is_empty()
+    if blank || rh_definition_strays(reader.tree, id) || !rh_definitions_regular(reader, parts) {
+        rh_block_children(mut reader, id, mut out)
+        rh_flush(mut out)
+        return
+    }
+    let entries: Vec<Pair<Inlines, Vec<Blocks>>> = []
+    let term: Vec<Inline> = []
+    let definitions: Vec<Blocks> = []
+    for part in parts {
+        if reader.tree.is_element(part, "dt") {
+            if !definitions.is_empty() {
+                entries.push(Pair { first: Inlines { items: std.mem.replace(mut term, []) }, second: std.mem.replace(mut definitions, []) })
+            }
+            let content = ih_trimmed(rh_inline_content(reader, rh_context(reader), part))
+            // Several terms are one, with a line break between them.
+            if !term.is_empty() { ih_push(mut term, .LineBreak) }
+            for inline in content { ih_push(mut term, inline.clone()) }
+        } else {
+            definitions.push(Blocks { items: rh_fix_plains(rh_blocks_in(mut reader, part), true) })
+        }
+    }
+    if !definitions.is_empty() { entries.push(Pair { first: Inlines { items: move term }, second: move definitions }) }
+    out.blocks.push(.DefinitionList { entries: move entries })
+}
+
+/// The `dt` and `dd` elements of a list in order. They can be inside
+/// `div`, which groups them.
+priv fn rh_definition_parts(tree: html5.Tree, parent: u64, mut parts: Vec<u64>) {
+    for id in tree.nodes[parent].children {
+        if tree.is_element(id, "dt") || tree.is_element(id, "dd") {
+            parts.push(id)
+        } else if tree.nodes[id].kind is .Element && !(rh_kind(tree.nodes[id]) is .Hidden) {
+            rh_definition_parts(tree, id, mut parts)
+        }
+    }
+}
+
+/// Whether a `dl` holds text or an element outside its `dt` and `dd`
+/// elements and the elements that group them.
+priv fn rh_definition_strays(tree: html5.Tree, parent: u64) -> bool {
+    for id in tree.nodes[parent].children {
+        if tree.nodes[id].kind is .Text {
+            if !rh_stripped(tree.nodes[id].text).is_empty() { return true }
+            continue
+        }
+        if !(tree.nodes[id].kind is .Element) || tree.is_element(id, "dt") || tree.is_element(id, "dd") { continue }
+        if rh_kind(tree.nodes[id]) is .Hidden || tree.nodes[id].children.is_empty() { continue }
+        let inside: Vec<u64> = []
+        rh_definition_parts(tree, id, mut inside)
+        if inside.is_empty() || rh_definition_strays(tree, id) { return true }
+    }
+    false
+}
+
+priv fn rh_definitions_regular(reader: HtmlReader, parts: [u64]) -> bool {
+    let terms = false
+    let definitions = false
+    for part in parts {
+        if reader.tree.is_element(part, "dt") {
+            if reader.has_block[part] { return false }
+            if terms && definitions { definitions = false }
+            terms = true
+        } else {
+            if !terms { return false }
+            definitions = true
+        }
+    }
+    terms == definitions
+}

@@ -12,6 +12,7 @@ pub fn read_html(source: str) -> Document {
         tree: move tree,
         identifiers: HtmlIdentifiers { used: [], next: Map.new() },
         pre: false,
+        item: false,
         has_main: false,
     }
     let out = HtmlBlocks { blocks: [], run: [], paragraph: false }
@@ -28,6 +29,8 @@ priv struct HtmlReader {
     identifiers: HtmlIdentifiers
     /// Whether the text being read is inside `pre`.
     pre: bool
+    /// Whether the content being read is inside a list item.
+    item: bool
     /// Whether a division with the role `main` was read.
     has_main: bool
 }
@@ -46,6 +49,12 @@ priv struct HtmlContext {
     pre: bool
     /// Whether a quotation in double quotes is open.
     double: bool
+    /// Whether the content is inside a list item, where a checkbox is a task.
+    item: bool
+}
+
+priv fn rh_context(reader: HtmlReader) -> HtmlContext {
+    HtmlContext { pre: reader.pre, double: false, item: reader.item }
 }
 
 /// How the reader treats an element.
@@ -68,11 +77,16 @@ priv enum HtmlKind {
     Div
     Pre
     Rule
+    Quote
+    /// `ul` or `ol`.
+    List
+    /// `dl`.
+    Definitions
 }
 
 priv const RH_INLINES: str = " a abbr b bdo br code del dfn em i img ins kbd mark q s samp small span strike strong sub sup tt u var "
 // Elements that can hold blocks or are parts of one, as Pandoc lists them.
-priv const RH_DIVISIONS: str = " address article blockquote body caption center col colgroup dd details dir dl dt fieldset figcaption figure footer form frameset head hgroup html li menu nav ol summary table tbody td tfoot th thead title tr ul "
+priv const RH_DIVISIONS: str = " address article body caption center col colgroup dd details dir dt fieldset figcaption figure footer form frameset head hgroup html li menu nav summary table tbody td tfoot th thead title tr "
 // Phrasing content that Pandoc reads as blocks. Pandoc counts DocBook's
 // and EPUB's block elements among them.
 priv const RH_EMBEDDED: str = " applet area audio button canvas embed isindex map meta noscript object output progress source track video calloutlist bibliolist glosslist itemizedlist orderedlist segmentedlist simplelist variablelist caution important note tip warning literallayout programlisting programlistingco screen screenco screenshot synopsis example informalexample informalfigure informaltable para simpara formalpara equation informalequation mediaobject qandaset procedure task cmdsynopsis funcsynopsis classsynopsis epigraph msgset sidebar case switch default "
@@ -88,6 +102,10 @@ priv fn rh_kind(node: html5.Node) -> HtmlKind {
         "div" | "section" | "aside" | "header" | "main" => .Div,
         "pre" => .Pre,
         "hr" => .Rule,
+        "blockquote" => .Quote,
+        "ul" | "ol" => .List,
+        "dl" => .Definitions,
+        "input" => if std.text.lower(rh_source_attr(node.attrs, "type") ?? "") == "checkbox" { .Inline } else { .Transparent },
         "script" => if rh_tex_script(node) { .Inline } else { .Hidden },
         _ => {
             let key = " ${node.name} "
@@ -155,6 +173,14 @@ priv fn rh_block_children(mut reader: HtmlReader, parent: u64, mut out: HtmlBloc
     }
 }
 
+/// The blocks inside `parent`.
+priv fn rh_blocks_in(mut reader: HtmlReader, parent: u64) -> Vec<Block> {
+    let inner = HtmlBlocks { blocks: [], run: [], paragraph: false }
+    rh_block_children(mut reader, parent, mut inner)
+    rh_flush(mut inner)
+    inner.blocks.clone()
+}
+
 priv fn rh_text(text: str, pre: bool, mut items: Vec<Inline>) {
     if pre { ih_pre_text(text, mut items) } else { ih_text(text, true, mut items) }
 }
@@ -167,7 +193,7 @@ priv fn rh_block_element(mut reader: HtmlReader, id: u64, mut out: HtmlBlocks) {
             if reader.has_block[id] {
                 rh_block_children(mut reader, id, mut out)
             } else {
-                rh_inline_element(reader, HtmlContext { pre: reader.pre, double: false }, id, mut out.run)
+                rh_inline_element(reader, rh_context(reader), id, mut out.run)
             }
         }
         .Transparent => rh_block_children(mut reader, id, mut out),
@@ -184,6 +210,13 @@ priv fn rh_block_element(mut reader: HtmlReader, id: u64, mut out: HtmlBlocks) {
             out.blocks.push(.HorizontalRule)
         }
         .Pre => rh_pre(mut reader, id, mut out),
+        .Quote => {
+            rh_flush(mut out)
+            // Pandoc drops the attributes of a quotation.
+            out.blocks.push(.BlockQuote { blocks: Blocks { items: rh_fix_plains(rh_blocks_in(mut reader, id), false) } })
+        }
+        .List => rh_list(mut reader, id, name == "ol", mut out),
+        .Definitions => rh_definitions(mut reader, id, mut out),
         .Div => rh_div(mut reader, id, name, mut out),
         .Paragraph | .Heading => {
             rh_flush(mut out)
@@ -198,7 +231,7 @@ priv fn rh_block_element(mut reader: HtmlReader, id: u64, mut out: HtmlBlocks) {
                 return
             }
             let content: Vec<Inline> = []
-            rh_inline_children(reader, HtmlContext { pre: reader.pre, double: false }, id, mut content)
+            rh_inline_children(reader, rh_context(reader), id, mut content)
             let items = ih_trimmed(content)
             if kind is .Paragraph {
                 if !items.is_empty() { out.blocks.push(.Para { inlines: Inlines { items: move items } }) }

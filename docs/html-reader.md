@@ -29,6 +29,10 @@ elements.
 | `pre` with `code` as its first child | A code block. See [Code blocks](#code-blocks) |
 | `pre` otherwise | Its content, with each line end a line break and each space a no-break space |
 | `hr` | A horizontal rule. Its attributes are dropped |
+| `ul`, `ol` | A bullet list or an ordered list. See [Lists](#lists) |
+| `dl` | A definition list. Several `dt` elements in a row are one term with line breaks between them, and each `dd` is a definition. `div` around a group is allowed |
+| `blockquote` | A quotation. Its attributes are dropped |
+| `input type="checkbox"` in a list item | `☐` or `☒` and a space, which is how Pandoc marks a task |
 | `div class="line-block"` | A line block, one line for each `br`, as Pandoc writes it |
 | `em`, `i` | Emphasis |
 | `strong`, `b` | Strong text |
@@ -78,8 +82,8 @@ Text follows Pandoc's rules too:
 - A space at the edge of emphasis, a link or a quotation moves outside
   it. Neighbouring emphasis of one kind becomes one element.
 - Text directly in `body`, or in an element that is dropped, becomes a
-  plain block. Beside a paragraph, a heading or a code block it becomes
-  a paragraph. Inside a division it stays plain.
+  plain block. Beside a paragraph, a heading, a code block, a quotation
+  or a list it becomes a paragraph. Inside a division it stays plain.
 - Inside inline code, each run of text is one code inline, and markup
   such as `b` stays around it.
 - A C1 control character (U+0080 to U+009F) becomes the Windows-1252
@@ -92,6 +96,22 @@ read together, and `pre` wins where both have one. A class loses a
 leading `language-`, so `<code class="language-python">` gives the class
 `python`. Tags inside the code are dropped, `br` is a line end, and one
 line end before `</pre>` is removed.
+
+### Lists
+
+- An item holds plain text or paragraphs as its markup says. Plain text
+  beside a paragraph, a heading, a code block or a quotation in one item
+  becomes a paragraph. Beside a nested list it stays plain.
+- `start` on `ol` is the first number. The numbering style comes from
+  `type` (`1`, `a`, `A`, `i`, `I`), or else from a class such as
+  `lower-roman`, or else from `list-style-type` in `style`. The
+  delimiter is always the default.
+- An `id` on `li` is kept: on a span around the item's first plain
+  block, or else on a division around the whole item.
+- Content in a list but outside any `li` joins the item before it.
+- A `dl` that does not alternate terms and definitions, or that holds
+  content outside them, is not read as a list. Its content stands where
+  the list was.
 
 ### The main element
 
@@ -112,8 +132,8 @@ class. With several such elements, they are kept and the rest is dropped.
 
 ## Limitations
 
-- Lists, quotations, tables, figures and footnotes are planned for
-  v0.9. Until then their content is read and the element is dropped.
+- Tables, figures and footnotes are planned for v0.9. Until then their
+  content is read and the element is dropped.
 - MathML is not converted to TeX. Without a TeX annotation, the text of a
   `math` element stays in a span with the class `math`. Pandoc's own
   `<span class="math inline">` stays a span, as in Pandoc, because the
@@ -144,7 +164,8 @@ For well-formed HTML the reader differs in these cases:
 
 - **Embedded content in inline content.** Pandoc ends a paragraph at
   `canvas`, `output`, `meta`, `script`, `textarea` and an `img` without
-  `src`, and the text on either side becomes plain blocks. Outside a
+  `src`, and a checkbox outside a list item, and the text on either
+  side becomes plain blocks. Outside a
   paragraph it does the same for `button`, `object`, `video` and the
   like inside emphasis or a link. Here the paragraph or inline element
   stays whole, and the element is read as it is elsewhere.
@@ -162,10 +183,24 @@ For well-formed HTML the reader differs in these cases:
   read `<pre>` followed by a line break and `<code>` as a code block.
 - **Tabs.** A tab in code stays a tab. The `pandoc` command turns tabs
   into spaces before reading unless `--preserve-tabs` is given.
+- **The start of a list.** `start` is read as decimal digits. Pandoc
+  also accepts Haskell's other number forms, such as `0x10`.
 - **The title.** Markup in `<title>` is text, as the standard says.
   Pandoc ends the title at the first tag. A `<title>` or `<meta>` before
   the body is metadata even when the source has no `<head>` tag. Pandoc
   reads the title as a paragraph then.
+- **Content of `dl` outside terms and definitions.** In
+  `<dl><dt>t</dt><dd>d</dd><p>after</p></dl>` Pandoc drops `after`. Here
+  no list is read and all the content is kept.
+- **`script` before the first list item.** Pandoc reads
+  `<ol><script>…</script><li>a</li></ol>` as an empty item and then `a`.
+  Here `script` and `style` there are no item.
+- **The case of `type="checkbox"`.** The value is matched without
+  regard to case, as the standard says. Pandoc reads a task only from
+  lower case.
+- **An item with an `id`.** In `<li id="x"><p>first</p>second</li>` the
+  text after the paragraph becomes a paragraph, as it does without the
+  `id`. Pandoc leaves it plain there.
 
 ## Test against Pandoc
 

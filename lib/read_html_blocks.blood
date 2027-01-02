@@ -59,7 +59,7 @@ priv fn rh_div(mut reader: HtmlReader, id: u64, name: str, mut out: HtmlBlocks) 
     if name == "div" && (rh_source_attr(attrs, "class") ?? "") == "line-block" {
         if attrs.len() == 1 && !reader.has_block[id] {
             let content: Vec<Inline> = []
-            rh_inline_children(reader, HtmlContext { pre: reader.pre, double: false }, id, mut content)
+            rh_inline_children(reader, rh_context(reader), id, mut content)
             out.blocks.push(.LineBlock { lines: rh_lines(ih_trimmed(content)) })
             return
         }
