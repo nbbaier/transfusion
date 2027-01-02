@@ -204,6 +204,17 @@ priv fn gn_heading(line: str) -> bool {
     count >= 1 && count <= 6 && (end >= line.len() || line.byte(end) == ' ' || line.byte(end) == '\t' || line.byte(end) == '\r')
 }
 
+// Whether the line can underline a paragraph to make it a heading.
+priv fn gn_underline(line: str) -> bool {
+    let indent = gn_indent(line)
+    if indent.first > 3 || indent.second >= line.len() { return false }
+    let c = line.byte(indent.second)
+    if c != '=' && c != '-' { return false }
+    let end = indent.second
+    while end < line.len() && line.byte(end) == c { end += 1 }
+    gn_blank(line[end..line.len()])
+}
+
 // Whether the line is a thematic break.
 priv fn gn_rule(line: str) -> bool {
     let indent = gn_indent(line)
@@ -616,7 +627,8 @@ priv fn gn_split(text: str, mut notes: GnNotes, depth: u64, origin: u64, later: 
             let indent = gn_indent(body)
             // Indented code goes on with no paragraph, and a heading is
             // none.
-            let text_line = !gn_blank(body) && !gn_heading(body) && !gn_rule(body) && (indent.first <= 3 || (para && !marked && !left))
+            let underline = para && !marked && !left && gn_underline(body)
+            let text_line = !gn_blank(body) && !gn_heading(body) && !gn_rule(body) && !underline && (indent.first <= 3 || (para && !marked && !left))
             if indent.first <= 3 && indent.second < body.len() {
                 let size = gn_fence(body, indent.second)
                 if size > 0 {
