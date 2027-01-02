@@ -2,7 +2,18 @@
 
 Changes that affect people who use Transfusion. The newest release is first.
 
-## Unreleased (v0.6)
+## Unreleased
+
+### Added
+
+- `-f html` reads HTML. The source is parsed as the HTML standard
+  specifies, and paragraphs, headings, inline formatting, links, images,
+  code, lists, quotations, tables, figures, footnotes, divisions and metadata become the tree
+  Pandoc's `html` reader builds. A `.html`, `.htm` or `.xhtml` input
+  file is now read as HTML, where it was refused before.
+  See [HTML input](docs/html-reader.md).
+
+## v0.6.0 — 2027-01-01
 
 ### Changed, and may break scripts
 
@@ -32,12 +43,16 @@ Changes that affect people who use Transfusion. The newest release is first.
 
 ### Added
 
-- `-f html` reads HTML. The source is parsed as the HTML standard
-  specifies, and paragraphs, headings, inline formatting, links, images,
-  code, lists, quotations, tables, figures, footnotes, divisions and metadata become the tree
-  Pandoc's `html` reader builds. A `.html`, `.htm` or `.xhtml` input
-  file is now read as HTML, where it was refused before.
-  See [HTML input](docs/html-reader.md).
+- `--toc`, `--toc-depth`, `-N`, `--number-offset`, `--section-divs`,
+  `--top-level-division` and `--shift-heading-level-by`, as in Pandoc.
+  See [Command-line options](docs/options.md).
+- `-s -t typst` writes a Typst document from Pandoc's default template,
+  with the title block, authors and affiliations, language and region,
+  page and font settings and the bibliography.
+  See [Standalone documents](docs/typst.md#standalone-documents).
+- `tools/compile_typst.py` compiles the Typst for every fixture.
+- A language tag written with an underscore, such as `de_AT`, now finds
+  the word for "Abstract" in that language.
 - `-s -t latex` writes a LaTeX document that is ready to compile, from
   Pandoc's default template. The writer reports the packages the body
   needs. `documentclass`, `classoption`, `geometry`, `fontsize`, `lang`

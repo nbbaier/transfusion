@@ -8,7 +8,7 @@ namespace transfusion
 /// fragment that `render_html` writes.
 pub fn render_html_page(doc: Document, template: Template, variables: TemplateValue, options: WriterOptions) -> str {
     let leaves = meta_leaves(doc.meta)
-    let marked = marked_html_page(doc, leaves, options.wrap is .Preserve)
+    let marked = marked_html_page(doc, leaves, options)
     let page = marked.first
     let marks = marked.second
     let docs: Vec<Vec<Piece>> = []
@@ -36,7 +36,7 @@ pub fn render_html_page(doc: Document, template: Template, variables: TemplateVa
             }
         }
     }
-    let defaults = html_defaults(doc.meta, page.used, styled, options, marks)
+    let defaults = html_defaults(doc.meta, page.used, styled, options, marks, page.toc)
     // A page needs a title. Pandoc falls back on the first input's name.
     let fallback = if !template_reads(template, "pagetitle") {
         ""
@@ -71,13 +71,13 @@ pub fn render_latex_document(doc: Document, template: Template, variables: Templ
     let set = template_filling(variables)
     let next: u64 = 0
     let fields = meta_map_filling(doc.meta, docs, mut next)
-    let defaults = latex_defaults(doc, class, state, set, fields)
+    let defaults = latex_defaults(doc, class, state, set, fields, options)
     filled_page(template, doc.meta, docs, variables, defaults, latex_overrides(set, fields), "", move body, options)
 }
 
 /// Fill a template with a Typst document, as `render_html_page` does for HTML.
 pub fn render_typst_document(doc: Document, template: Template, variables: TemplateValue, options: WriterOptions) -> str {
-    let state = Typst { term: false, preserve: options.wrap is .Preserve }
+    let state = new_typst(options)
     let docs: Vec<Vec<Piece>> = []
     for leaf in meta_leaves(doc.meta) {
         match leaf {
@@ -86,7 +86,8 @@ pub fn render_typst_document(doc: Document, template: Template, variables: Templ
         }
     }
     let body = typst_blocks(doc.blocks, mut state)
-    filled_document(template, doc.meta, docs, variables, move body, options)
+    let set = template_filling(variables)
+    filled_page(template, doc.meta, docs, variables, typst_defaults(doc.meta, state, options), typst_overrides(doc.meta, set), "", move body, options)
 }
 
 // A metadata value that a writer turns into text.

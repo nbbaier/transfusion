@@ -6,6 +6,8 @@
 from pathlib import Path
 import subprocess
 
+from writer_fixtures import reference_input
+
 
 ROOT = Path(__file__).resolve().parents[1]
 STANDALONE = ROOT / "tests/fixtures/standalone"
@@ -19,7 +21,10 @@ PANDOC = ("--math-method=mathjax", "--syntax-highlighting=none")
 # bibliography. `plain.json` has one paragraph and no metadata.
 # `book.json` sets the class, fonts, geometry and language and uses every
 # package the LaTeX template loads on demand. `right-to-left.json` and
-# `languages.json` name languages and a text direction.
+# `languages.json` name languages and a text direction. `authors.json`
+# has authors with affiliations, page and font settings and a bibliography.
+# `outline.json` has headings four levels deep, some of them unnumbered or
+# unlisted, and one with a link and a note.
 CASES = {
     "page": ("document.json", "-s", "-t", "html", "--wrap=none"),
     "page-wrapped": ("document.json", "-s", "-t", "html"),
@@ -53,6 +58,27 @@ CASES = {
         "plain.json", "-s", "-t", "latex", "-V", "pdfstandard=PDF/A-2b", "-V", "pdfstandard=ua-1",
         "-V", "pdfstandard=nope", "-V", "lang=en-GB",
     ),
+    "typst-page": ("document.json", "-s", "-t", "typst", "--wrap=none"),
+    "typst-untitled": ("plain.json", "-s", "-t", "typst"),
+    "typst-authors": ("authors.json", "-s", "-t", "typst"),
+    "typst-languages": ("right-to-left.json", "-s", "-t", "typst", "-M", "lang=zh-Hant-TW", "-M", "abstract=A"),
+    "typst-variables": (
+        "plain.json", "-s", "-t", "typst", "-V", "lang=en-gb", "-V", "margin=1cm", "-V", "papersize=a4",
+        "-V", "columns=3", "-V", "section-numbering=1.1", "-V", "mainfont=Libertinus Serif", "-V", "fontsize=11pt",
+        "-V", "bibliography=a.bib", "-V", "csl=ieee", "-M", "title=T", "-M", "author=A", "-M", "author=B",
+    ),
+    "html-contents": ("outline.json", "-s", "-t", "html", "--toc", "-N"),
+    "html-contents-depth": ("outline.json", "-s", "-t", "html", "--wrap=none", "--table-of-contents", "--toc-depth=2"),
+    "html-numbers": ("outline.json", "-t", "html", "--number-sections", "--wrap=none"),
+    "html-number-offset": ("outline.json", "-t", "html", "--number-offset=2,5", "--toc"),
+    "html-section-divs": ("outline.json", "-t", "html", "--section-divs", "-N"),
+    "html-shift-up": ("outline.json", "-s", "-t", "html", "--shift-heading-level-by=-1", "--toc", "--wrap=none", "-M", "title="),
+    "html-shift-down": ("outline.json", "-t", "html", "--shift-heading-level-by=4", "-N"),
+    "latex-contents": ("outline.json", "-s", "-t", "latex", "--toc", "--toc-depth=2", "-N"),
+    "latex-chapters": ("outline.json", "-s", "-t", "latex", "--top-level-division=chapter", "--toc"),
+    "latex-parts": ("outline.json", "-t", "latex", "--top-level-division=part"),
+    "latex-sections-in-a-book": ("outline.json", "-t", "latex", "--top-level-division=section", "-V", "documentclass=book"),
+    "typst-contents": ("outline.json", "-s", "-t", "typst", "--toc", "--toc-depth=2", "-N"),
     "latex-includes": ("plain.json", "-t", "latex", "-H", "header.html", "-B", "before.html", "-A", "after.html"),
 }
 
@@ -71,6 +97,12 @@ def pandoc(name):
     methods = [option for option in CASES[name] if option.startswith("--math-method")]
     if output_format(name) == "html":
         options += methods or PANDOC[:1]
+    if output_format(name) == "typst":
+        # Pandoc translates formulas and Transfusion keeps their source.
+        document = reference_input((STANDALONE / options[0]).read_bytes(), "typst")
+        return subprocess.check_output(
+            ["pandoc", "-f", "json", *options[1:]], input=document, cwd=STANDALONE, stderr=subprocess.DEVNULL
+        )
     return subprocess.check_output(["pandoc", *options, PANDOC[1]], cwd=STANDALONE, stderr=subprocess.DEVNULL)
 
 

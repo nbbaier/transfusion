@@ -2,41 +2,41 @@ namespace transfusion
 
 /// Render a fragment from trusted Pandoc input. Raw HTML passes through.
 pub fn render_html(doc: Document) -> str {
-    render_html_with(doc, WriterOptions { mathjax: MATHJAX_URL, wrap: .None, columns: 0 })
+    render_html_with(doc, unwrapped_options())
 }
 
 /// Like `render_html`, with Pandoc's line wrapping.
 pub fn render_html_with(doc: Document, options: WriterOptions) -> str {
     if options.wrap is .Auto {
-        let page = marked_html_page(doc, [], false)
+        let page = marked_html_page(doc, [], options)
         let text = render_layout_within(html_layout(page.first.body, page.second), options.columns)
         if !text.ends_with("\n") { text.push("\n") }
         return text
     }
     let marks = no_marks()
     marks.preserve = options.wrap is .Preserve
-    let fragment = render_fragment(doc, "", marks)
+    let fragment = render_fragment(doc, "", marks, options)
     // Retry only when an explicit id shares the generated footnote namespace.
     if fragment.contains(" id=\"footnotes\"") && duplicate_note_ids(fragment) {
         let prefix = "tf-"
         while fragment.contains(" id=\"$prefix") { prefix.push("tf-") }
-        return render_fragment(doc, prefix, marks)
+        return render_fragment(doc, prefix, marks, options)
     }
     fragment
 }
 
 // A page with its text and raw HTML marked for layout, and the marks.
-priv fn marked_html_page(doc: Document, leaves: Vec<MetaLeaf>, preserve: bool) -> Pair<HtmlPage, HtmlMarks> {
+priv fn marked_html_page(doc: Document, leaves: Vec<MetaLeaf>, options: WriterOptions) -> Pair<HtmlPage, HtmlMarks> {
     let prefix = ""
-    let plain = html_page(doc, leaves, prefix, no_marks())
+    let plain = html_page(doc, leaves, prefix, no_marks(), options)
     // Retry only when an explicit id shares the generated footnote namespace.
     if plain.body.contains(" id=\"footnotes\"") && duplicate_note_ids(plain.body) {
         prefix = "tf-"
         while plain.body.contains(" id=\"$prefix") { prefix.push("tf-") }
     }
     let marks = free_marks(plain)
-    marks.preserve = preserve
-    Pair { first: html_page(doc, leaves, prefix, marks), second: marks }
+    marks.preserve = options.wrap is .Preserve
+    Pair { first: html_page(doc, leaves, prefix, marks, options), second: marks }
 }
 
 priv fn duplicate_note_ids(fragment: str) -> bool {
@@ -98,12 +98,19 @@ priv struct Footnotes {
     bodies: Vec<str>,
     in_link: bool,
     deferred: str,
+    // Whether a numbered heading shows its number.
+    number_sections: bool,
+    // Whether every section is an element of its own.
+    section_divs: bool,
 }
 
-priv fn render_fragment(doc: Document, prefix: str, marks: HtmlMarks) -> str {
+priv fn render_fragment(doc: Document, prefix: str, marks: HtmlMarks, options: WriterOptions) -> str {
     let html = ""
-    let notes = Footnotes { used: HtmlUse { math: false, bibliography: false, entry_spacing: .None }, marks, prefix: prefix.clone(), bodies: [], in_link: false, deferred: "" }
-    render_sequence(sectioned(doc.blocks), "", mut html, mut notes)
+    let notes = Footnotes {
+        used: HtmlUse { math: false, bibliography: false, entry_spacing: .None }, marks, prefix: prefix.clone(), bodies: [],
+        in_link: false, deferred: "", number_sections: options.number_sections, section_divs: options.section_divs,
+    }
+    render_sequence(sections_for(doc.blocks, options), "", mut html, mut notes)
     // The notes follow on a new line, whatever the body ends with. Without
     // notes a final raw block can supply the last line break, and an empty
     // document is one line break, as in Pandoc.
@@ -123,13 +130,18 @@ priv struct HtmlPage {
     // The written metadata values, in the order of `meta_leaves`.
     meta: Vec<str>,
     body: str,
+    // The table of contents, or nothing when there is none.
+    toc: str,
     used: HtmlUse,
 }
 
 // Metadata is written before the body, so its notes are numbered first.
 // Neither ends with the line break that a fragment has.
-priv fn html_page(doc: Document, leaves: Vec<MetaLeaf>, prefix: str, marks: HtmlMarks) -> HtmlPage {
-    let notes = Footnotes { used: HtmlUse { math: false, bibliography: false, entry_spacing: .None }, marks, prefix: prefix.clone(), bodies: [], in_link: false, deferred: "" }
+priv fn html_page(doc: Document, leaves: Vec<MetaLeaf>, prefix: str, marks: HtmlMarks, options: WriterOptions) -> HtmlPage {
+    let notes = Footnotes {
+        used: HtmlUse { math: false, bibliography: false, entry_spacing: .None }, marks, prefix: prefix.clone(), bodies: [],
+        in_link: false, deferred: "", number_sections: options.number_sections, section_divs: options.section_divs,
+    }
     let meta: Vec<str> = []
     for leaf in leaves {
         let html = ""
@@ -142,14 +154,21 @@ priv fn html_page(doc: Document, leaves: Vec<MetaLeaf>, prefix: str, marks: Html
         }
         meta.push(move html)
     }
+    let sections = sections_for(doc.blocks, options)
+    // The contents are written before the body, as in Pandoc.
+    let toc = ""
+    if options.toc {
+        let entries = contents_items(sections, options)
+        if !entries.is_empty() { render_sequence([.BulletList { items: move entries }], "", mut toc, mut notes) }
+    }
     let body = ""
-    render_sequence(sectioned(doc.blocks), "", mut body, mut notes)
+    render_sequence(sections, "", mut body, mut notes)
     if !notes.bodies.is_empty() {
         if !body.is_empty() { body.push("\n") }
         render_endnotes(mut body, notes)
         body = body[0..body.len() - 1].clone()
     }
-    HtmlPage { meta: move meta, body: move body, used: notes.used }
+    HtmlPage { meta: move meta, body: move body, toc: move toc, used: notes.used }
 }
 
 priv fn render_blocks(blocks: [Block], mut html: str, mut notes: Footnotes) {
@@ -202,6 +221,15 @@ priv fn render_heading(heading: Triple<i64, Attr, Inlines>, extra: str, mut html
     }
     let tag = if level >= 1 && level <= 6 { "h$level" } else { "p" }
     html.push("<$tag${html_attrs(attr)}$extra>")
+    if notes.number_sections && !attr.classes.contains("unnumbered") {
+        let number = attribute_value(attr, "number") ?? ""
+        if !number.is_empty() {
+            html.push("<span class=\"header-section-number\">")
+            push_html_text(escape_text(number), mut html, notes.marks)
+            html.push("</span>")
+            push_html_text(" ", mut html, notes.marks)
+        }
+    }
     render_inlines(heading.third, mut html, mut notes)
     html.push("</$tag>")
 }
@@ -427,4 +455,49 @@ priv fn render_span(attr: Attr, content: Inlines, mut html: str, mut notes: Foot
         shown.classes.retain { name => name != "csl-no-emph" && name != "csl-no-strong" && name != "csl-no-smallcaps" }
     }
     wrapped("<span${html_attrs(shown)}>", content, "</span>", mut html, mut notes)
+}
+
+// The entries of a table of contents, like Pandoc's `toTOCTree` and
+// `tocToList`: one item for each section down to the depth asked for.
+priv fn contents_items(sections: [Block], options: WriterOptions) -> Vec<Blocks> {
+    let items: Vec<Blocks> = []
+    for block in sections {
+        let .Div { division } = block else { continue }
+        let blocks = division.second.items
+        if blocks.is_empty() { continue }
+        let .Header { heading } = blocks[0] else {
+            // A division that only wraps another is looked through.
+            if blocks.len() == 1 && blocks[0] is .Div { .. } { items.append_move(contents_items(blocks, options)) }
+            continue
+        }
+        let number = attribute_value(heading.second, "number")
+        if number.is_none() && heading.second.classes.contains("unlisted") { continue }
+        if heading.first > options.toc_depth { continue }
+        let text: Vec<Inline> = []
+        if options.number_sections {
+            if number is .Some(shown) {
+                let attr = Attr { identifier: "", classes: ["toc-section-number"], attributes: [] }
+                text.push(.Span { content: Pair { first: move attr, second: Inlines { items: [.Str { text: shown.clone() }] } } })
+                text.push(.Space)
+            }
+        }
+        text.append_move(rewritten_inlines(heading.third.items, .ContentsEntry))
+        let identifier = division.first.identifier
+        let entry: Vec<Block> = []
+        if identifier.is_empty() {
+            entry.push(.Plain { inlines: Inlines { items: move text } })
+        } else {
+            let attr = Attr { identifier: "toc-$identifier", classes: [], attributes: [] }
+            let link: Inline = .Link { content: Triple {
+                first: move attr,
+                second: Inlines { items: move text },
+                third: Pair { first: "#$identifier", second: "" },
+            } }
+            entry.push(.Plain { inlines: Inlines { items: [move link] } })
+        }
+        let inner = contents_items(blocks[1..blocks.len()], options)
+        if !inner.is_empty() { entry.push(.BulletList { items: move inner }) }
+        items.push(Blocks { items: move entry })
+    }
+    items
 }

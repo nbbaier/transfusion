@@ -145,3 +145,37 @@ test "fill the default LaTeX document" {
     }
 }
 
+test "fill the default Typst document" {
+    provide { std.sys.MemFs } {
+        let doc = decode("{\"pandoc-api-version\":[1,24],\"meta\":{\"title\":{\"t\":\"MetaInlines\",\"c\":[{\"t\":\"Str\",\"c\":\"T\"}]},\"lang\":{\"t\":\"MetaString\",\"c\":\"pt-BR\"},\"bibliography\":{\"t\":\"MetaString\",\"c\":\"my_refs.bib\"}},\"blocks\":[{\"t\":\"Div\",\"c\":[[\"refs\",[\"csl-bib-body\",\"hanging-indent\"],[[\"entry-spacing\",\"2\"]]],[{\"t\":\"Para\",\"c\":[{\"t\":\"Str\",\"c\":\"E\"}]}]]}]}")?
+        let template = compile_default_template("typst")?
+        let page = render_typst_document(doc, template, .Null, writer_options())
+        assert page.contains("  title: [T],\n")
+        assert page.contains("  lang: \"pt\",\n  region: \"BR\",\n")
+        assert page.contains("  hanging-indent: 1.5em,\n  spacing: 2em,\n")
+        assert page.contains("#bibliography((\"my_refs.bib\"))")
+        assert page.contains("  pagenumbering: \"1\",\n")
+    }
+}
+
+test "number sections and list the contents" {
+    provide { std.sys.MemFs } {
+        let doc = decode("{\"pandoc-api-version\":[1,24],\"meta\":{},\"blocks\":[{\"t\":\"Header\",\"c\":[1,[\"a\",[],[]],[{\"t\":\"Str\",\"c\":\"A\"}]]},{\"t\":\"Header\",\"c\":[2,[\"b\",[\"unnumbered\"],[]],[{\"t\":\"Str\",\"c\":\"B\"}]]},{\"t\":\"Header\",\"c\":[2,[\"c\",[],[]],[{\"t\":\"Str\",\"c\":\"C\"}]]}]}")?
+        let options = unwrapped_options()
+        options.number_sections = true
+        let numbered = render_html_with(doc, options)
+        assert numbered.starts_with("<h1 data-number=\"1\" id=\"a\"><span class=\"header-section-number\">1</span> A</h1>\n")
+        assert numbered.contains("<h2 class=\"unnumbered\" id=\"b\">B</h2>")
+        assert numbered.contains("<span class=\"header-section-number\">1.1</span> C</h2>")
+        options.section_divs = true
+        assert render_html_with(doc, options).starts_with("<section id=\"a\" class=\"level1\" data-number=\"1\">\n<h1 data-number=\"1\">")
+        options.toc = true
+        let template = compile_template("page.txt", "$$toc$$\n")?
+        let contents = render_html_page(doc, template, .Null, options)
+        assert contents.starts_with("<ul>\n<li><a href=\"#a\" id=\"toc-a\"><span class=\"toc-section-number\">1</span> A</a>\n<ul>\n<li><a href=\"#b\" id=\"toc-b\">B</a></li>")
+        shift_headings(mut doc, -1)
+        assert render_html(doc) == "<h1 class=\"unnumbered\" id=\"b\">B</h1>\n<h1 id=\"c\">C</h1>\n"
+        assert stringified(meta_inlines(meta_field(doc.meta, "title") ?? .MetaBool { value: false }) ?? []) == "A"
+    }
+}
+
