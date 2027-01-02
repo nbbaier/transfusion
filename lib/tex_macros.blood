@@ -591,7 +591,8 @@ priv fn tex_expand(mut t: Tex, source: [std.text.Char]) {
             t.repeats = 1
         }
         t.steps += 1
-        if t.repeats > 1000 || t.steps > t.budget {
+        if t.steps > t.budget { return }
+        if t.repeats > 1000 {
             t.looping = move name
             return
         }

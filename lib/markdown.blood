@@ -5,11 +5,21 @@ namespace transfusion
 /// Markdown is a different grammar from CommonMark.
 ///
 /// Tabs are expanded to four-column stops first, as the `pandoc` command does.
-pub fn read_markdown(source: str) -> Document {
+///
+/// A TeX macro that expands to itself without end is a failure, as it is
+/// in Pandoc.
+pub fn read_markdown(source: str) -> Document fails { MacroLoop } {
     let p = new_markdown(source)
     let parsed = markdown_blocks(mut p)
+    if !p.macro_loop.is_empty() { fail MacroLoop { name: p.macro_loop.clone() } }
     let blocks = resolved_blocks(p, parsed)
     Document { version: [1, 24], meta: Map.new(), blocks: move blocks }
+}
+
+/// A TeX macro whose expansion did not end. `name` is the macro's name
+/// without its backslash.
+pub struct MacroLoop {
+    pub name: str,
 }
 
 // The parser's position and what it has seen. Each parsing function
@@ -27,6 +37,8 @@ priv struct Markdown {
     // For each length of code span, a stretch of text that is known to
     // hold no closer, so that many lone backticks are not scanned many times.
     code_failed: Vec<Pair<u64, u64>>,
+    // The first macro whose expansion did not end, if any.
+    macro_loop: str,
     // The TeX reader, which holds the macros defined so far.
     tex: Tex,
     // What is known of unclosed fences, for backticks and for tildes.
@@ -115,7 +127,7 @@ priv fn new_markdown(source: str) -> Markdown {
     let budget = chars.len() * 64 + 1000000
     Markdown {
         chars: move chars, at: 0, last_word_end: NOWHERE, allow_breaks: true,
-        identifiers: Map.new(), code_failed: [], fences: no_fences(), tex: new_tex(), depth: 0, entities: Map.new(),
+        identifiers: Map.new(), code_failed: [], fences: no_fences(), macro_loop: "", tex: new_tex(), depth: 0, entities: Map.new(),
         allow_links: true, in_list: false, quote: 0, keys: Map.new(), heading_keys: Map.new(), pending: [],
         effort: 0, budget, base: 0, nesting: 0, chunk: 0, chunks: 0, failed: Map.new(),
     }

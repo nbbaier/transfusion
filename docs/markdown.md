@@ -7,7 +7,8 @@
 printf '# Menu {#menu .short}\n\nA *café* with snake_case, see the [menu].\n' | ./transfusion -f markdown -t html
 ```
 
-In Blood, call `transfusion.read_markdown(source)`.
+In Blood, call `transfusion.read_markdown(source)`. It fails with
+`MacroLoop` when a TeX macro expands to itself without end.
 
 **The reader is being built in slices and reads only part of the grammar
 so far.** Syntax from a later slice is read as plain text. A Markdown file
@@ -52,7 +53,7 @@ grammars differ. For example, `a_b_c` has no emphasis here, and
 | Raw content | `{=format}` on a fenced block or after inline code passes the text through as raw content in that format |
 | Math | `$…$` in a line and `$$…$$` for display. The opening `$` has no space after it, the closing one no space before it and no digit after it, so `$5 and $10` is text. Braces hide a `$`, and `\$` is not a delimiter. Math does not cross a blank line |
 | Raw TeX | A command such as `\foo[option]{argument}` in a paragraph, and `\begin{name} … \end{name}` or a command alone as a block, pass through as raw TeX. ConTeXt's `\startname … \stopname` does too. Nothing inside is read as Markdown |
-| TeX macros | `\newcommand`, `\renewcommand`, `\providecommand`, `\def`, `\let`, `\DeclareMathOperator`, `\DeclareRobustCommand` and `\newenvironment` define macros. They are expanded in math and in raw TeX from there on. The definition stays in the output as raw TeX |
+| TeX macros | `\newcommand`, `\renewcommand`, `\providecommand`, `\def`, `\let`, `\DeclareMathOperator`, `\DeclareRobustCommand` and `\newenvironment` define macros. They are expanded in math and in raw TeX from there on. The definition stays in the output as raw TeX. A macro that expands to itself without end is an error, with exit code 91 as in Pandoc |
 | Smart punctuation | Straight quotes become quotations, `--` an en dash, `---` an em dash and `...` an ellipsis. A quote that opens nothing is an apostrophe or a closing mark. A space after an abbreviation such as `Mr.` or `e.g.` becomes a non-breaking space |
 
 Pandoc's extensions for these are `auto_identifiers`, `header_attributes`,
@@ -100,9 +101,10 @@ HTML, divisions, HTML spans, metadata and tables. Each has an issue in the
 - Of TeX's ways to define a macro, those in the table above are read.
   `\edef`, `\newif`, `\NewDocumentCommand` and macros that TeX itself
   gives a meaning, such as `\iftrue` and `\xspace`, are not.
-- A macro that expands to itself without end stops Pandoc with an error.
-  Transfusion leaves that use of the macro as it was written, and does
-  the same for one use that takes more than 200,000 steps to expand.
+- One use of a macro that takes more than 200,000 steps to expand is left
+  as it was written. Pandoc expands it however long it is, and runs out
+  of memory on a loop that grows as it goes round, such as
+  `\newcommand{\a}{x\a}` used in raw TeX.
 - More than 200 commands inside each other without braces, such as
   `\emph\emph\emph…`, are read as text.
 - When Pandoc gives up on a stretch of text, such as `~~` that is never

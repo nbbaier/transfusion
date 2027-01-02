@@ -139,6 +139,7 @@ priv fn markdown_math(mut p: Markdown, mut out: Vec<Inline>) -> bool {
     let .Some(text) = found else { return false }
     let applied = tex_applied(mut p.tex, text)
     p.effort += p.tex.steps
+    if p.macro_loop.is_empty() { p.macro_loop = p.tex.looping.clone() }
     add_inline(mut out, .Math { content: Pair { first: kind, second: move applied } })
     // An apostrophe right after math, as in `$x$'s`.
     let c = peek(p, 0)
@@ -270,7 +271,8 @@ priv fn raw_tex_text(mut p: Markdown, start: u64, end: u64) -> str {
     tex_start(mut p.tex, start, end)
     let text = tex_expanded(mut p.tex, p.chars, true)
     p.effort += p.tex.steps
-    // A macro that does not stop expanding is left as it was written.
+    if p.macro_loop.is_empty() { p.macro_loop = p.tex.looping.clone() }
+    // An expansion that is too long is left as it was written.
     if p.tex.steps > p.tex.budget || !p.tex.looping.is_empty() { return template_text(p.chars[start..end]) }
     // A command that ended with a space still does.
     let last = p.tex.tokens.len()

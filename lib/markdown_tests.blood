@@ -1,7 +1,14 @@
 namespace transfusion
 
+// None of these texts has a macro that loops.
+priv fn read_text(source: str) -> Document {
+    read_markdown(source) catch {
+        MacroLoop { .. } => Document { version: [1, 24], meta: Map.new(), blocks: [] },
+    }
+}
+
 test "read Pandoc Markdown headings and emphasis" {
-    let doc = read_markdown("# A *b* {#x .y k=v}\n\nsnake_case_ and **strong *nested***\\\nnext `` a ` b `` &amp; \\*\n\nTitle\n=====\n\n***\n")
+    let doc = read_text("# A *b* {#x .y k=v}\n\nsnake_case_ and **strong *nested***\\\nnext `` a ` b `` &amp; \\*\n\nTitle\n=====\n\n***\n")
     let attr = Attr { identifier: "x", classes: ["y"], attributes: [Pair { first: "k", second: "v" }] }
     let emph: Inline = .Emph { inlines: Inlines { items: [.Str { text: "b" }] } }
     assert doc.blocks[0] == .Header { heading: Triple { first: 1, second: move attr, third: Inlines { items: [.Str { text: "A" }, .Space, move emph] } } }
@@ -19,18 +26,18 @@ test "read Pandoc Markdown headings and emphasis" {
 }
 
 test "name Pandoc Markdown headings" {
-    let doc = read_markdown("# Same\n# Same\n# 1 2\n# Ünï: Code.Point_x\n")
+    let doc = read_text("# Same\n# Same\n# 1 2\n# Ünï: Code.Point_x\n")
     let names: Vec<str> = []
     for block in doc.blocks {
         if block is .Header { heading } { names.push(heading.second.identifier.clone()) }
     }
     assert names == ["same", "same-1", "section", "ünï-code.point_x"]
-    assert read_markdown("").blocks.is_empty()
-    assert read_markdown("*open **and `unclosed").blocks.len() == 1
+    assert read_text("").blocks.is_empty()
+    assert read_text("*open **and `unclosed").blocks.len() == 1
 }
 
 test "read Pandoc Markdown links" {
-    let doc = read_markdown("[a][k] and [K] and [none], \"quoted\"--so.\n\n![Seen](i.png)\n\n[k]: <u v> 'T' {.c}\n")
+    let doc = read_text("[a][k] and [K] and [none], \"quoted\"--so.\n\n![Seen](i.png)\n\n[k]: <u v> 'T' {.c}\n")
     let attr = Attr { identifier: "", classes: ["c"], attributes: [] }
     let target = Pair { first: "u%20v", second: "T" }
     let first: Inline = .Link { content: Triple { first: attr.clone(), second: Inlines { items: [.Str { text: "a" }] }, third: target.clone() } }
@@ -45,7 +52,7 @@ test "read Pandoc Markdown links" {
 }
 
 test "read Pandoc Markdown lists and quotes" {
-    let doc = read_markdown("- [x] a\n- b\n\n  c\n\niv) d\n\n> e\nf\n\n    g\n")
+    let doc = read_text("- [x] a\n- b\n\n  c\n\niv) d\n\n> e\nf\n\n    g\n")
     let done: Vec<Block> = [.Para { inlines: Inlines { items: [.Str { text: "\u{2612}" }, .Space, .Str { text: "a" }] } }]
     let two: Vec<Block> = [.Para { inlines: Inlines { items: [.Str { text: "b" }] } }, .Para { inlines: Inlines { items: [.Str { text: "c" }] } }]
     assert doc.blocks[0] == .BulletList { items: [Blocks { items: move done }, Blocks { items: move two }] }
@@ -59,14 +66,14 @@ test "read Pandoc Markdown lists and quotes" {
 }
 
 test "read Pandoc Markdown fenced code" {
-    let doc = read_markdown("``` Python {.b}\nx\n````\n\n~~~{=html}\n<b>\n~~~\n\n`y`{=tex}\n")
+    let doc = read_text("``` Python {.b}\nx\n````\n\n~~~{=html}\n<b>\n~~~\n\n`y`{=tex}\n")
     assert doc.blocks[0] == .CodeBlock { content: Pair { first: Attr { identifier: "", classes: ["python", "b"], attributes: [] }, second: "x" } }
     assert doc.blocks[1] == .RawBlock { content: Pair { first: "html", second: "<b>" } }
     assert doc.blocks[2] == .Para { inlines: Inlines { items: [.RawInline { content: Pair { first: "tex", second: "y" } }] } }
 }
 
 test "read Pandoc Markdown math and raw TeX" {
-    let doc = read_markdown("\\newcommand{\\R}[1]{<#1>}\n\n$$a$$ $$$$\\R{b}$$$$ $$5 \\R{c} \\foo{d}e\n\n\\begin{x}\n*y*\n\\end{x}\n")
+    let doc = read_text("\\newcommand{\\R}[1]{<#1>}\n\n$$a$$ $$$$\\R{b}$$$$ $$5 \\R{c} \\foo{d}e\n\n\\begin{x}\n*y*\n\\end{x}\n")
     assert doc.blocks[0] == .RawBlock { content: Pair { first: "tex", second: "\\newcommand{\\R}[1]{<#1>}" } }
     let inline: Inline = .Math { content: Pair { first: .InlineMath, second: "a" } }
     let display: Inline = .Math { content: Pair { first: .DisplayMath, second: "<b>" } }
@@ -77,4 +84,16 @@ test "read Pandoc Markdown math and raw TeX" {
     ] } }
     assert doc.blocks[2] == .RawBlock { content: Pair { first: "tex", second: "\\begin{x}\n*y*\n\\end{x}" } }
     assert doc.blocks.len() == 3
+}
+
+test "a macro that expands to itself is a failure" {
+    let name = ""
+    let doc = read_markdown("\\newcommand{\\a}{b \\a}\n\n$$\\a$$\n") catch {
+        MacroLoop { name: found } => {
+            name = found.clone()
+            Document { version: [1, 24], meta: Map.new(), blocks: [] }
+        }
+    }
+    assert name == "a"
+    assert doc.blocks.is_empty()
 }

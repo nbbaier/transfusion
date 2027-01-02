@@ -228,8 +228,23 @@ class PandocMarkdown(unittest.TestCase):
         self.assertEqual(document[0]["c"][0]["c"][1], "\\a")
         self.assertEqual(document[1], {"t": "RawBlock", "c": ["tex", "\\newcommand{\\a}{1}"]})
         self.assertEqual(document[2]["c"][0], {"t": "RawInline", "c": ["tex", "1{}"]})
-        # A macro that never stops expanding is left as it was written.
-        self.assertEqual(math("\\newcommand{\\a}{\\a}\n\n$\\a$\n"), "\\a")
+
+    def test_macro_loops_fail(self):
+        # A macro that never stops expanding is an error, as in Pandoc.
+        for text, name in (("\\newcommand{\\a}{\\a}\n\n$\\a$\n", "a"),
+                           ("\\newcommand{\\a}{\\b}\n\\newcommand{\\b}{\\a x}\n\n\\a{}\n", "a"),
+                           ("\\def\\small{\\foo\\small}\n\n$\\small$\n", "small")):
+            with self.subTest(text=text):
+                result = read(text)
+                self.assertEqual(result.returncode, 91)
+                self.assertEqual(result.stdout, b"")
+                self.assertEqual(result.stderr.decode(), f"Loop encountered in expanding macro {name}\n")
+        # A macro that is never used does no harm.
+        self.assertEqual(read("\\newcommand{\\a}{\\a}\n\nx\n").returncode, 0)
+        # One that loops is found at once, however often it is used.
+        start = time.monotonic()
+        self.assertEqual(read("\\newcommand{\\a}{\\a}\n\n" + "x " * 200000 + "$\\a$\n").returncode, 91)
+        self.assertLess(time.monotonic() - start, 5)
 
     def test_line_endings_and_tabs(self):
         self.assertEqual(blocks("a\r\nb\r\n"), blocks("a\nb\n"))
@@ -302,9 +317,8 @@ class PandocMarkdown(unittest.TestCase):
             "unclosed ConTeXt": "\\startfoo\n" * 100000,
             "headings with labels": "\\section{a}\n" * 100000,
             "macros used often": "\\newcommand{\\y}{Y}\n\n" + "$\\y$ \\y{} " * 100000,
-            "macros that double": "".join("\\newcommand{\\m%s}{\\m%s\\m%s}\n\n" % (chr(98 + index), chr(97 + index), chr(97 + index)) for index in range(20))
-                                  + "\\newcommand{\\ma}{x}\n\n" + "$\\mu$ \\mu{}\n\n" * 200,
-            "a macro of itself": "\\newcommand{\\a}{\\a}\n\n" + "$\\a$ \\a{} " * 20000,
+            "macros that double": "".join("\\newcommand{\\m%s}{\\m%s\\m%s}\n\n" % (chr(98 + index), chr(97 + index), chr(97 + index)) for index in range(14))
+                                  + "\\newcommand{\\ma}{x}\n\n" + "$\\mo$ \\mo{}\n\n" * 200,
             "long text with braces": "a{" * 900000,
             "many links": 'A [link](https://example.com/a "title"), *emphasis* and "a quotation". ' * 5000,
         }

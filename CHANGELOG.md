@@ -23,7 +23,8 @@ Changes that affect people who use Transfusion. The newest release is first.
 - `-f markdown` reads math between dollar signs, raw TeX commands and
   environments, and TeX macro definitions, which it expands in math and
   raw TeX as Pandoc does. Where raw TeX ends follows Pandoc for the
-  commands in general use. See
+  commands in general use. A macro that expands to itself without end is
+  an error with exit code 91. See
   [the differences](docs/markdown.md#differences-from-pandoc).
 
 ## Unreleased (v0.6)
