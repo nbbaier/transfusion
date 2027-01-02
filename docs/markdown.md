@@ -101,6 +101,11 @@ HTML, divisions, HTML spans, metadata and tables. Each has an issue in the
 - Of TeX's ways to define a macro, those in the table above are read.
   `\edef`, `\newif`, `\NewDocumentCommand` and macros that TeX itself
   gives a meaning, such as `\iftrue` and `\xspace`, are not.
+- A macro definition inside a group or an environment holds to the end of
+  the outermost one, where Pandoc ends it with the innermost. Pandoc does
+  not read a definition at all inside the arguments of a command it does
+  not know, or inside a math environment such as `equation`. Transfusion
+  reads it there like any other.
 - One use of a macro that takes more than 200,000 steps to expand is left
   as it was written. Pandoc expands it however long it is, and runs out
   of memory on a loop that grows as it goes round, such as

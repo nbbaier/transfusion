@@ -361,6 +361,7 @@ priv fn tex_block_command_body(mut t: Tex, source: [std.text.Char]) -> bool {
     if name == "begin" || name == "end" || is_tex_group_name(name) { return false }
     // A command named by a symbol, such as `\\`, belongs in a paragraph.
     if is_tex_inline_symbol(name) { return false }
+    if is_tex_definition(name) { return tex_definition(mut t, source, false) }
     tex_take(mut t, source)
     if tex_symbol(mut t, source, "*") { tex_space(mut t, source) }
     let shape = tex_shape(name)

@@ -898,15 +898,39 @@ priv fn tex_pattern(found: [TexToken]) -> Vec<TexToken> {
 // macros, and stay in the text as they are.
 priv fn tex_expanded(mut t: Tex, source: [std.text.Char], definitions: bool) -> str {
     let from = t.read.len()
+    // A definition inside a group or an environment holds only to its
+    // end. `outer` is the macros as they were before the first such one.
+    let depth: u64 = 0
+    let outer: Option<Map<str, TexMacro>> = .None
     loop {
         if definitions {
             let node = tex_peek(mut t, source)
-            if node != TEX_END && tex_kind(t, node) == TEX_CTRL && is_tex_definition(tex_name(t, node)) {
-                if tex_definition(mut t, source, true) { continue }
+            if node != TEX_END {
+                let kind = tex_kind(t, node)
+                if kind == TEX_CTRL {
+                    let name = tex_name(t, node)
+                    if is_tex_definition(name) {
+                        if depth > 0 && outer is .None { outer = .Some(t.macros.clone()) }
+                        if tex_definition(mut t, source, true) { continue }
+                    }
+                    if name == "begin" { depth += 1 }
+                    if name == "end" && depth > 0 { depth -= 1 }
+                } else if kind == TEX_SYMBOL {
+                    let text = tex_string(t, node)
+                    if text == "{" { depth += 1 }
+                    if text == "}" && depth > 0 { depth -= 1 }
+                }
             }
         }
         if tex_take(mut t, source) == TEX_END { break }
+        if depth == 0 {
+            if outer is .Some(before) {
+                t.macros = before.clone()
+                outer = .None
+            }
+        }
     }
+    if outer is .Some(before) { t.macros = before.clone() }
     tex_text(tex_read_since(t, from))
 }
 

@@ -307,6 +307,7 @@ priv fn raw_tex_block_end(mut p: Markdown) -> u64 {
         let .Some(after) = context_environment(mut p, end, 0) else { break }
         end = spaces_and_line(p, after)
     }
+    p.tex_pieces.clear()
     if end > start { return end }
     loop {
         if peek_at(p, end) != '\\' || !is_letter_code(peek_at(p, end + 1)) { break }
@@ -315,7 +316,9 @@ priv fn raw_tex_block_end(mut p: Markdown) -> u64 {
         let found = tex_block(mut p.tex, p.chars)
         p.effort += p.tex.steps
         if !found || p.tex.steps > p.tex.budget || p.tex.source_end == end { break }
+        p.tex_pieces.push(p.tex.source_end)
         end = spaces_and_line(p, p.tex.source_end)
+        p.tex_pieces.push(end)
     }
     end
 }
@@ -325,7 +328,19 @@ priv fn raw_tex_block(mut p: Markdown, mut blocks: Vec<Block>) -> bool {
     let start = p.at
     let end = raw_tex_block_end(mut p)
     if end == start { return false }
-    let text = if context_environment(mut p, start, 0) is .Some(_) { template_text(p.chars[start..end]) } else { raw_tex_text(mut p, start, end) }
+    // Each command or environment is expanded by itself, and the space
+    // between two of them is kept.
+    let pieces = p.tex_pieces.clone()
+    let text = ""
+    if pieces.is_empty() { text = template_text(p.chars[start..end]) }
+    let from = start
+    let index: u64 = 0
+    while index + 1 < pieces.len() {
+        text.push(raw_tex_text(mut p, from, pieces[index]))
+        text.push(template_text(p.chars[pieces[index]..pieces[index + 1]]))
+        from = pieces[index + 1]
+        index += 2
+    }
     p.at = end
     let from: u64 = 0
     let chars = tex_chars(text)
