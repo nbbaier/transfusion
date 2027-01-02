@@ -6,18 +6,120 @@ pub fn read_commonmark(source: str) -> Document {
     read_with_md(source, .CommonMark)
 }
 
-/// Read GitHub Flavored Markdown as Pandoc's `gfm` reader would.
-pub fn read_gfm(source: str) -> Document {
-    read_with_md(source, .Gfm)
+/// Read GitHub Flavored Markdown as Pandoc's `gfm` reader would. A block
+/// of YAML at the start sets the metadata, and fails when it is not valid.
+pub fn read_gfm(source: str) -> Document fails { BadMetadata } {
+    // CommonMark requires replacing NUL.
+    let clean = source.replace("\0", "\u{fffd}")
+    // Pandoc drops a byte-order mark before it looks for metadata.
+    if clean.starts_with("\u{feff}") { clean = clean[3..clean.len()].clone() }
+    let meta: Map<str, MetaValue> = Map.new()
+    if clean.starts_with("---") {
+        // The Markdown reader finds the block and reads its YAML. The
+        // text of each value is read as GFM.
+        let p = new_markdown("")
+        let chars: Vec<std.text.Char> = []
+        for c in clean.chars() {
+            if c != '\r' { chars.push(c) }
+        }
+        for _ in 0..3 { chars.push(std.text.Char(0x0a)) }
+        p.budget = chars.len() * 64 + 1000000
+        p.chars = move chars
+        p.gfm = true
+        if yaml_block(mut p) {
+            if !p.yaml_error.message.is_empty() { fail std.mem.replace(mut p.yaml_error, BadMetadata { line: 0, column: 0, message: "" }) }
+            // The block and the blank lines after it are left out.
+            let lines: u64 = 0
+            for i in 0..p.at {
+                if i < p.chars.len() && p.chars[i] == '\n' { lines += 1 }
+            }
+            let at: u64 = 0
+            while lines > 0 && at < clean.len() {
+                if clean.byte(at) == '\n' { lines -= 1 }
+                at += 1
+            }
+            clean = clean[at..clean.len()].clone()
+            let names = std.mem.take(mut p.meta_names)
+            let values = std.mem.take(mut p.meta_values)
+            meta = resolved_meta(p, move names, move values)
+        }
+    }
+    Document { version: [1, 24], meta: move meta, blocks: read_gfm_blocks(clean) }
+}
+
+// The blocks of GFM that has no metadata.
+priv fn read_gfm_blocks(source: str) -> Vec<Block> {
+    let notes = gn_none()
+    let clean = gn_prepare(source, mut notes)
+    gn_read(clean, mut notes)
+}
+
+// The text of a metadata value read as GFM, as Pandoc's
+// `normalizeMetaValue` does: text that ends with a line ending is blocks,
+// other text inlines.
+priv fn gfm_meta_text(given: str) -> ReadMeta {
+    let text = given.replace("\r", "").replace("\0", "\u{fffd}")
+    let end = text.len()
+    while end > 0 && (text.byte(end - 1) == ' ' || text.byte(end - 1) == '\t') { end -= 1 }
+    if end > 0 && text.byte(end - 1) == '\n' {
+        let whole = text.clone()
+        whole.push("\n\n")
+        return .Blocks { blocks: read_gfm_blocks(whole), inline: false }
+    }
+    let from: u64 = 0
+    while from < text.len() && (text.byte(from) == ' ' || text.byte(from) == '\t' || text.byte(from) == '\n' || text.byte(from) == '\r') { from += 1 }
+    let rest = ""
+    rest.push(text[from..text.len()])
+    let blocks = read_gfm_blocks(rest)
+    gfm_meta_raw_end(mut blocks)
+    .Blocks { blocks: move blocks, inline: true }
+}
+
+// Raw HTML at the end of text that has no line ending has none either.
+priv fn gfm_meta_raw_end(mut blocks: Vec<Block>) {
+    if blocks.is_empty() { return }
+    let block = blocks.pop() ?? .HorizontalRule
+    let fixed: Block = match move block {
+        .RawBlock { content } => {
+            let text = content.second.clone()
+            if text.ends_with("\n") { text = text[0..text.len() - 1].clone() }
+            .RawBlock { content: Pair { first: content.first.clone(), second: move text } }
+        }
+        .BlockQuote { blocks: inner } => {
+            let items = inner.items.clone()
+            gfm_meta_raw_end(mut items)
+            .BlockQuote { blocks: Blocks { items: move items } }
+        }
+        .BulletList { items } => {
+            let all = items.clone()
+            if !all.is_empty() {
+                let last = all.pop() ?? Blocks { items: [] }
+                let held = last.items.clone()
+                gfm_meta_raw_end(mut held)
+                all.push(Blocks { items: move held })
+            }
+            .BulletList { items: move all }
+        }
+        .OrderedList { list } => {
+            let all = list.second.clone()
+            if !all.is_empty() {
+                let last = all.pop() ?? Blocks { items: [] }
+                let held = last.items.clone()
+                gfm_meta_raw_end(mut held)
+                all.push(Blocks { items: move held })
+            }
+            .OrderedList { list: Pair { first: list.first, second: move all } }
+        }
+        other => move other,
+    }
+    blocks.push(move fixed)
 }
 
 priv fn read_with_md(source: str, flavor: md.Flavor) -> Document {
     // CommonMark requires replacing NUL.
     let clean = source.replace("\0", "\u{fffd}")
     let notes = gn_none()
-    if flavor is .Gfm { clean = gn_prepare(clean, mut notes) }
-    let blocks = if flavor is .Gfm { gn_read(clean, mut notes) } else { read_md_blocks(clean, flavor, mut notes) }
-    Document { version: [1, 24], meta: Map.new(), blocks: move blocks }
+    Document { version: [1, 24], meta: Map.new(), blocks: read_md_blocks(clean, flavor, mut notes) }
 }
 
 // The blocks of a text. `notes` has the footnotes that the marks in the

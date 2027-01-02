@@ -29,7 +29,7 @@ test "break lines at spaces to keep within the line length" {
 }
 
 test "wrap each output format as Pandoc does" {
-    let doc = read_gfm("One two three four five six seven. A [link](https://example.com/long \"T\") here.\nsoft break\n")
+    let doc = read_gfm("One two three four five six seven. A [link](https://example.com/long \"T\") here.\nsoft break\n")?
     let narrow = writer_options()
     narrow.columns = 30
     assert render_html_with(doc, narrow) == "<p>One two three four five six\nseven. A <a\nhref=\"https://example.com/long\"\ntitle=\"T\">link</a> here. soft\nbreak</p>\n"

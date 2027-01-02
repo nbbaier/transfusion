@@ -10,7 +10,6 @@ from spec_examples import CLI, dialect, load, pandoc_command, run_all
 # them the reader follows the specification and Pandoc does not.
 UNCLOSED_FENCE = "An unclosed fence ends without an extra newline."
 UNCLOSED_HTML = "An HTML block left open at the end gets no extra newline."
-METADATA = "A leading `---` is a thematic break. Pandoc reads YAML metadata."
 TABLE_ROW = "A line directly after a table becomes another row."
 AUTOLINK = "An extended autolink keeps unbalanced closing parentheses inside a query."
 
@@ -20,7 +19,6 @@ DIFFERENCES = {
         127: UNCLOSED_FENCE, 137: UNCLOSED_FENCE, 139: UNCLOSED_FENCE, 173: UNCLOSED_HTML,
     },
     "gfm-0.29": {
-        68: METADATA,
         97: UNCLOSED_FENCE, 107: UNCLOSED_FENCE, 109: UNCLOSED_FENCE, 142: UNCLOSED_HTML,
         202: TABLE_ROW,
         625: AUTOLINK,

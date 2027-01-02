@@ -9,7 +9,9 @@ its GFM dialect.
 printf '| Task | Done |\n|:--|:-:|\n| ~~Tea~~ | yes |\n' | ./transfusion -f gfm -t html
 ```
 
-In Blood, call `transfusion.read_gfm(source)`.
+In Blood, call `transfusion.read_gfm(source)`. It fails with
+`BadMetadata` when a [metadata block](#yaml-metadata) holds YAML that
+cannot be read.
 
 ## Extensions
 
@@ -20,6 +22,7 @@ In Blood, call `transfusion.read_gfm(source)`.
 | Task lists | `- [ ]` and `- [x]` in bullet lists, at any depth |
 | Extended autolinks | `www.` addresses, `http`, `https` and `ftp` URLs, and email addresses |
 | Footnotes | `[^label]` refers to a note that is defined as `[^label]: text`. See [Footnotes](#footnotes) |
+| YAML metadata | A block of YAML at the start of the document. See [YAML metadata](#yaml-metadata) |
 | Heading identifiers | GitHub's rules: lower case, spaces to hyphens, punctuation removed. A repeated identifier gets `-1`, `-2` and so on |
 
 Tested nesting includes tables in list items and quotations, and task
@@ -69,12 +72,43 @@ follows Pandoc's `gfm` reader.
 `-f commonmark` has no footnotes. There `[^1]` is a link label like any
 other.
 
+## YAML metadata
+
+```markdown
+---
+title: "A *short* title"
+tags: [tea, coffee]
+---
+
+The text starts here.
+```
+
+A block of YAML at the very start of the document sets the metadata, as
+in Pandoc's `gfm`. It starts with a line of `---` and ends with a line
+of `---` or `...`. Nothing may come before it, not even a blank line,
+and a blank line right after the opening `---` makes it a rule instead.
+A block later in the document is not metadata, which differs from
+[`-f markdown`](markdown.md).
+
+The values become what they become in `-f markdown`: text on one line
+is `MetaInlines`, text that ends with a line ending (a `|` or `>` block)
+is `MetaBlocks`, `true` and `false` are booleans, lists and mappings
+keep their shape, a number is written out as text, and an empty value or
+`null` is an empty string. A field whose name ends with `_` is left out.
+
+The text of a value is read as GFM, each value on its own. A footnote or
+a link label defined in the text below is not known in a value.
+
+A block that holds something other than a mapping, such as a list or a
+plain line of text, is no metadata and is read as Markdown. YAML that
+cannot be read ends the run with exit code 64.
+
+`-f commonmark` reads no metadata.
+
 ## Limitations
 
 - Math, attributes and other Pandoc Markdown syntax are not read. The
   `md` package does not parse them yet.
-- YAML front matter is not read as metadata. Its `---` lines become a
-  thematic break and a setext heading. Remove it before converting.
 - Emoji in a heading are dropped from its identifier. Pandoc writes their
   GitHub names, so `# Tea ☕` gets `tea-` here and `tea-coffee` in Pandoc.
 - The [CommonMark limitations](commonmark.md#limitations) apply, including
@@ -104,6 +138,12 @@ apply too.
 - An extended autolink keeps an unbalanced `)` inside its query, as in
   `www.example.com/search?q=(a))+b`. Pandoc ends the link before it.
 
+In [YAML metadata](#yaml-metadata), the message for YAML that cannot be
+read is worded differently, and the other
+[differences in YAML](markdown.md#differences-from-pandoc) of
+`-f markdown` apply: a tag directly followed by a bracket, and limits on
+nesting and on aliases.
+
 Three more differences concern [footnotes](#footnotes). The differences
 above and the CommonMark ones also apply to the text of a note.
 
@@ -118,7 +158,7 @@ above and the CommonMark ones also apply to the text of a note.
 ## Test against Pandoc
 
 The [specification test](../tests/test_spec.py) reads all 672 examples of
-GFM 0.29. Seven differ from Pandoc: one for front matter, four for the
+GFM 0.29. Six differ from Pandoc: four for the
 [unclosed blocks](commonmark.md#differences-from-pandoc) and one each for
 the table row and autolink rules above.
 
@@ -133,3 +173,9 @@ blocks that Pandoc reads. They cover definitions in quotations, list
 items and other definitions, lines that go on with a note, references
 in code, links and tables, and notes in notes. To add a case, add its
 source to the file and run `python3 -B tests/footnote_fixtures.py`.
+
+Metadata has a fixture too and 67 short
+[cases](../tests/fixtures/gfm/metadata-cases.json), stored with the
+metadata and blocks that Pandoc reads, or with its exit code where it
+refuses the YAML. Rebuild them with
+`python3 -B tests/metadata_fixtures.py`.

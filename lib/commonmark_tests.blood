@@ -29,7 +29,7 @@ test "join adjacent formatting without joining the words inside" {
 }
 
 test "read a GFM task list, struck text and a table" {
-    let doc = read_gfm("# A b\n\n- [x] ~~c~~\n- d\n\n| e |\n|:-:|\n| www.f.g |\n")
+    let doc = read_gfm("# A b\n\n- [x] ~~c~~\n- d\n\n| e |\n|:-:|\n| www.f.g |\n")?
     let plain = read_commonmark("# A b\n\n- [x] ~~c~~\n")
     assert plain.blocks.len() == 2
     assert doc.blocks.len() == 4
@@ -62,7 +62,7 @@ test "read a GFM footnote, which CommonMark reads as a link" {
         .Para { inlines: Inlines { items: [.Str { text: "a" }, .Note { blocks: move note }] } },
         .BlockQuote { blocks: Blocks { items: [] } },
     ]
-    assert read_gfm(source).blocks == expected
+    assert read_gfm(source)?.blocks == expected
     let plain = read_commonmark("a[^1]\n\n[^1]: n\n")
     let link: Inline = .Link { content: Triple {
         first: no_attr(),
@@ -71,4 +71,27 @@ test "read a GFM footnote, which CommonMark reads as a link" {
     } }
     let linked: Vec<Block> = [.Para { inlines: Inlines { items: [.Str { text: "a" }, move link] } }]
     assert plain.blocks == linked
+}
+
+test "read YAML metadata at the start of GFM" {
+    let doc = read_gfm("---\ntitle: \"A *b*\"\ndraft: true\n---\n\ntext\n")?
+    let title: Vec<Inline> = [
+        .Str { text: "A" }, .Space,
+        .Emph { inlines: Inlines { items: [.Str { text: "b" }] } },
+    ]
+    let expected: MetaValue = .MetaInlines { inlines: Inlines { items: move title } }
+    let flag: MetaValue = .MetaBool { value: true }
+    assert doc.meta.get("title")? == expected
+    assert doc.meta.get("draft")? == flag
+    let body: Vec<Block> = [.Para { inlines: Inlines { items: [.Str { text: "text" }] } }]
+    assert doc.blocks == body
+    let refused = false
+    let _ = read_gfm("---\na: [\n---\n") catch {
+        BadMetadata { .. } => {
+            refused = true
+            Document { version: [1, 24], meta: Map.new(), blocks: [] }
+        }
+    }
+    assert refused
+    assert read_commonmark("---\ntitle: a\n---\n").meta.len() == 0
 }

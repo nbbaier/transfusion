@@ -23,6 +23,12 @@ Changes that affect people who use Transfusion. The newest release is first.
   a note, and definitions in quotations and list items. Before,
   `[^label]` was read as a link or as text. `-f commonmark` does not
   change. See [GFM footnotes](docs/gfm.md#footnotes).
+- `-f gfm` reads a block of YAML at the start of the document as
+  metadata, as Pandoc's `gfm` does. The text of each value is read as
+  GFM. Before, the block became a rule and a heading. YAML that cannot
+  be read ends the run with exit code 64. In Blood, `read_gfm` now fails
+  with `BadMetadata` for such YAML, so a call needs `?` or `catch`. See
+  [GFM metadata](docs/gfm.md#yaml-metadata).
 - `-f html` reads HTML. The source is parsed as the HTML standard
   specifies, and paragraphs, headings, inline formatting, links, images,
   code, lists, quotations, tables, figures, footnotes, divisions and metadata become the tree

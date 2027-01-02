@@ -556,7 +556,7 @@ priv fn read_document(options: Options, sources: Vec<str>) -> transfusion.Docume
     }
     match options.from {
         "commonmark" => transfusion.read_commonmark(source),
-        "gfm" => transfusion.read_gfm(source),
+        "gfm" => transfusion.read_gfm(source)?,
         "html" => transfusion.read_html(source),
         _ => {
             let reading = transfusion.markdown_options()
