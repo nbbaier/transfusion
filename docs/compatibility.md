@@ -24,6 +24,30 @@ list when a difference is added or fixed.
 - **Markdown files** are read as `gfm`, not Pandoc's Markdown, which is
   planned for v0.7. See [Convert files](../README.md#convert-files).
 
+### HTML input
+
+- **Malformed markup** is read as the HTML standard specifies, where
+  Pandoc recovers in its own way. The same holds for NUL, invalid
+  character references, a line break after `<pre>`, markup in `<title>`
+  and the case of `type="checkbox"`.
+- **Inline content stays whole.** A paragraph does not end at embedded
+  content such as `canvas` or `script`, and an inline element around a
+  block keeps all its content.
+- **Content Pandoc drops is kept**: a title page, content of `dl`
+  outside terms and definitions, and a cell with `colspan="0"`. A note
+  inside a note is read back as one.
+- **Lists and tables**: `start` is decimal only, `script` before the
+  first item is no item, text after a paragraph in an item with an `id`
+  is a paragraph, a body of only header rows is a table, and a table
+  without rows in a cell does not end the cell.
+- **Frames** are left out, and no address is fetched. Tabs in code stay
+  tabs.
+- **Not supported**: MathML without a TeX annotation, `svg`,
+  `<base href>`, encodings other than UTF-8 and format extensions such
+  as `html+raw_html`. See
+  [HTML input differences](html-reader.md#differences-from-pandoc) and
+  [limitations](html-reader.md#limitations).
+
 ### JSON input and limits
 
 - Nesting deeper than 128 arrays or objects along one path fails, because
