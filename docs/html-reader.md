@@ -236,6 +236,9 @@ For well-formed HTML the reader differs in these cases:
 - **An item with an `id`.** In `<li id="x"><p>first</p>second</li>` the
   text after the paragraph becomes a paragraph, as it does without the
   `id`. Pandoc leaves it plain there.
+- **A column span below one.** `colspan="0"` and a negative `colspan`
+  count as one column. Pandoc counts them as given when it sizes the
+  table, so a table whose widest row has such a cell loses cells.
 
 ## Test against Pandoc
 

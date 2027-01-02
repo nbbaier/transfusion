@@ -245,9 +245,15 @@ priv fn rh_cell(mut reader: HtmlReader, id: u64) -> Cell {
             _ => .AlignDefault,
         },
         row_span: rh_integer(rh_source_attr(attrs, "rowspan") ?? "") ?? 1,
-        col_span: rh_integer(rh_source_attr(attrs, "colspan") ?? "") ?? 1,
+        // A span below one would leave the cell no column.
+        col_span: rh_column_span(rh_source_attr(attrs, "colspan") ?? ""),
         blocks: Blocks { items: rh_blocks_in(mut reader, id) },
     }
+}
+
+priv fn rh_column_span(text: str) -> i64 {
+    let span = rh_integer(text) ?? 1
+    if span < 1 { 1 } else { span }
 }
 
 /// `rowspan="0"` reaches the end of its part of the table.

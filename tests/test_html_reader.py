@@ -62,6 +62,8 @@ DIFFERENCES = {
     '<ul><li><input type="CHECKBOX" checked>done</li></ul>': '<ul class="task-list">\n<li><label><input type="checkbox" checked="" />done</label></li>\n</ul>\n',
     # Pandoc leaves text after a paragraph plain when the item has an `id`.
     '<ul><li id="x"><p>first</p>second</li></ul>': '<ul>\n<li><div id="x">\n<p>first</p>\n<p>second</p>\n</div></li>\n</ul>\n',
+    # Pandoc drops the only cell of a table when its `colspan` is 0.
+    '<table><tr><td colspan="0">Important</td></tr></table>': "<table>\n<tbody>\n<tr>\n<td>Important</td>\n</tr>\n</tbody>\n</table>\n",
     # Limitations: MathML without TeX, SVG, and the base address.
     "<p><math><mi>x</mi><mo>+</mo><mn>1</mn></math></p>": '<p><span class="math">x+1</span></p>\n',
     '<p>a <svg width="4" height="4"><circle r="2"/></svg> b</p>': "<p>a b</p>\n",
