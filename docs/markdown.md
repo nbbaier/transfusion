@@ -70,6 +70,8 @@ metadata and tables. Each has an issue in the
 
 ## Differences from Pandoc
 
+All differences are also listed in [Testing Pandoc compatibility](compatibility.md#differences-from-pandoc).
+
 - Tabs are expanded to four-column stops before parsing, as the `pandoc`
   command does. Pandoc's library function leaves that to its caller.
 - More than 200 levels of emphasis, quotations, strikeout, bracketed
