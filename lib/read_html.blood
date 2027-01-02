@@ -19,6 +19,7 @@ pub fn read_html(source: str) -> Document {
         note_table: Map.new(),
     }
     let out = HtmlBlocks { blocks: [], run: [], paragraph: false }
+    rh_head_content(mut reader, mut out)
     rh_block_children(mut reader, body, mut out)
     rh_flush(mut out)
     let blocks = rh_fix_plains(out.blocks, false)
@@ -101,7 +102,7 @@ priv enum HtmlKind {
 
 priv const RH_INLINES: str = " a abbr b bdo br code del dfn em i img ins kbd mark q s samp small span strike strong sub sup tt u var "
 // Elements that can hold blocks or are parts of one, as Pandoc lists them.
-priv const RH_DIVISIONS: str = " address article body caption center col colgroup dd details dir dt fieldset figcaption footer form frameset head hgroup html li menu nav summary tbody td tfoot th thead title tr "
+priv const RH_DIVISIONS: str = " address article body caption center col colgroup dd details dir dt fieldset figcaption footer form frameset head hgroup html li menu nav summary tbody td tfoot th thead tr "
 // Phrasing content that Pandoc reads as blocks. Pandoc counts DocBook's
 // and EPUB's block elements among them.
 priv const RH_EMBEDDED: str = " applet area audio button canvas embed isindex map meta noscript object output progress source track video calloutlist bibliolist glosslist itemizedlist orderedlist segmentedlist simplelist variablelist caution important note tip warning literallayout programlisting programlistingco screen screenco screenshot synopsis example informalexample informalfigure informaltable para simpara formalpara equation informalequation mediaobject qandaset procedure task cmdsynopsis funcsynopsis classsynopsis epigraph msgset sidebar case switch default "
@@ -122,6 +123,7 @@ priv fn rh_kind(node: html5.Node) -> HtmlKind {
         "dl" => .Definitions,
         "table" => .Table,
         "figure" => .Figure,
+        "title" => if node.between_head_tags { .Hidden } else { .Division },
         "input" => if std.text.lower(rh_source_attr(node.attrs, "type") ?? "") == "checkbox" { .Inline } else { .Transparent },
         "script" => if rh_tex_script(node) { .Inline } else { .Hidden },
         _ => {
@@ -225,7 +227,7 @@ priv fn rh_block_element(mut reader: HtmlReader, id: u64, mut out: HtmlBlocks) {
         }
         // Pandoc reads these as blocks. The others do not end the inline
         // content around them.
-        .Hidden => if name == "script" || name == "textarea" || name == "iframe" || name == "noframes" { rh_flush(mut out) },
+        .Hidden => if name == "script" || name == "textarea" || name == "iframe" || name == "noframes" || name == "title" { rh_flush(mut out) },
         .Rule => {
             rh_flush(mut out)
             // The rule above the notes is not content.
@@ -270,6 +272,16 @@ priv fn rh_block_element(mut reader: HtmlReader, id: u64, mut out: HtmlBlocks) {
             let level = (name.byte(1) - '0').to_i64()
             out.blocks.push(.Header { heading: Triple { first: level, second: move attr, third: Inlines { items: move items } } })
         }
+    }
+}
+
+/// Read what the tree has in the head but the source does not write between
+/// head tags, such as a title in a fragment. Pandoc reads it as content.
+priv fn rh_head_content(mut reader: HtmlReader, mut out: HtmlBlocks) {
+    let children = reader.tree.nodes[reader.tree.head()].children.clone()
+    for id in children {
+        let node = reader.tree.nodes[id]
+        if node.kind is .Element && !node.between_head_tags { rh_block_element(mut reader, id, mut out) }
     }
 }
 

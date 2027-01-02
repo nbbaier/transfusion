@@ -190,3 +190,12 @@ test "arbitrary tag soup builds a tree" (seed: u64) {
     assert tree.head() != 0 && tree.body() != 0
     assert tree.dump().len() > 0
 }
+
+test "elements between head tags are marked" {
+    let tree = parse("<meta><head><title>a</title></head><meta><body><head><base><body><link>")
+    let marked: Vec<str> = []
+    for node in tree.nodes {
+        if node.between_head_tags && !node.implied { marked.push(node.name.clone()) }
+    }
+    assert marked == ["title", "base"]
+}

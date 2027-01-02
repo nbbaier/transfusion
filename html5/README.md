@@ -32,7 +32,10 @@ by index.
 
 An element also has `attrs`, in source order, and `ns`: `Html`, `Svg` or
 `MathMl`. `implied` is true for an element the parser added for a start
-tag the source leaves out, such as `tbody` around the rows of a table. `tree.html()`, `tree.head()` and `tree.body()` always find their
+tag the source leaves out, such as `tbody` around the rows of a table.
+`between_head_tags` is true for an element made after a `<head>` tag of the
+source and before the `</head>` or `<body>` tag that follows it, wherever
+the tree puts the element. `tree.html()`, `tree.head()` and `tree.body()` always find their
 element. `tree.child(id, name)`, `tree.attr(id, name)`,
 `tree.is_element(id, name)` and `tree.text_content(id)` read the tree.
 `tree.dump()` gives the tree in the format of the html5lib tests.

@@ -1,0 +1,1 @@
+{"pandoc-api-version":[1,24],"meta":{},"blocks":[{"t":"Para","c":[{"t":"Str","c":"Tea"}]},{"t":"Para","c":[{"t":"Str","c":"Coffee"}]},{"t":"Para","c":[{"t":"Str","c":"Served"},{"t":"Space"},{"t":"Str","c":"hot."}]},{"t":"Para","c":[{"t":"Str","c":"Water"}]}]}

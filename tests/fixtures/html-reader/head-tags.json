@@ -1,0 +1,1 @@
+{"pandoc-api-version":[1,24],"meta":{"author":{"t":"MetaInlines","c":[{"t":"Str","c":"Ada"}]},"title":{"t":"MetaInlines","c":[{"t":"Str","c":"Last"}]},"date":{"t":"MetaInlines","c":[{"t":"Str","c":"2024-01-02"}]}},"blocks":[{"t":"Para","c":[{"t":"Str","c":"Content"}]},{"t":"Para","c":[{"t":"Str","c":"before"}]},{"t":"Para","c":[{"t":"Str","c":"after"}]}]}
