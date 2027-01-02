@@ -180,6 +180,10 @@ class StandaloneReader(unittest.TestCase):
                 (Path(directory) / name).write_text(text, encoding="utf-8")
             html = subprocess.check_output([CLI, "-f", "html", "a.html", "b.html"], cwd=directory, env={})
             self.assertEqual(html, b"<p>one</p>\n<p>two</p>\n")
+            # Only one mark is dropped from a file, however many files there are.
+            (Path(directory) / "a.html").write_text("\ufeff\ufeff<p>one</p>", encoding="utf-8")
+            html = subprocess.check_output([CLI, "-f", "html", "a.html", "b.html"], cwd=directory, env={})
+            self.assertEqual(html, b"<p>\xef\xbb\xbf</p>\n<p>one</p>\n<p>two</p>\n")
 
     def test_windows_1252_controls(self):
         # Pandoc reads a C1 control as the Windows-1252 character at its byte.
