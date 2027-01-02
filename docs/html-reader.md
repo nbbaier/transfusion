@@ -23,45 +23,115 @@ elements.
 | --- | --- |
 | `p` | A paragraph. An empty one is left out. Its attributes are dropped |
 | `h1` to `h6` | A heading with its `id`, its classes and its other attributes |
+| `div` | A division with its attributes |
+| `section`, `aside`, `header` | A division with that name as its first class |
+| `main` | A division with `role="main"`. See [The main element](#the-main-element) |
+| `pre` with `code` as its first child | A code block. See [Code blocks](#code-blocks) |
+| `pre` otherwise | Its content, with each line end a line break and each space a no-break space |
+| `hr` | A horizontal rule. Its attributes are dropped |
+| `div class="line-block"` | A line block, one line for each `br`, as Pandoc writes it |
 | `em`, `i` | Emphasis |
 | `strong`, `b` | Strong text |
+| `del`, `s`, `strike` | Struck text |
+| `u`, `ins` | Underlined text |
+| `sup`, `sub` | Superscript and subscript |
+| `q` | Quoted text. Double and single quotes alternate as quotations nest. `cite` is kept on a span inside |
+| `a` with `href` | A link with its title and attributes |
+| `a` without `href` | A span |
+| `img` with `src` | An image. `alt` is its description, and `width`, `height` and the other attributes are kept |
+| `code`, `tt` | Inline code |
+| `samp`, `var` | Inline code with the class `sample` or `variable` |
+| `span` | A span with its attributes, or small capitals for the class `smallcaps` or the style `font-variant: small-caps` |
+| `kbd`, `mark`, `dfn`, `abbr` | A span with that name as its first class |
+| `small` | A span with the class `small`. Its attributes are dropped |
+| `bdo` with `dir` | A span with `dir` |
 | `br` | A line break |
-| `head`, `script`, `style`, `textarea`, comments | Nothing |
+| `script type="math/tex"` | Math, as MathJax 2 marks it. `mode=display` gives display math |
+| `math` with a TeX annotation | Math from the `annotation` with `encoding="application/x-tex"` that KaTeX and others write. `display="block"` gives display math |
+| `title`, `meta name`, `lang` | Metadata. See [Metadata](#metadata) |
+| `script`, `style`, `textarea`, comments | Nothing |
 | Any other element | Its content, without the element |
 
 A heading without an `id` gets one from its text, as in Pandoc's
 `auto_identifiers`: lower case, punctuation other than `_`, `-` and `.`
 removed, words joined by `-`, starting at the first letter. A repeat gets
-`-1`, `-2` and so on, and a heading without letters is `section`. In an
-attribute name, `data-` is dropped unless what is left is an HTML
-attribute name, so `data-note` becomes `note` and `data-id` stays.
+`-1`, `-2` and so on, and a heading without letters is `section`.
 
-Text follows Pandoc's rules:
+Attributes follow Pandoc's rules:
+
+- `id` is the identifier, or else `name`. `class` gives the classes.
+  Other attributes are kept in source order.
+- `data-` is dropped from a name unless what is left is an HTML
+  attribute name, so `data-note` becomes `note` and `data-id` stays.
+- `xml:lang` becomes `lang`. Of two attributes that end with one name,
+  the first is kept.
+- A link target or image address has spaces and the characters
+  `<>|"{}[]^` and the backtick percent-encoded.
+
+Text follows Pandoc's rules too:
 
 - Runs of spaces, tabs and line ends become one space, or a soft break
   when the run has a line end. Space at the start and end of a block is
   dropped.
 - A no-break space and other Unicode spaces are text. Character
   references are decoded.
-- A space at the edge of emphasis moves outside it. Neighbouring emphasis
-  of one kind becomes one element.
+- A space at the edge of emphasis, a link or a quotation moves outside
+  it. Neighbouring emphasis of one kind becomes one element.
 - Text directly in `body`, or in an element that is dropped, becomes a
-  plain block. Beside a paragraph or a heading it becomes a paragraph.
+  plain block. Beside a paragraph, a heading or a code block it becomes
+  a paragraph. Inside a division it stays plain.
+- Inside inline code, each run of text is one code inline, and markup
+  such as `b` stays around it.
 - A C1 control character (U+0080 to U+009F) becomes the Windows-1252
   character at its byte, as a mislabelled page intends.
 
+### Code blocks
+
+`<pre><code>` is a code block. The attributes of `pre` and of `code` are
+read together, and `pre` wins where both have one. A class loses a
+leading `language-`, so `<code class="language-python">` gives the class
+`python`. Tags inside the code are dropped, `br` is a line end, and one
+line end before `</pre>` is removed.
+
+### The main element
+
+As in Pandoc, a document with one `main` element, or one element with
+`role="main"`, is read as that element alone. Everything outside it is
+dropped, so the navigation and footer of a web page do not reach the
+output. The division itself stays only when it has an identifier or a
+class. With several such elements, they are kept and the rest is dropped.
+
+### Metadata
+
+- `<title>` is the `title`.
+- Each `<meta name="..." content="...">` in the head is a field with that
+  name, such as `author`, `date`, `keywords` or `description`. A name
+  that repeats gives a list. `meta` elements with `property`,
+  `http-equiv` or `charset` are not read.
+- `lang` on `html` or `body` is the `lang`.
+
 ## Limitations
 
-- Only the elements above have a meaning yet. Links, images, code,
-  lists, quotations, tables, divisions, spans and metadata are planned
-  for v0.9. Until then their content is read and the element is dropped.
-- `svg` and `math` are left out with their content.
+- Lists, quotations, tables, figures and footnotes are planned for
+  v0.9. Until then their content is read and the element is dropped.
+- MathML is not converted to TeX. Without a TeX annotation, the text of a
+  `math` element stays in a span with the class `math`. Pandoc's own
+  `<span class="math inline">` stays a span, as in Pandoc, because the
+  `html` format has no TeX math extension by default.
+- `svg` is left out with its content. Pandoc makes it an image with a
+  `data:` address.
+- `<base href>` is not applied to link targets.
+- An inline element cannot hold a block. See the differences below. A
+  link around a block, as in `<a href="/x"><div>card</div></a>`, loses
+  its target.
 - The input must be UTF-8. Other encodings and `<meta charset>` are not
   read.
-- Format extensions such as `html+raw_html` are not supported.
+- Format extensions such as `html+raw_html` are not supported, so no raw
+  HTML is kept and `-f html+tex_math_dollars` does not exist yet.
 - **Use trusted input.** The reader runs no script and fetches nothing,
-  but attributes are kept as they are, and later versions will keep link
-  targets such as `javascript:` too. The writers do not sanitize them.
+  but link targets such as `javascript:`, image addresses and attributes
+  such as `onclick` and `style` are kept as they are. The writers do not
+  sanitize them.
 
 ## Differences from Pandoc
 
@@ -72,10 +142,12 @@ emphasis and then plain text here.
 
 For well-formed HTML the reader differs in these cases:
 
-- **Embedded content in a paragraph.** Pandoc ends a paragraph at
+- **Embedded content in inline content.** Pandoc ends a paragraph at
   `canvas`, `output`, `meta`, `script`, `textarea` and an `img` without
-  `src`, and the text on either side becomes plain blocks. Here the
-  paragraph stays whole, and the element is read as it is elsewhere.
+  `src`, and the text on either side becomes plain blocks. Outside a
+  paragraph it does the same for `button`, `object`, `video` and the
+  like inside emphasis or a link. Here the paragraph or inline element
+  stays whole, and the element is read as it is elsewhere.
 - **A block inside an inline element.** In `<b>bold<p>text</p>more</b>`
   Pandoc makes `bold` strong and leaves the rest plain. Here the tags of
   the inline element are dropped and all its content is kept.
@@ -85,6 +157,15 @@ For well-formed HTML the reader differs in these cases:
 - **NUL and invalid references.** NUL is dropped, and `&#0;` and a
   reference past U+10FFFF become U+FFFD, as the standard says. Pandoc
   keeps NUL and writes `?` for an invalid reference.
+- **A line break after `<pre>`.** The standard drops a line break
+  directly after `<pre>`. Pandoc keeps it as a line break, and does not
+  read `<pre>` followed by a line break and `<code>` as a code block.
+- **Tabs.** A tab in code stays a tab. The `pandoc` command turns tabs
+  into spaces before reading unless `--preserve-tabs` is given.
+- **The title.** Markup in `<title>` is text, as the standard says.
+  Pandoc ends the title at the first tag. A `<title>` or `<meta>` before
+  the body is metadata even when the source has no `<head>` tag. Pandoc
+  reads the title as a paragraph then.
 
 ## Test against Pandoc
 

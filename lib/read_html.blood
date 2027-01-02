@@ -6,15 +6,19 @@ namespace transfusion
 pub fn read_html(source: str) -> Document {
     let tree = html5.parse(source)
     let body = tree.body()
+    let meta = rh_meta(tree)
     let reader = HtmlReader {
         has_block: rh_block_map(tree),
         tree: move tree,
         identifiers: HtmlIdentifiers { used: [], next: Map.new() },
+        pre: false,
+        has_main: false,
     }
     let out = HtmlBlocks { blocks: [], run: [], paragraph: false }
     rh_block_children(mut reader, body, mut out)
     rh_flush(mut out)
-    Document { version: [1, 24], meta: Map.new(), blocks: rh_fix_plains(out.blocks) }
+    let blocks = rh_fix_plains(out.blocks, false)
+    Document { version: [1, 24], meta: move meta, blocks: if reader.has_main { rh_main(blocks) } else { move blocks } }
 }
 
 priv struct HtmlReader {
@@ -22,6 +26,10 @@ priv struct HtmlReader {
     /// For each node, whether a block element is inside it.
     has_block: Vec<bool>
     identifiers: HtmlIdentifiers
+    /// Whether the text being read is inside `pre`.
+    pre: bool
+    /// Whether a division with the role `main` was read.
+    has_main: bool
 }
 
 /// The blocks of a container, and the inline content not yet in a block.
@@ -30,6 +38,14 @@ priv struct HtmlBlocks {
     run: Vec<Inline>
     /// Whether the inline content is a paragraph's.
     paragraph: bool
+}
+
+/// What inline content needs to know about where it is.
+@derive(Copy)
+priv struct HtmlContext {
+    pre: bool
+    /// Whether a quotation in double quotes is open.
+    double: bool
 }
 
 /// How the reader treats an element.
@@ -48,25 +64,36 @@ priv enum HtmlKind {
     Hidden
     Paragraph
     Heading
+    /// `div` and the sectioning elements Pandoc reads as one.
+    Div
+    Pre
+    Rule
 }
 
+priv const RH_INLINES: str = " a abbr b bdo br code del dfn em i img ins kbd mark q s samp small span strike strong sub sup tt u var "
 // Elements that can hold blocks or are parts of one, as Pandoc lists them.
-priv const RH_DIVISIONS: str = " address article aside blockquote body caption center col colgroup dd details dir div dl dt fieldset figcaption figure footer form frameset head header hgroup hr html li main menu nav ol pre section summary table tbody td tfoot th thead title tr ul "
-// Phrasing content that Pandoc reads as blocks.
-priv const RH_EMBEDDED: str = " applet area audio button canvas embed map meta noscript object output progress source track video "
+priv const RH_DIVISIONS: str = " address article blockquote body caption center col colgroup dd details dir dl dt fieldset figcaption figure footer form frameset head hgroup html li menu nav ol summary table tbody td tfoot th thead title tr ul "
+// Phrasing content that Pandoc reads as blocks. Pandoc counts DocBook's
+// and EPUB's block elements among them.
+priv const RH_EMBEDDED: str = " applet area audio button canvas embed isindex map meta noscript object output progress source track video calloutlist bibliolist glosslist itemizedlist orderedlist segmentedlist simplelist variablelist caution important note tip warning literallayout programlisting programlistingco screen screenco screenshot synopsis example informalexample informalfigure informaltable para simpara formalpara equation informalequation mediaobject qandaset procedure task cmdsynopsis funcsynopsis classsynopsis epigraph msgset sidebar case switch default "
 // Elements whose content is not text of the document. The standard gives
 // `iframe`, `noembed` and `noframes` their content as raw text.
 priv const RH_HIDDEN: str = " iframe noembed noframes script style textarea "
 
 priv fn rh_kind(node: html5.Node) -> HtmlKind {
-    if !(node.ns is .Html) { return .Hidden }
+    if !(node.ns is .Html) { return if node.ns is .MathMl && node.name == "math" { .Inline } else { .Hidden } }
     match node.name {
         "p" => .Paragraph,
         "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => .Heading,
-        "em" | "i" | "strong" | "b" | "br" => .Inline,
+        "div" | "section" | "aside" | "header" | "main" => .Div,
+        "pre" => .Pre,
+        "hr" => .Rule,
+        "script" => if rh_tex_script(node) { .Inline } else { .Hidden },
         _ => {
             let key = " ${node.name} "
-            if RH_DIVISIONS.contains(key) {
+            if RH_INLINES.contains(key) {
+                .Inline
+            } else if RH_DIVISIONS.contains(key) {
                 .Division
             } else if RH_EMBEDDED.contains(key) {
                 .Embedded
@@ -79,9 +106,14 @@ priv fn rh_kind(node: html5.Node) -> HtmlKind {
     }
 }
 
+/// Whether `node` is a script that holds TeX math, as MathJax reads it.
+priv fn rh_tex_script(node: html5.Node) -> bool {
+    (rh_source_attr(node.attrs, "type") ?? "").starts_with("math/tex")
+}
+
 /// For each node, whether a block element that shows is inside it. An
 /// inline element or a paragraph with one inside cannot hold it, so its
-/// tags are dropped, as in Pandoc.
+/// tags are dropped.
 priv fn rh_block_map(tree: html5.Tree) -> Vec<bool> {
     let count = tree.nodes.len()
     let hidden = Vec.filled(count, false)
@@ -96,7 +128,8 @@ priv fn rh_block_map(tree: html5.Tree) -> Vec<bool> {
         let node = tree.nodes[id]
         if hidden[id] || !(node.kind is .Element) { continue }
         let kind = rh_kind(node)
-        if blocks[id] || kind is .Division || kind is .Paragraph || kind is .Heading { blocks[node.parent] = true }
+        let block = !(kind is .Inline || kind is .Transparent || kind is .Embedded || kind is .Hidden)
+        if blocks[id] || block { blocks[node.parent] = true }
     }
     blocks
 }
@@ -115,11 +148,15 @@ priv fn rh_block_children(mut reader: HtmlReader, parent: u64, mut out: HtmlBloc
     let children = reader.tree.nodes[parent].children.clone()
     for id in children {
         match reader.tree.nodes[id].kind {
-            .Text => ih_text(reader.tree.nodes[id].text, mut out.run),
+            .Text => rh_text(reader.tree.nodes[id].text, reader.pre, mut out.run),
             .Element => rh_block_element(mut reader, id, mut out),
             _ => (),
         }
     }
+}
+
+priv fn rh_text(text: str, pre: bool, mut items: Vec<Inline>) {
+    if pre { ih_pre_text(text, mut items) } else { ih_text(text, true, mut items) }
 }
 
 priv fn rh_block_element(mut reader: HtmlReader, id: u64, mut out: HtmlBlocks) {
@@ -127,7 +164,11 @@ priv fn rh_block_element(mut reader: HtmlReader, id: u64, mut out: HtmlBlocks) {
     let name = reader.tree.nodes[id].name.clone()
     match kind {
         .Inline => {
-            if reader.has_block[id] { rh_block_children(mut reader, id, mut out) } else { rh_inline_element(reader, id, mut out.run) }
+            if reader.has_block[id] {
+                rh_block_children(mut reader, id, mut out)
+            } else {
+                rh_inline_element(reader, HtmlContext { pre: reader.pre, double: false }, id, mut out.run)
+            }
         }
         .Transparent => rh_block_children(mut reader, id, mut out),
         .Division | .Embedded => {
@@ -135,8 +176,15 @@ priv fn rh_block_element(mut reader: HtmlReader, id: u64, mut out: HtmlBlocks) {
             rh_block_children(mut reader, id, mut out)
             rh_flush(mut out)
         }
-        // A style sheet does not end the inline content around it.
-        .Hidden => if name != "style" { rh_flush(mut out) },
+        // Pandoc reads these as blocks. The others do not end the inline
+        // content around them.
+        .Hidden => if name == "script" || name == "textarea" || name == "iframe" || name == "noframes" { rh_flush(mut out) },
+        .Rule => {
+            rh_flush(mut out)
+            out.blocks.push(.HorizontalRule)
+        }
+        .Pre => rh_pre(mut reader, id, mut out),
+        .Div => rh_div(mut reader, id, name, mut out),
         .Paragraph | .Heading => {
             rh_flush(mut out)
             if reader.has_block[id] {
@@ -150,13 +198,13 @@ priv fn rh_block_element(mut reader: HtmlReader, id: u64, mut out: HtmlBlocks) {
                 return
             }
             let content: Vec<Inline> = []
-            rh_inline_children(reader, id, mut content)
+            rh_inline_children(reader, HtmlContext { pre: reader.pre, double: false }, id, mut content)
             let items = ih_trimmed(content)
             if kind is .Paragraph {
                 if !items.is_empty() { out.blocks.push(.Para { inlines: Inlines { items: move items } }) }
                 return
             }
-            let attr = rh_attr(reader.tree.nodes[id].attrs)
+            let attr = rh_heading_attr(reader.tree.nodes[id].attrs)
             if attr.identifier.is_empty() {
                 attr.identifier = rh_heading_identifier(items, mut reader.identifiers)
             } else {
@@ -168,43 +216,16 @@ priv fn rh_block_element(mut reader: HtmlReader, id: u64, mut out: HtmlBlocks) {
     }
 }
 
-/// Read the children of `parent` as inline content. No block is inside.
-priv fn rh_inline_children(reader: HtmlReader, parent: u64, mut items: Vec<Inline>) {
-    for id in reader.tree.nodes[parent].children {
-        match reader.tree.nodes[id].kind {
-            .Text => ih_text(reader.tree.nodes[id].text, mut items),
-            .Element => rh_inline_element(reader, id, mut items),
-            _ => (),
-        }
-    }
-}
-
-priv fn rh_inline_element(reader: HtmlReader, id: u64, mut items: Vec<Inline>) {
-    let node = reader.tree.nodes[id]
-    match rh_kind(node) {
-        .Hidden => (),
-        .Inline => {
-            if node.name == "br" {
-                ih_push(mut items, .LineBreak)
-                return
-            }
-            let content: Vec<Inline> = []
-            rh_inline_children(reader, id, mut content)
-            let wrap: HtmlWrap = if node.name == "em" || node.name == "i" { .Emph } else { .Strong }
-            ih_wrapped(wrap, content, mut items)
-        }
-        // Inside inline content nothing divides it. Pandoc ends a paragraph
-        // at embedded content such as `button`.
-        _ => rh_inline_children(reader, id, mut items),
-    }
-}
-
 /// When a paragraph, heading, code block or quotation is among the blocks,
-/// Pandoc makes the plain blocks beside it paragraphs.
-priv fn rh_fix_plains(blocks: Vec<Block>) -> Vec<Block> {
+/// Pandoc makes the plain blocks beside it paragraphs. Outside a list item
+/// a list does the same.
+priv fn rh_fix_plains(blocks: Vec<Block>, in_list: bool) -> Vec<Block> {
     let fix = false
     for block in blocks {
-        if block is .Para { .. } || block is .Header { .. } || block is .CodeBlock { .. } || block is .BlockQuote { .. } { fix = true }
+        let list = block is .BulletList { .. } || block is .OrderedList { .. } || block is .DefinitionList { .. }
+        if block is .Para { .. } || block is .Header { .. } || block is .CodeBlock { .. } || block is .BlockQuote { .. } || (list && !in_list) {
+            fix = true
+        }
     }
     if !fix { return blocks.clone() }
     let fixed: Vec<Block> = []
