@@ -219,6 +219,8 @@ Attributes of a dropped element are dropped with it.
 
 ## Differences from Pandoc
 
+All differences are also listed in [Testing Pandoc compatibility](compatibility.md#differences-from-pandoc).
+
 Pandoc reads tags one after another and recovers from errors in its own
 way. This reader follows the HTML standard for malformed markup, so the
 two can differ there. `<b>one<i>two</b>three</i>` is strong text holding
