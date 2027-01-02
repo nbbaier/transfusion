@@ -221,3 +221,36 @@ test "read HTML figures" {
         third: Blocks { items: [.Para { inlines: Inlines { items: [.Str { text: "x" }] } }] },
     } }]
 }
+
+test "read HTML notes at their references" {
+    let doc = read_html("<p>a<a href='#n1' role=doc-noteref><sup>1</sup></a></p><section role=doc-endnotes><hr><ol><li id=n1><p>one</p><p>two<a href='#r1' role=doc-backlink>back</a></p></li></ol></section>")
+    let note: Vec<Block> = [
+        .Para { inlines: Inlines { items: [.Str { text: "one" }] } },
+        .Para { inlines: Inlines { items: [.Str { text: "two" }] } },
+    ]
+    assert doc.blocks == [.Para { inlines: Inlines { items: [.Str { text: "a" }, .Note { blocks: move note }] } }]
+}
+
+test "read what HTML notes leave behind" {
+    // Without a note the reference is an empty note. Outside the notes a
+    // back link is a link, and other content of the section stays.
+    let doc = read_html("<p><a href='#x' role=doc-noteref>1</a><a href='#y' role=doc-backlink>b</a></p><div id=n role=doc-endnotes><p>kept</p><ol><li id=z>unused</li></ol></div>")
+    let .Para { inlines } = doc.blocks[0] else {
+        assert false
+        return
+    }
+    assert inlines.items[0] == .Note { blocks: [] }
+    assert inlines.items[1] is .Link { .. }
+    assert doc.blocks[1] == .Div { division: Pair {
+        first: Attr { identifier: "n", classes: [], attributes: [Pair { first: "role", second: "doc-endnotes" }] },
+        second: Blocks { items: [.Para { inlines: Inlines { items: [.Str { text: "kept" }] } }] },
+    } }
+    assert doc.blocks.len() == 2
+}
+
+test "read an HTML note inside a note" {
+    let doc = read_html("<p><a href='#a' role=doc-noteref>1</a></p><section role=doc-endnotes><ol><li id=a>x<a href='#b' role=doc-noteref>2</a></li><li id=b>y<a href='#a' role=doc-noteref>1</a></li></ol></section>")
+    let last: Vec<Block> = [.Plain { inlines: Inlines { items: [.Str { text: "y" }, .Note { blocks: [] }] } }]
+    let first: Vec<Block> = [.Plain { inlines: Inlines { items: [.Str { text: "x" }, .Note { blocks: move last }] } }]
+    assert doc.blocks == [.Para { inlines: Inlines { items: [.Note { blocks: move first }] } }]
+}

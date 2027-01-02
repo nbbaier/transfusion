@@ -14,11 +14,16 @@ pub fn read_html(source: str) -> Document {
         pre: false,
         item: false,
         has_main: false,
+        notes: false,
+        note_body: false,
+        note_table: Map.new(),
     }
     let out = HtmlBlocks { blocks: [], run: [], paragraph: false }
     rh_block_children(mut reader, body, mut out)
     rh_flush(mut out)
     let blocks = rh_fix_plains(out.blocks, false)
+    let open: Vec<str> = []
+    rh_place_notes(mut blocks, reader.note_table, mut open)
     Document { version: [1, 24], meta: move meta, blocks: if reader.has_main { rh_main(blocks) } else { move blocks } }
 }
 
@@ -33,6 +38,12 @@ priv struct HtmlReader {
     item: bool
     /// Whether a division with the role `main` was read.
     has_main: bool
+    /// Whether the content being read is inside the endnotes section.
+    notes: bool
+    /// Whether the content being read is inside one of its notes.
+    note_body: bool
+    /// The content of each note, by the identifier of its element.
+    note_table: Map<str, Vec<Block>>
 }
 
 /// The blocks of a container, and the inline content not yet in a block.
@@ -51,10 +62,12 @@ priv struct HtmlContext {
     double: bool
     /// Whether the content is inside a list item, where a checkbox is a task.
     item: bool
+    /// Whether the content is inside the endnotes section.
+    notes: bool
 }
 
 priv fn rh_context(reader: HtmlReader) -> HtmlContext {
-    HtmlContext { pre: reader.pre, double: false, item: reader.item }
+    HtmlContext { pre: reader.pre, double: false, item: reader.item, notes: reader.notes }
 }
 
 /// How the reader treats an element.
@@ -192,6 +205,10 @@ priv fn rh_text(text: str, pre: bool, mut items: Vec<Inline>) {
 priv fn rh_block_element(mut reader: HtmlReader, id: u64, mut out: HtmlBlocks) {
     let kind = rh_kind(reader.tree.nodes[id])
     let name = reader.tree.nodes[id].name.clone()
+    if !(kind is .Inline) && !(kind is .Hidden) && rh_source_attr(reader.tree.nodes[id].attrs, "role") == .Some("doc-endnotes") {
+        rh_endnotes(mut reader, id, mut out)
+        return
+    }
     match kind {
         .Inline => {
             if reader.has_block[id] {
@@ -211,7 +228,8 @@ priv fn rh_block_element(mut reader: HtmlReader, id: u64, mut out: HtmlBlocks) {
         .Hidden => if name == "script" || name == "textarea" || name == "iframe" || name == "noframes" { rh_flush(mut out) },
         .Rule => {
             rh_flush(mut out)
-            out.blocks.push(.HorizontalRule)
+            // The rule above the notes is not content.
+            if !reader.notes || reader.note_body { out.blocks.push(.HorizontalRule) }
         }
         .Pre => rh_pre(mut reader, id, mut out),
         .Quote => {

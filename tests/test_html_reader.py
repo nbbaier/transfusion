@@ -8,6 +8,7 @@ import tempfile
 import unittest
 
 from pandoc_json import structural_json
+import reader_fixtures
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,14 +20,6 @@ SOURCES = sorted(path for path in FIXTURES.glob("*.html") if not path.name.endsw
 # The HTML writer does not write `samp` and `var` as Pandoc does yet, so
 # that fixture has no stored HTML.
 WRITTEN_SOURCES = [path for path in SOURCES if path.with_name(path.stem + WRITTEN).exists()]
-# Pandoc's reading of HTML that Pandoc wrote for the writers' fixtures.
-REREAD = sorted((FIXTURES / "reread").glob("*.json"))
-
-
-def reread_source(expected):
-    return ROOT / "tests/fixtures/html" / (expected.stem + ".html")
-
-
 # Documented in docs/html-reader.md. Expected text is our HTML for the source.
 DIFFERENCES = {
     # Embedded content inside a paragraph does not end it.
@@ -54,6 +47,8 @@ DIFFERENCES = {
     "<table><tbody>\n<tr><th>a</th></tr>\n</tbody></table>": "<table>\n<tbody>\n<tr>\n<th>a</th>\n</tr>\n\n</tbody>\n</table>\n",
     # Pandoc ends a cell at a table without rows inside it.
     "<table><tr><td><table></table>x</td></tr></table>": "<table>\n<tbody>\n<tr>\n<td>x</td>\n</tr>\n</tbody>\n</table>\n",
+    # Pandoc drops an element whose `type` holds "titlepage".
+    '<section type="titlepage"><p>x</p></section>': '<section type="titlepage">\n<p>x</p>\n</section>\n',
     # Pandoc drops content of `dl` outside its terms and definitions.
     "<dl><dt>t</dt><dd>d</dd><p>after</p></dl>": "<p>t</p>\n<p>d</p>\n<p>after</p>\n",
     # Pandoc reads an empty first item from `script` before the first `li`.
@@ -89,7 +84,8 @@ def written(source):
 
 def convert(source, to="json"):
     # An empty environment leaves no PATH on which to find Pandoc.
-    return subprocess.check_output([CLI, "-f", "html", "-t", to, "--wrap=none"], input=source, env={})
+    # The timeout fails a test where the reader hangs.
+    return subprocess.check_output([CLI, "-f", "html", "-t", to, "--wrap=none"], input=source, env={}, timeout=60)
 
 
 def pandoc(source, *args):
@@ -111,12 +107,38 @@ class StandaloneReader(unittest.TestCase):
                 html = convert(source.read_bytes(), "html")
                 self.assertEqual(html.decode(), written(source).read_text(encoding="utf-8"))
 
-    def test_html_that_pandoc_wrote(self):
-        self.assertTrue(REREAD)
-        for expected in REREAD:
-            with self.subTest(fixture=expected.name):
-                document = convert(reread_source(expected).read_bytes())
-                self.assertEqual(structural_json(document), structural_json(expected.read_bytes()))
+    def test_written_html_reads_as_pandoc_reads_it(self):
+        names = [name for name, _ in reader_fixtures.written()]
+        for group in ("html/blocks-table", "html/notes", "commonmark/basic", "gfm/tables"):
+            self.assertIn(group, names)
+        for name, path in reader_fixtures.written():
+            with self.subTest(fixture=name):
+                # Every file is read, so that none crashes or hangs the reader.
+                document = convert(path.read_bytes())
+                if name in reader_fixtures.NOT_COMPARED:
+                    self.assertFalse(reader_fixtures.stored(name).exists())
+                    continue
+                expected = reader_fixtures.stored(name).read_bytes()
+                self.assertEqual(structural_json(document), structural_json(expected))
+
+    def test_a_note_inside_a_note_is_read_back(self):
+        # Pandoc leaves a raw inline where a note refers to another note.
+        note = {"t": "Note", "c": [{"t": "Para", "c": [{"t": "Str", "c": "inner"}]}, {"t": "Para", "c": [{"t": "Str", "c": "more"}]}]}
+        outer = {"t": "Note", "c": [{"t": "Para", "c": [{"t": "Str", "c": "outer"}, note]}, {"t": "CodeBlock", "c": [["", [], []], "x"]}]}
+        document = {"pandoc-api-version": [1, 24], "meta": {}, "blocks": [{"t": "Para", "c": [{"t": "Str", "c": "a"}, outer]}]}
+        html = subprocess.check_output([CLI, "-f", "json", "-t", "html"], input=json.dumps(document).encode(), env={})
+        self.assertIn(b'role="doc-endnotes"', html)
+        self.assertEqual(json.loads(convert(html)), document)
+
+    def test_notes_that_refer_to_each_other_end(self):
+        source = (
+            '<p><a href="#a" role="doc-noteref">1</a></p><section role="doc-endnotes"><ol>'
+            '<li id="a">x<a href="#b" role="doc-noteref">2</a></li><li id="b">y<a href="#a" role="doc-noteref">1</a></li>'
+            "</ol></section>"
+        )
+        inner = {"t": "Note", "c": [{"t": "Plain", "c": [{"t": "Str", "c": "y"}, {"t": "Note", "c": []}]}]}
+        outer = {"t": "Note", "c": [{"t": "Plain", "c": [{"t": "Str", "c": "x"}, inner]}]}
+        self.assertEqual(json.loads(convert(source.encode()))["blocks"], [{"t": "Para", "c": [outer]}])
 
     def test_intentional_differences_from_pandoc(self):
         for source, expected in DIFFERENCES.items():
@@ -174,11 +196,13 @@ class PandocReference(unittest.TestCase):
                 expected = structural_json(source.with_suffix(".json").read_bytes())
                 self.assertEqual(structural_json(pandoc(source.read_bytes(), "-t", "json")), expected)
 
-    def test_html_that_pandoc_wrote_matches(self):
-        for expected in REREAD:
-            with self.subTest(fixture=expected.name):
-                reference = pandoc(reread_source(expected).read_bytes(), "-t", "json")
-                self.assertEqual(structural_json(reference), structural_json(expected.read_bytes()))
+    def test_written_html_matches(self):
+        for name, path in reader_fixtures.written():
+            if name in reader_fixtures.NOT_COMPARED:
+                continue
+            with self.subTest(fixture=name):
+                reference = reader_fixtures.pandoc_reading(name, path.read_bytes())
+                self.assertEqual(structural_json(reference), structural_json(reader_fixtures.stored(name).read_bytes()))
 
     def test_fragments_match_the_html5_writer(self):
         for source in WRITTEN_SOURCES:

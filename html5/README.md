@@ -172,6 +172,32 @@ repository pins Blood 0.0.22, and `html` does not pass `blood check` there.
 When the pin moves, replace the body of `decode_references` with
 `html.decode_entities_in` and delete `entities.blood`.
 
+## Offer the package to Blood
+
+The package is written to stand alone, so that Blood can take it as a
+standard package or list it as a third-party one.
+
+- **What to offer.** The whole `html5` directory. It imports nothing
+  from Transfusion, has no dependencies, and asks for no capability. Its
+  tests ask for `.Fs` to read the test data.
+- **What it adds to Blood.** Blood's `html` package builds and escapes
+  HTML. This one parses it. The two do not overlap except for
+  [character references](#character-references), where `html5` can call
+  `html` once the pinned Blood has a working `html`.
+- **What to say about it.** Tokenization is complete and passes the
+  html5lib tokenizer tests. Tree construction is a subset:
+  [what is left out](#what-is-left-out) lists each gap, and the tree
+  construction tests that depend on a gap are skipped by name.
+- **The name.** `html5` was chosen here to stay clear of `html`. Blood
+  may prefer another name, or the parser as a part of `html`.
+- **The license.** Transfusion is under the GNU GPL version 2. Blood can
+  take the package under another license only if the authors of these
+  files offer it under that license. The test data in `tests` has its own
+  licenses: see [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md).
+- **How to check it.** Run `blood check`, `blood lint` and `blood test`
+  from the repository root. Every test whose name starts with `html5.`
+  belongs to the package.
+
 ## Tests
 
 ```sh

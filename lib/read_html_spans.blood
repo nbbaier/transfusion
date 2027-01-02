@@ -41,7 +41,18 @@ priv fn rh_inline_element(reader: HtmlReader, ctx: HtmlContext, id: u64, mut ite
             let kind: MathType = if display { .DisplayMath } else { .InlineMath }
             ih_push(mut items, .Math { content: Pair { first: kind, second: reader.tree.text_content(id) } })
         }
-        "a" => rh_link(reader, ctx, id, mut items),
+        "a" => {
+            let role = rh_source_attr(node.attrs, "role") ?? ""
+            let target = rh_source_attr(node.attrs, "href") ?? ""
+            if ctx.notes && role == "doc-backlink" {
+                // The link from a note back to its reference.
+            } else if role == "doc-noteref" && target.starts_with("#") {
+                // The note itself comes later in the source.
+                ih_push(mut items, .RawInline { content: Pair { first: RH_NOTE_REFERENCE, second: target[1..].clone() } })
+            } else {
+                rh_link(reader, ctx, id, mut items)
+            }
+        }
         // A checkbox in a list item marks a task, as Pandoc writes one.
         "input" => if ctx.item {
             let checked = rh_source_attr(node.attrs, "checked") is .Some(_)
@@ -129,7 +140,7 @@ priv fn rh_image(node: html5.Node, mut items: Vec<Inline>) {
 priv fn rh_quote(reader: HtmlReader, ctx: HtmlContext, id: u64, mut items: Vec<Inline>) {
     let node = reader.tree.nodes[id]
     let kind: QuoteType = if ctx.double { .SingleQuote } else { .DoubleQuote }
-    let content = rh_inline_content(reader, HtmlContext { pre: ctx.pre, double: !ctx.double, item: ctx.item }, id)
+    let content = rh_inline_content(reader, HtmlContext { pre: ctx.pre, double: !ctx.double, item: ctx.item, notes: ctx.notes }, id)
     let inlines = ih_inner(content)
     if rh_source_attr(node.attrs, "cite") is .Some(source) {
         let attr = Attr {
