@@ -1,6 +1,7 @@
 """Read Pandoc's Markdown without Pandoc, then check the stored references against Pandoc 3.15."""
 
 import json
+import re
 import shutil
 import subprocess
 import time
@@ -420,6 +421,12 @@ class PandocMarkdown(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertNotIn("Table", [block["t"] for block in blocks(text)])
 
+    def test_citation_in_note_after_failed_brackets(self):
+        # A bracket that comes to nothing does not end the note early.
+        numbers = lambda text: re.findall(rb'"citationNoteNum":(\d+)', read(text).stdout)
+        self.assertEqual(numbers("[^a]: [@a^[x]\n\n[^a]\n"), [b"2"])
+        self.assertEqual(numbers("[^a]: ^[x] @a\n\nx[^a]\n"), [b"3"])
+
     def test_simple_tables(self):
         word = lambda text: {"t": "Str", "c": text}
         none = ["", [], []]
@@ -440,6 +447,8 @@ class PandocMarkdown(unittest.TestCase):
         self.assertEqual(blocks("a   b\n--- ---\n1   2   3\n4\n")[0]["c"][4][0][3], [row(cell(word("1")), cell(word("2"), {"t": "Space"}, word("3"))), row(cell(word("4")), cell())])
         # Wide characters take two columns.
         self.assertEqual(blocks("a    b\n---- ---\n\u65e5\u672c x\n")[0]["c"][4][0][3], [row(cell(word("\u65e5\u672c")), cell(word("x")))])
+        # A combining mark takes no column.
+        self.assertEqual(blocks("\u0301}\n -\n]\n")[0]["c"][3][1], [])
         # Inside a list item a table needs a blank line or dashes after it.
         self.assertEqual(blocks("- a   b\n  --- ---\n  1   2\n- c\n")[0]["c"][0][0]["t"], "Plain")
         self.assertEqual(blocks("- a   b\n  --- ---\n  1   2\n\n- c\n")[0]["c"][0][0]["t"], "Table")
@@ -468,7 +477,7 @@ class PandocMarkdown(unittest.TestCase):
         self.assertEqual(len(headless["c"][4][0][3]), 2)
         self.assertEqual(headless["c"][1][1], [{"t": "Plain", "c": [word("cap")]}])
         # A multiline table needs its last line of dashes.
-        self.assertNotIn("Table", [block["t"] for block in blocks("-------\na   b\n--- ---\n1   2\n\n3   4\n\ntext\n")][:1])
+        self.assertNotIn("Table", [block["t"] for block in blocks("-------\na   b\n\n3   4\n\ntext\n")])
 
     def test_table_captions(self):
         word = lambda text: {"t": "Str", "c": text}

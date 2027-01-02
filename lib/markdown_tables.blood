@@ -413,10 +413,11 @@ priv fn rows_end(mut p: Markdown) -> bool {
 
 // The width one character takes, as Pandoc's `charWidth` counts it.
 priv fn char_width(c: std.text.Char) -> u64 {
-    if c >= 0x20 && c < 0x7f { return 1 }
-    let text = ""
-    std.text.push_scalar(mut text, c)
-    text_width(text)
+    match width_class(c) {
+        0 => 1,
+        1 | 6 => 2,
+        _ => 0,
+    }
 }
 
 // Cut a line at the columns in `indices`, all but the last, and leave

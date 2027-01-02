@@ -406,7 +406,7 @@ priv fn textual_cite(mut p: Markdown) -> Option<Inline> {
 priv fn markdown_cite(mut p: Markdown) -> Option<Inline> {
     let number = p.note_number
     // Each citation outside a note counts as a note of its own.
-    if !p.in_note { p.note_number += 1 }
+    if !inside_note(p) { p.note_number += 1 }
     if textual_cite(mut p) is .Some(cite) { return .Some(move cite) }
     let start = p.at
     let read = normal_cite(mut p)
