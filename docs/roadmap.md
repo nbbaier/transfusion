@@ -92,8 +92,8 @@ stay for text written in those grammars. See
 
 Item 23 was planned for v0.9. It landed early and shipped in v0.7.0.
 
-23. Read HTML into the document tree. Blood's `html` package builds and
-    escapes HTML but does not parse it, so this needs a tokenizer and tree
+23. Read HTML into the document tree. When this was planned, Blood's `html`
+    package did not parse HTML, so this needed a tokenizer and tree
     builder. Offer them to Blood if they are useful on their own.
     `-f html` does this: HTML is a supported input. See [HTML input](html-reader.md).
     The tokenizer and tree builder are the [html5 package](../html5/README.md#offer-the-package-to-blood).

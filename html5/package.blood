@@ -1,7 +1,8 @@
 /// `html5`: an HTML tokenizer that follows the WHATWG tokenization rules.
-/// Pure Blood: no dependencies, no I/O, no FFI.
+/// Pure Blood: no I/O, no FFI. Character references come from Blood's `html`.
 Package {
     name: "html5"
+    deps: [Dep { name: "html", source: .Blood }]
     caps: []
     test_caps: [.Fs]
 }

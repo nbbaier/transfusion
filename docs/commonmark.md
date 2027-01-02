@@ -40,14 +40,6 @@ items contain `Para` blocks.
   A crash exits nonzero with nothing on stdout. Pandoc JSON read back into
   Transfusion has a [lower nesting limit](compatibility.md#filter-limits).
 
-## Known parser defect
-
-A list item that starts with a link reference definition loses the content
-after its next blank line, and the list splits in two. Pandoc is correct. This
-comes from the `md` package in Blood 0.0.22 and is tracked as
-[anomalyco/blood#2260](https://github.com/anomalyco/blood/issues/2260).
-Move the definition outside the list to avoid it.
-
 ## Differences from Pandoc
 
 All differences are also listed in [Testing Pandoc compatibility](compatibility.md#differences-from-pandoc).
@@ -60,7 +52,8 @@ The reader follows the CommonMark specification where Pandoc 3.15 does not.
   or quotation's paragraph. Pandoc closes the container and starts a raw block.
 - A blank line after an indented code block counts when deciding whether a
   list is loose.
-
+- A blank line after a link reference definition at the start of a list
+  item does not make the list loose.
 - A lone carriage return is a line ending. Pandoc drops it.
 - A backtick fence cannot have a backtick in its info string, even escaped.
   Pandoc opens a code block.

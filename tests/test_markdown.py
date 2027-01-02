@@ -31,6 +31,7 @@ COMMONMARK_DIFFERENCES = {
     "one\rtwo": "<p>one two</p>\n",
     "``` a\\`b\n": "<p>``` a`b</p>\n",
     "![![alt](inner)](outer)\n": '<p><img src="outer" alt="alt" /></p>\n',
+    "- [a]: /x\n\n  text [a]\n- b\n": '<ul>\n<li>text <a href="/x">a</a></li>\n<li>b</li>\n</ul>\n',
     UNNORMALIZED: "<p>e\u0301</p>\n",
 }
 
@@ -52,6 +53,14 @@ GFM_DIFFERENCES = {
     "- [ ]\n": "<ul>\n<li>[ ]</li>\n</ul>\n",
     "mailto:a@b.co xmpp:a@b.co\n": (
         '<p><a href="mailto:a@b.co">mailto:a@b.co</a> <a href="xmpp:a@b.co">xmpp:a@b.co</a></p>\n'
+    ),
+    "<http://a.b/c d>\n": '<p>&lt;<a href="http://a.b/c">http://a.b/c</a> d&gt;</p>\n',
+    "_a@b.de_\n": '<p><em><a href="mailto:a@b.de">a@b.de</a></em></p>\n',
+    "_me@b.de now_\n": '<p><em><a href="mailto:me@b.de">me@b.de</a> now</em></p>\n',
+    "a\\_b@c.de\n": '<p><a href="mailto:a_b@c.de">a_b@c.de</a></p>\n',
+    "a&#64;b.de\n": '<p><a href="mailto:a@b.de">a@b.de</a></p>\n',
+    "<http://x/[^b c]>\n\n[^b c]: n\n": (
+        '<p>&lt;<a href="http://x/[^b c]&gt;">http://x/[^b c]&gt;</a></p>\n'
     ),
     "# Tea \u2615\n": '<h1 id="tea-">Tea \u2615</h1>\n',
     "# " + UNNORMALIZED: '<h1 id="e\u0301">e\u0301</h1>\n',

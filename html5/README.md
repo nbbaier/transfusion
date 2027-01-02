@@ -5,8 +5,9 @@ An HTML parser for Blood that follows the
 all of [tokenization](https://html.spec.whatwg.org/multipage/parsing.html#tokenization)
 and a documented subset of
 [tree construction](https://html.spec.whatwg.org/multipage/parsing.html#tree-construction).
-It is pure Blood with no dependencies and no I/O. It knows nothing about
-Transfusion's document model, so it can be offered to Blood on its own.
+It is pure Blood with no I/O, and depends only on Blood's `html` package.
+It knows nothing about Transfusion's document model, so it can be offered
+to Blood on its own.
 
 ```blood
 let tree = html5.parse("<p class=a>T&amp;J<p>two")
@@ -165,17 +166,7 @@ only when `allow_cdata` is set, which `parse` does inside SVG and MathML. Otherw
 ## Character references
 
 `decode_references(text, in_attribute)` decodes named and numeric
-references. [entities.blood](entities.blood) holds the 2,231 names of the
-[WHATWG list](https://html.spec.whatwg.org/entities.json). Rebuild it with:
-
-```sh
-python3 tools/html5_entities.py path/to/entities.json
-```
-
-Blood's `html` package has had the same decoder since Blood 0.0.23. This
-repository pins Blood 0.0.22, and `html` does not pass `blood check` there.
-When the pin moves, replace the body of `decode_references` with
-`html.decode_entities_in` and delete `entities.blood`.
+references. It calls `decode_entities_in` from Blood's `html` package.
 
 ## Offer the package to Blood
 
@@ -183,12 +174,12 @@ The package is written to stand alone, so that Blood can take it as a
 standard package or list it as a third-party one.
 
 - **What to offer.** The whole `html5` directory. It imports nothing
-  from Transfusion, has no dependencies, and asks for no capability. Its
+  from Transfusion, depends only on `html`, and asks for no capability. Its
   tests ask for `.Fs` to read the test data.
 - **What it adds to Blood.** Blood's `html` package builds and escapes
-  HTML. This one parses it. The two do not overlap except for
-  [character references](#character-references), where `html5` can call
-  `html` once the pinned Blood has a working `html`.
+  HTML, and since 0.0.29 has a small tolerant parser, `html.parse`. This
+  one follows the standard's parsing rules. It takes
+  [character references](#character-references) from `html`.
 - **What to say about it.** Tokenization is complete and passes the
   html5lib tokenizer tests. Tree construction is a subset:
   [what is left out](#what-is-left-out) lists each gap, and the tree
