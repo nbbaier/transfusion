@@ -196,6 +196,9 @@ They cover LaTeX and Typst the same way. See [LaTeX output](latex.md#test-agains
 - Spans with the classes `mark`, `kbd`, `dfn` and `abbr` become those
   elements and `underline` becomes `<u>`. The `csl-` classes of a
   formatted bibliography entry become divisions or styles.
+- Inline code with the class `sample` anywhere in its list becomes
+  `<samp>`, or else with `variable` becomes `<var>`. The first of that
+  class is dropped. Lines can wrap inside both, but not inside `<code>`.
 - Code keeps its whitespace and escapes markup without syntax highlighting.
   Math preserves escaped TeX inside inline `\(…\)` or display `\[…\]`
   delimiters, as Pandoc's `--math-method=mathjax` does. Pandoc 3.15

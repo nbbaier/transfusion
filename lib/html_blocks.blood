@@ -213,7 +213,27 @@ priv fn render_task(blocks: Vec<Block>, checked: bool, mut html: str, mut notes:
     }
 }
 
-priv fn render_code(content: Pair<Attr, str>, mut html: str) {
+// Inline code. As in Pandoc, the class `sample` anywhere in the list makes
+// it `samp`, or else `variable` makes it `var`. The element stands for the
+// first of that class, and its text wraps where that of `code` does not.
+priv fn render_code(content: Pair<Attr, str>, mut html: str, marks: HtmlMarks) {
+    for pair in [Pair { first: "sample", second: "samp" }, Pair { first: "variable", second: "var" }] {
+        if !content.first.classes.contains(pair.first) { continue }
+        let classes: Vec<str> = []
+        let found = false
+        for name in content.first.classes {
+            if !found && name == pair.first { found = true } else { classes.push(name.clone()) }
+        }
+        let attr = Attr {
+            identifier: content.first.identifier.clone(),
+            classes: move classes,
+            attributes: content.first.attributes.clone(),
+        }
+        html.push("<${pair.second}${html_attrs(attr)}>")
+        push_html_text(escape_text(content.second), mut html, marks)
+        html.push("</${pair.second}>")
+        return
+    }
     html.push("<code")
     html.push(html_attrs(content.first))
     html.push(">")

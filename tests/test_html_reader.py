@@ -17,9 +17,6 @@ PANDOC = shutil.which("pandoc")
 FIXTURES = ROOT / "tests/fixtures/html-reader"
 WRITTEN = ".written.html"
 SOURCES = sorted(path for path in FIXTURES.glob("*.html") if not path.name.endswith(WRITTEN))
-# The HTML writer does not write `samp` and `var` as Pandoc does yet, so
-# that fixture has no stored HTML.
-WRITTEN_SOURCES = [path for path in SOURCES if path.with_name(path.stem + WRITTEN).exists()]
 # Documented in docs/html-reader.md. Expected text is our HTML for the source.
 DIFFERENCES = {
     # Embedded content inside a paragraph does not end it.
@@ -101,8 +98,8 @@ class StandaloneReader(unittest.TestCase):
                 self.assertEqual(structural_json(convert(source.read_bytes())), structural_json(expected))
 
     def test_stored_fragments(self):
-        self.assertGreater(len(WRITTEN_SOURCES), len(SOURCES) - 2)
-        for source in WRITTEN_SOURCES:
+        self.assertTrue(SOURCES)
+        for source in SOURCES:
             with self.subTest(fixture=source.name):
                 html = convert(source.read_bytes(), "html")
                 self.assertEqual(html.decode(), written(source).read_text(encoding="utf-8"))
@@ -205,7 +202,7 @@ class PandocReference(unittest.TestCase):
                 self.assertEqual(structural_json(reference), structural_json(reader_fixtures.stored(name).read_bytes()))
 
     def test_fragments_match_the_html5_writer(self):
-        for source in WRITTEN_SOURCES:
+        for source in SOURCES:
             with self.subTest(fixture=source.name):
                 reference = pandoc(source.read_bytes(), "-t", "html5", "--wrap=none", "--syntax-highlighting=none", "--math-method=mathjax")
                 self.assertEqual(reference.decode(), written(source).read_text(encoding="utf-8"))
