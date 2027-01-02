@@ -12,6 +12,11 @@ Changes that affect people who use Transfusion. The newest release is first.
   Pandoc's `html` reader builds. A `.html`, `.htm` or `.xhtml` input
   file is now read as HTML, where it was refused before.
   See [HTML input](docs/html-reader.md).
+- `-f markdown` reads the first part of Pandoc's Markdown: paragraphs,
+  headings with identifiers and attributes, emphasis, code spans, escapes,
+  character references, line breaks and horizontal rules. Other syntax is
+  read as plain text for now, and `.md` files are still read as `gfm`.
+  See [Pandoc Markdown support](docs/markdown.md).
 
 ### Fixed
 

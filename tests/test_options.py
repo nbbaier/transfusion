@@ -78,7 +78,7 @@ class Options(Workspace):
             self.assertIn("Pandoc 3.15", result.stdout.decode())
 
     def test_format_lists(self):
-        self.assertEqual(self.run_tool("--list-input-formats").stdout, b"commonmark\ngfm\nhtml\njson\n")
+        self.assertEqual(self.run_tool("--list-input-formats").stdout, b"commonmark\ngfm\nhtml\njson\nmarkdown\n")
         self.assertEqual(self.run_tool("--list-output-formats").stdout, b"html\nhtml5\njson\nlatex\ntypst\n")
 
     def test_listed_formats_work(self):

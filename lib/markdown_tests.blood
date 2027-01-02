@@ -1,0 +1,30 @@
+namespace transfusion
+
+test "read Pandoc Markdown headings and emphasis" {
+    let doc = read_markdown("# A *b* {#x .y k=v}\n\nsnake_case_ and **strong *nested***\\\nnext `` a ` b `` &amp; \\*\n\nTitle\n=====\n\n***\n")
+    let attr = Attr { identifier: "x", classes: ["y"], attributes: [Pair { first: "k", second: "v" }] }
+    let emph: Inline = .Emph { inlines: Inlines { items: [.Str { text: "b" }] } }
+    assert doc.blocks[0] == .Header { heading: Triple { first: 1, second: move attr, third: Inlines { items: [.Str { text: "A" }, .Space, move emph] } } }
+    let nested: Inline = .Emph { inlines: Inlines { items: [.Str { text: "nested" }] } }
+    let strong: Inline = .Strong { inlines: Inlines { items: [.Str { text: "strong" }, .Space, move nested] } }
+    let code: Inline = .Code { content: Pair { first: no_attr(), second: "a ` b" } }
+    assert doc.blocks[1] == .Para { inlines: Inlines { items: [
+        .Str { text: "snake_case_" }, .Space, .Str { text: "and" }, .Space, move strong, .LineBreak,
+        .Str { text: "next" }, .Space, move code, .Space, .Str { text: "&" }, .Space, .Str { text: "*" },
+    ] } }
+    let title = Attr { identifier: "title", classes: [], attributes: [] }
+    assert doc.blocks[2] == .Header { heading: Triple { first: 1, second: move title, third: Inlines { items: [.Str { text: "Title" }] } } }
+    assert doc.blocks[3] == .HorizontalRule
+    assert doc.blocks.len() == 4
+}
+
+test "name Pandoc Markdown headings" {
+    let doc = read_markdown("# Same\n# Same\n# 1 2\n# Ünï: Code.Point_x\n")
+    let names: Vec<str> = []
+    for block in doc.blocks {
+        if block is .Header { heading } { names.push(heading.second.identifier.clone()) }
+    }
+    assert names == ["same", "same-1", "section", "ünï-code.point_x"]
+    assert read_markdown("").blocks.is_empty()
+    assert read_markdown("*open **and `unclosed").blocks.len() == 1
+}

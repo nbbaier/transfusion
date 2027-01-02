@@ -21,6 +21,10 @@ list when a difference is added or fixed.
   empty task stays an item, `mailto:` and `xmpp:` autolinks link whole,
   and an unbalanced `)` stays in an autolink. See
   [GFM differences](gfm.md#differences-from-pandoc).
+- **Pandoc Markdown** (`-f markdown`) is being built and reads part of
+  the grammar. What it reads nests at most 200 deep, and text that would
+  take Pandoc very long to read is cut short. See
+  [Pandoc Markdown differences](markdown.md#differences-from-pandoc).
 - **Markdown files** are read as `gfm`, not Pandoc's Markdown, which is
   planned for v0.7. See [Convert files](../README.md#convert-files).
 

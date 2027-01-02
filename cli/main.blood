@@ -65,8 +65,8 @@ priv fn file_extension(path: str) -> str {
 }
 
 // Without `-f`, the first input with a known extension decides. Pandoc
-// reads Markdown files as `markdown`, which Transfusion does not read yet,
-// so they are read as `gfm`.
+// reads Markdown files as `markdown`. Transfusion reads only part of that
+// grammar so far, so they are read as `gfm` until the reader is complete.
 priv fn input_format(mut options: Options) -> str fails { Failure } {
     let extensions: Vec<str> = []
     let named = false
@@ -107,7 +107,7 @@ priv fn named_format(name: str, reading: bool) -> str fails { Failure } {
     if name.contains("+") || name.contains("-") {
         fail Failure { code: 23, message: "Format extensions are not supported yet: $name" }
     }
-    if name == "json" || (reading && (name == "commonmark" || name == "gfm" || name == "html")) { return name.clone() }
+    if name == "json" || (reading && (name == "commonmark" || name == "gfm" || name == "html" || name == "markdown")) { return name.clone() }
     if !reading && (name == "html" || name == "html5") { return "html" }
     if !reading && (name == "latex" || name == "typst") { return name.clone() }
     let known = if reading { PANDOC_INPUTS } else { PANDOC_OUTPUTS }
@@ -461,8 +461,9 @@ priv fn read_document(options: Options, sources: Vec<str>) -> transfusion.Docume
     }
     match options.from {
         "commonmark" => transfusion.read_commonmark(source),
+        "gfm" => transfusion.read_gfm(source),
         "html" => transfusion.read_html(source),
-        _ => transfusion.read_gfm(source),
+        _ => transfusion.read_markdown(source),
     }
 }
 
@@ -510,7 +511,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std
         std.sys.Stdio.write_out(match options.action {
             "help" => HELP,
             "version" => "transfusion $VERSION\nReads and writes the JSON of Pandoc 3.15, API version 1.24.\n",
-            "inputs" => format_list(["commonmark", "gfm", "html", "json"]),
+            "inputs" => format_list(["commonmark", "gfm", "html", "json", "markdown"]),
             "template" => transfusion.default_template(options.to) ?? "",
             _ => format_list(["html", "html5", "json", "latex", "typst"]),
         })?

@@ -3,15 +3,15 @@ namespace transfusion
 /// Read CommonMark into the Pandoc document model. The `md` package parses the
 /// syntax. This reader builds the tree Pandoc's own CommonMark reader would.
 pub fn read_commonmark(source: str) -> Document {
-    read_markdown(source, .CommonMark)
+    read_with_md(source, .CommonMark)
 }
 
 /// Read GitHub Flavored Markdown as Pandoc's `gfm` reader would.
 pub fn read_gfm(source: str) -> Document {
-    read_markdown(source, .Gfm)
+    read_with_md(source, .Gfm)
 }
 
-priv fn read_markdown(source: str, flavor: md.Flavor) -> Document {
+priv fn read_with_md(source: str, flavor: md.Flavor) -> Document {
     // The first container is the document. The rest are open quotes and lists.
     let open: Vec<Container> = [new_container(.None)]
     let headings: Map<str, u64> = Map.new()
