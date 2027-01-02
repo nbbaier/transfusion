@@ -54,6 +54,9 @@ grammars differ. For example, `a_b_c` has no emphasis here, and
 | Math | `$…$` in a line and `$$…$$` for display. The opening `$` has no space after it, the closing one no space before it and no digit after it, so `$5 and $10` is text. Braces hide a `$`, and `\$` is not a delimiter. Math does not cross a blank line |
 | Raw TeX | A command such as `\foo[option]{argument}` in a paragraph, and `\begin{name} … \end{name}` or a command alone as a block, pass through as raw TeX. ConTeXt's `\startname … \stopname` does too. Nothing inside is read as Markdown |
 | TeX macros | `\newcommand`, `\renewcommand`, `\providecommand`, `\def`, `\let`, `\DeclareMathOperator`, `\DeclareRobustCommand` and `\newenvironment` define macros. They are expanded in math and in raw TeX from there on. The definition stays in the output as raw TeX. A macro that expands to itself without end is an error, with exit code 91 as in Pandoc |
+| Definition lists | A term on a line of its own, then one or more definitions that each start with `:` or `~`. A blank line between the term and its definition makes the definitions paragraphs. A definition holds blocks, indented like those of a list item |
+| Example lists | `(@)`, `(@label)` and `@.` number examples through the whole document. `@label` in text stands for the number of the example with that label, before or after it |
+| Line blocks | Lines that start with `| ` keep their line division and the spaces they start with. A line that starts with a space goes on with the line before it |
 | Raw HTML | A tag in a paragraph is raw HTML. A block that starts with the tag of a block element has its tags as raw HTML and its content read as Markdown. The content of `<pre>`, `<script>`, `<style>` and `<textarea>` is kept as it is. Comments are raw HTML |
 | Divisions | `<div>` with Markdown in it, up to `</div>`, with its `id`, `class` and other attributes. A fenced division between lines of three or more colons, with a class name or attributes in braces after the opening colons |
 | HTML spans | `<span>` with inlines in it, up to `</span>`, with its attributes. The classes `smallcaps`, `ul` and `underline` become small caps and underline |
@@ -67,13 +70,13 @@ Pandoc's extensions for these are `auto_identifiers`, `header_attributes`,
 `subscript`, `smart`, `fancy_lists`, `startnum`, `task_lists`,
 `blank_before_blockquote`, `fenced_code_blocks`, `backtick_code_blocks`,
 `fenced_code_attributes`, `raw_attribute`, `tex_math_dollars`, `raw_tex`,
-`latex_macros`, `raw_html`, `markdown_in_html_blocks`, `native_divs`,
+`latex_macros`, `definition_lists`, `example_lists`, `line_blocks`,
+`raw_html`, `markdown_in_html_blocks`, `native_divs`,
 `fenced_divs` and `native_spans`. They cannot be switched off yet.
 
 ## What is not read yet
 
-Definition lists, example lists, line blocks, footnotes, citations,
-metadata and tables. Each has an issue in the
+Footnotes, citations, metadata and tables. Each has an issue in the
 [v0.7 milestone](https://github.com/nbbaier/transfusion/milestone/7).
 
 ## Differences from Pandoc
@@ -102,7 +105,8 @@ All differences are also listed in [Testing Pandoc compatibility](compatibility.
   `\iftoggle`, `\ifstrequal`, the `xparse` commands such as
   `\NewDocumentEnvironment` and `\IfBooleanTF`, and `\fpeval` and its
   relatives. So does a command that takes one argument, such as
-  `\textbf`, right before a line break `\\` or an accent.
+  `\textbf` or `\b`, right before a line break `\\`, an accent, `\(` or
+  `\[`.
 - Of TeX's ways to define a macro, those in the table above are read.
   `\edef`, `\newif`, `\NewDocumentCommand` and macros that TeX itself
   gives a meaning, such as `\iftrue` and `\xspace`, are not.

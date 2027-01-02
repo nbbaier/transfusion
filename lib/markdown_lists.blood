@@ -276,12 +276,18 @@ priv fn decimal_number(mut p: Markdown) -> Option<Pair<i64, ListNumberStyle>> {
 // marker. Its number is given when the list is built.
 priv fn example_number(mut p: Markdown) -> Option<Pair<i64, ListNumberStyle>> {
     let start = p.at
-    while is_digit(peek(p, 0)) { p.at += 1 }
+    let given: i64 = -1
+    while is_digit(peek(p, 0)) {
+        let digit = (peek(p, 0) - '0').to_i64()
+        given = if given < 0 { digit } else if given < 100000000000000 { given * 10 + digit } else { given }
+        p.at += 1
+    }
     if peek(p, 0) != '@' {
         p.at = start
         return .None
     }
     p.at += 1
+    let from = p.at
     loop {
         let c = peek(p, 0)
         let next = peek(p, 1)
@@ -293,7 +299,20 @@ priv fn example_number(mut p: Markdown) -> Option<Pair<i64, ListNumberStyle>> {
             break
         }
     }
-    .Some(Pair { first: 1, second: .Example })
+    // The number the example gets if this marker starts an item. It is
+    // given when the item is read, in `example_item`.
+    p.example_label = template_text(p.chars[from..p.at])
+    p.example_given = given
+    let number = p.examples.lookup(p.example_label) ?? (if given >= 0 { given } else { p.next_example })
+    .Some(Pair { first: number, second: .Example })
+}
+
+// Give the example whose marker was read last its number.
+priv fn example_item(mut p: Markdown) {
+    if p.example_given >= 0 { p.next_example = p.example_given }
+    if p.examples.contains(p.example_label) { return }
+    if !p.example_label.is_empty() { p.examples.insert(p.example_label.clone(), p.next_example) }
+    p.next_example += 1
 }
 
 // A roman numeral, read greedily from the thousands down.
@@ -364,18 +383,30 @@ priv fn at_list_start(mut p: Markdown) -> bool {
 // those lines read as blocks. A line belongs to the item when it is
 // indented by the marker's width, or when it just goes on with a
 // paragraph and does not start a list item itself.
-priv fn list_item(mut p: Markdown, expected: Option<Marker>) -> Option<Vec<Block>> {
+priv fn list_item(mut p: Markdown, expected: Option<Marker>, definition: bool) -> Option<Vec<Block>> {
     let start = p.at
-    if expected is .Some(_) {
-        if ordered_start(mut p, expected) is .None { return .None }
+    let example = false
+    if definition {
+        if !definition_start(mut p) { return .None }
+    } else if expected is .Some(_) {
+        let .Some(marker) = ordered_start(mut p, expected) else { return .None }
+        example = marker.style == .Example
     } else if !bullet_start(mut p) {
         return .None
     }
-    let indent = p.at - start
+    let label = p.example_label.clone()
+    let given = p.example_given
+    // What belongs to an example is indented by four spaces.
+    let indent = if example { 4 } else { p.at - start }
     let text: Vec<std.text.Char> = []
     if !take_line(mut p, mut text) {
         p.at = start
         return .None
+    }
+    if example {
+        p.example_label = move label
+        p.example_given = given
+        example_item(mut p)
     }
     // The rest of the first paragraph.
     loop {
@@ -432,7 +463,7 @@ priv fn bullet_list(mut p: Markdown) -> Option<Block> {
     if p.depth >= MARKDOWN_DEPTH { return .None }
     let items: Vec<Blocks> = []
     loop {
-        let .Some(item) = list_item(mut p, .None) else { break }
+        let .Some(item) = list_item(mut p, .None, false) else { break }
         items.push(Blocks { items: move item })
     }
     if items.is_empty() { return .None }
@@ -447,10 +478,10 @@ priv fn ordered_list(mut p: Markdown) -> Option<Block> {
     let start = p.at
     let .Some(first) = ordered_start(mut p, .None) else { return .None }
     p.at = start
-    if (p.in_list && first.number != 1) || first.style == .Example { return .None }
+    if p.in_list && first.number != 1 { return .None }
     let items: Vec<Blocks> = []
     loop {
-        let .Some(item) = list_item(mut p, .Some(first)) else { break }
+        let .Some(item) = list_item(mut p, .Some(first), false) else { break }
         items.push(Blocks { items: move item })
     }
     if items.is_empty() {

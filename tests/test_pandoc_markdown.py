@@ -24,7 +24,7 @@ def blocks(text):
 
 class PandocMarkdown(unittest.TestCase):
     def test_stored_documents(self):
-        self.assertGreaterEqual(len(sources()), 24)
+        self.assertGreaterEqual(len(sources()), 27)
         for source in sources():
             with self.subTest(source=source.name):
                 result = subprocess.run([CLI, "-f", "markdown", "-t", "json", str(source)], capture_output=True)
@@ -294,6 +294,43 @@ class PandocMarkdown(unittest.TestCase):
         self.assertEqual(blocks("<div>\n- a\n</div>\n")[0]["c"][1][0]["t"], "BulletList")
         self.assertEqual(blocks("::: a\n- a\n:::\n")[0]["c"][1][0]["t"], "BulletList")
 
+    def test_definition_lists(self):
+        word = lambda text: {"t": "Str", "c": text}
+        plain = lambda text: {"t": "Plain", "c": [word(text)]}
+        para = lambda text: {"t": "Para", "c": [word(text)]}
+        entries = lambda text: blocks(text)[0]["c"]
+        self.assertEqual(blocks("T\n: a\n: b\n"), [{"t": "DefinitionList", "c": [[[word("T")], [[plain("a")], [plain("b")]]]]}])
+        # A blank line after the term makes the definitions loose.
+        self.assertEqual(entries("T\n\n: a\n\n: b\n"), [[[word("T")], [[para("a")], [para("b")]]]])
+        self.assertEqual(entries("T\n~ a\n\n    b\n"), [[[word("T")], [[plain("a"), plain("b")]]]])
+        self.assertEqual(entries("S\n: a\n\nT\n: b\n"), [[[word("S")], [[plain("a")]]], [[word("T")], [[plain("b")]]]])
+        # A definition needs a term on one line right before it.
+        self.assertEqual(blocks(": a\n")[0]["t"], "Para")
+        self.assertEqual(blocks("a\nb\n: c\n")[0]["t"], "Para")
+        self.assertEqual(blocks("T\n:a\n")[0]["t"], "Para")
+
+    def test_example_lists(self):
+        document = blocks("(@) a\n(@x) b\n\ntext @x and @y\n\n(@) c\n\ntext\n\n(@x) d\n\n5@. e\n@. f\n")
+        attributes = lambda number, delim: [number, {"t": "Example"}, {"t": delim}]
+        self.assertEqual(document[0]["c"][0], attributes(1, "TwoParens"))
+        self.assertEqual(len(document[0]["c"][1]), 2)
+        self.assertEqual(document[1]["c"][2:], [{"t": "Str", "c": "2"}, {"t": "Space"}, {"t": "Str", "c": "and"}, {"t": "Space"}, {"t": "Str", "c": "@y"}])
+        self.assertEqual(document[2]["c"][0], attributes(3, "TwoParens"))
+        # A label that is used again keeps its number.
+        self.assertEqual(document[4]["c"][0], attributes(2, "TwoParens"))
+        self.assertEqual(document[5]["c"][0], attributes(5, "Period"))
+        self.assertEqual(len(document[5]["c"][1]), 2)
+        # A reference may come before its example.
+        self.assertEqual(blocks("@x\n\n(@x) a\n")[0]["c"], [{"t": "Str", "c": "1"}])
+
+    def test_line_blocks(self):
+        word = lambda text: {"t": "Str", "c": text}
+        space = {"t": "Space"}
+        self.assertEqual(blocks("| a\n|   b *c*\n|\n| d\n e\n"), [{"t": "LineBlock", "c": [
+            [word("a")], [word("\u00a0\u00a0b"), space, {"t": "Emph", "c": [word("c")]}], [], [word("d"), space, word("e")],
+        ]}])
+        self.assertEqual(blocks("|a\n")[0]["t"], "Para")
+
     def test_line_endings_and_tabs(self):
         self.assertEqual(blocks("a\r\nb\r\n"), blocks("a\nb\n"))
         self.assertEqual(blocks("a\tb"), blocks("a b\n"))
@@ -328,6 +365,14 @@ class PandocMarkdown(unittest.TestCase):
             "entities": "&amp; &#65; &nope; " * 10000,
             "marks": "*" * 50000,
             "nested": "*a _b " * 300 + "c" + "_ *" * 300,
+            "terms": "Term\n: a\n" * 30000,
+            "definitions": "T\n" + ": a\n\n" * 30000,
+            "definitions in definitions": "T\n" + ": " * 3000 + "x\n",
+            "colons": ":" * 100000,
+            "lines of a block": "| a\n" * 50000,
+            "one long line of a block": "| a\n" + " b\n" * 50000,
+            "examples": "".join(f"(@a{index}) x\n" for index in range(30000)),
+            "references to examples": "@a " * 100000,
             "open divisions": "<div>\n" * 30000,
             "open divisions on a line": "<div>" * 50000,
             "open spans": "<span>a " * 50000,
@@ -398,7 +443,8 @@ class PandocMarkdown(unittest.TestCase):
                      "\\def", "\\def\\a", "\\def\\a#", "\\let", "\\let\\a", "\\start", "\\start[", "\\startx", "\\verb", "\\verb|", "\\hskip", "\\textbf\\", "\\newcommand{\\a}[9]{#9}\n\n$\\a$",
                      "\\newenvironment{a}{", "\\newcommand{\\a}{#1}\n\n\\a", "\\def\\a#1#3{}\n\n\\a",
                      "<a", "<a ", "<a b", "<a b=", "<a b='", "</", "</a", "<!", "<!-", "<!--", "<!---", "<![CDATA[", "<?", "<?a", "<div", "<div>", "</div>", "<div/>", "<span", "<span>",
-                     "</span>", "<pre>", "<pre", "</pre>", "<script>", "<a &", "<a b=&#", "<a b=&#x", "<a b=&x", ":::", "::: a", "::: {", ":::\n:::", "<div>\n</div", "<a><![CDATA[", "<a/"):
+                     "</span>", "<pre>", "<pre", "</pre>", "<script>", "<a &", "<a b=&#", "<a b=&#x", "<a b=&x", ":::", "::: a", "::: {", ":::\n:::", "<div>\n</div", "<a><![CDATA[", "<a/",
+                     ":", ": ", "a\n:", "a\n: ", "a\n\n:", "~", "a\n~ ", "|", "| ", "|\n|", "| a\n ", "@", "(@", "(@)", "(@) ", "@.", "@a", "(@a)", "9999999999999999999999@. a", "@a-", "a\n: \n: "):
             with self.subTest(text=text):
                 result = read(text)
                 self.assertEqual(result.returncode, 0, result.stderr[:200])

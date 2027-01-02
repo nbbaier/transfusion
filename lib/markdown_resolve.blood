@@ -17,6 +17,21 @@ priv fn resolved_blocks(p: Markdown, move blocks: Vec<Block>) -> Vec<Block> {
             .Div { division } => out.push(.Div {
                 division: Pair { first: move division.first, second: Blocks { items: resolved_blocks(p, move division.second.items) } },
             }),
+            .LineBlock { lines } => {
+                let kept: Vec<Inlines> = []
+                for line in lines { kept.push(Inlines { items: resolved_text(p, line.items) }) }
+                out.push(.LineBlock { lines: move kept })
+            },
+            .DefinitionList { entries } => {
+                let kept: Vec<Pair<Inlines, Vec<Blocks>>> = []
+                for entry in move entries {
+                    let definitions: Vec<Blocks> = []
+                    let term = Inlines { items: resolved_text(p, entry.first.items) }
+                    for definition in move entry.second { definitions.push(Blocks { items: resolved_definition(p, move definition.items) }) }
+                    kept.push(Pair { first: move term, second: move definitions })
+                }
+                out.push(.DefinitionList { entries: move kept })
+            },
             .BulletList { items } => out.push(.BulletList { items: resolved_items(p, move items) }),
             .OrderedList { list } => out.push(.OrderedList { list: Pair { first: list.first, second: resolved_items(p, move list.second) } }),
             other => out.push(move other),
@@ -60,6 +75,12 @@ priv fn resolved_inlines(p: Markdown, items: [Inline], keyed: bool) -> Vec<Inlin
                 } else {
                     add_inlines(mut out, move link)
                 }
+                joining = true
+                seam = false
+                continue
+            }
+            if content.first == EXAMPLE {
+                add_inline(mut out, .Str { text: example_text(p, content.second, keyed) })
                 joining = true
                 seam = false
                 continue
