@@ -13,6 +13,11 @@ Changes that affect people who use Transfusion. The newest release is first.
   file is now read as HTML, where it was refused before.
   See [HTML input](docs/html-reader.md).
 
+### Fixed
+
+- `-t html` writes inline code with the class `sample` or `variable` as
+  `<samp>` or `<var>`, as Pandoc does, where it wrote `<code>`.
+
 ## v0.6.0 — 2027-01-01
 
 ### Changed, and may break scripts
