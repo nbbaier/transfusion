@@ -9,7 +9,13 @@ namespace transfusion
 /// A TeX macro that expands to itself without end is a failure, as it is
 /// in Pandoc.
 pub fn read_markdown(source: str) -> Document fails { MacroLoop, BadMetadata } {
+    read_markdown_with(source, markdown_options())?
+}
+
+/// Read Pandoc's Markdown as [[read_markdown]] does, with options.
+pub fn read_markdown_with(source: str, options: MarkdownOptions) -> Document fails { MacroLoop, BadMetadata } {
     let p = new_markdown(source)
+    p.columns = options.columns
     title_block(mut p)
     let parsed = markdown_blocks(mut p)
     if !p.yaml_error.message.is_empty() { fail std.mem.replace(mut p.yaml_error, BadMetadata { line: 0, column: 0, message: "" }) }
@@ -40,6 +46,8 @@ priv struct Markdown {
     allow_breaks: bool,
     // The heading identifiers in use.
     identifiers: Map<str, bool>,
+    // The line length that decides whether a table gets column widths.
+    columns: u64,
     // For a heading text, the lowest number that may still be free.
     identifier_numbers: Map<str, u64>,
     // For each length of code span, a stretch of text that is known to
@@ -202,7 +210,7 @@ priv fn new_markdown(source: str) -> Markdown {
     let budget = chars.len() * 64 + 1000000
     Markdown {
         chars: move chars, at: 0, last_word_end: NOWHERE, allow_breaks: true,
-        identifiers: Map.new(), identifier_numbers: Map.new(), code_failed: [], fences: no_fences(), tex_pieces: [], notes: Map.new(), note_labels: [], finished_notes: Map.new(), in_note: false, note_number: 0, meta_names: [], meta_values: [], meta_held: .Text { text: "" }, meta_open: [], yaml_error: BadMetadata { line: 0, column: 0, message: "" }, split: false, parts: [], in_text: false, place_chunk: NOWHERE, place_at: 0, place_line: 0, place_start: 0, cites: [], has_cites: false, key_chunk: NOWHERE, key_from: 0, key_to: 0, key_found: false, examples: Map.new(), next_example: 1, example_label: "", example_given: -1, example_read: false, term_chunk: NOWHERE, term_from: 0, term_to: 0, plain_chunk: NOWHERE, plain_from: 0, plain_to: 0, span_failed: NOWHERE, span_chunk: NOWHERE, html_block: "", div_level: 0, macro_loop: "", tex: new_tex(), depth: 0, entities: Map.new(),
+        identifiers: Map.new(), columns: 72, identifier_numbers: Map.new(), code_failed: [], fences: no_fences(), tex_pieces: [], notes: Map.new(), note_labels: [], finished_notes: Map.new(), in_note: false, note_number: 0, meta_names: [], meta_values: [], meta_held: .Text { text: "" }, meta_open: [], yaml_error: BadMetadata { line: 0, column: 0, message: "" }, split: false, parts: [], in_text: false, place_chunk: NOWHERE, place_at: 0, place_line: 0, place_start: 0, cites: [], has_cites: false, key_chunk: NOWHERE, key_from: 0, key_to: 0, key_found: false, examples: Map.new(), next_example: 1, example_label: "", example_given: -1, example_read: false, term_chunk: NOWHERE, term_from: 0, term_to: 0, plain_chunk: NOWHERE, plain_from: 0, plain_to: 0, span_failed: NOWHERE, span_chunk: NOWHERE, html_block: "", div_level: 0, macro_loop: "", tex: new_tex(), depth: 0, entities: Map.new(),
         allow_links: true, in_list: false, quote: 0, keys: Map.new(), heading_keys: Map.new(), pending: [],
         effort: 0, budget, base: 0, nesting: 0, chunk: 0, chunks: 0, failed: Map.new(),
     }
@@ -283,6 +291,10 @@ priv fn markdown_block(mut p: Markdown, mut blocks: Vec<Block>) -> bool {
     if atx_heading(mut p, mut blocks) { return true }
     p.note_number = counted
     if first == '<' && offset == 0 && html_block(mut p, mut blocks) { return true }
+    if markdown_table(mut p) is .Some(table) {
+        blocks.push(move table)
+        return true
+    }
     if offset > 0 {
         if indented_code(mut p) is .Some(code) {
             blocks.push(move code)

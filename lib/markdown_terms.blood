@@ -18,8 +18,14 @@ priv fn definition_follows(mut p: Markdown) -> bool {
     while peek(p, 0) != '\n' && peek(p, 0) != NO_CHAR { p.at += 1 }
     let line_end = p.at
     p.at += 1
-    blank_line(mut p)
+    let parted = blank_line(mut p)
+    let after = p.at
     let found = definition_start(mut p)
+    // A `:` after a blank line may be the caption of a table.
+    if found && parted {
+        p.at = after
+        if table_follows(mut p) { found = false }
+    }
     p.at = start
     if !found {
         p.term_chunk = p.chunk

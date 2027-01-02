@@ -72,7 +72,7 @@ printf '<h1>Menu</h1><p>A <em>café</em>.</p>' | ./transfusion -f html -t typst
 ```
 
 `-f markdown` reads Pandoc's own Markdown. It is being built and does not
-read tables yet. See
+read simple, multiline or grid tables yet. See
 [Pandoc Markdown support](docs/markdown.md).
 
 ## Render HTML fragments

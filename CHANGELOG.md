@@ -35,6 +35,10 @@ Changes that affect people who use Transfusion. The newest release is first.
 - `-f markdown` reads raw HTML, Markdown inside HTML block elements,
   `<div>` and `<span>` with their attributes, and fenced divisions
   between lines of colons.
+- `-f markdown` reads pipe tables, and table captions that start with
+  `Table:` or `:`, with attributes for the table in braces at the end
+  of the caption. `--columns` decides when a pipe table gets relative
+  column widths.
 - `-f markdown` reads metadata: blocks of YAML between `---` lines,
   anywhere in the document, and Pandoc's title block of `%` lines.
   YAML that cannot be read ends the run with exit code 64.

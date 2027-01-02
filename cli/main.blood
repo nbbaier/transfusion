@@ -467,7 +467,11 @@ priv fn read_document(options: Options, sources: Vec<str>) -> transfusion.Docume
         "commonmark" => transfusion.read_commonmark(source),
         "gfm" => transfusion.read_gfm(source),
         "html" => transfusion.read_html(source),
-        _ => transfusion.read_markdown(source)?,
+        _ => {
+            let reading = transfusion.markdown_options()
+            reading.columns = options.writer.columns
+            transfusion.read_markdown_with(source, reading)?
+        },
     }
 }
 
