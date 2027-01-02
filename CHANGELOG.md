@@ -2,10 +2,16 @@
 
 Changes that affect people who use Transfusion. The newest release is first.
 
-## Unreleased (v0.7)
+## Unreleased
 
 ### Added
 
+- `-f html` reads HTML. The source is parsed as the HTML standard
+  specifies, and paragraphs, headings, inline formatting, links, images,
+  code, lists, quotations, tables, figures, footnotes, divisions and metadata become the tree
+  Pandoc's `html` reader builds. A `.html`, `.htm` or `.xhtml` input
+  file is now read as HTML, where it was refused before.
+  See [HTML input](docs/html-reader.md).
 - `-f markdown` reads the first part of Pandoc's Markdown: paragraphs,
   headings with identifiers and attributes, emphasis, code spans, escapes,
   character references, line breaks and horizontal rules. Other syntax is
@@ -16,7 +22,7 @@ Changes that affect people who use Transfusion. The newest release is first.
   bracketed spans, attributes on links, images and code, strikeout,
   superscript and subscript, and smart punctuation.
 
-## Unreleased (v0.6)
+## v0.6.0 — 2027-01-01
 
 ### Changed, and may break scripts
 

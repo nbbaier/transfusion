@@ -1,0 +1,147 @@
+namespace html5
+
+@derive(Copy, Eq, Show)
+pub enum NodeKind { Document, Doctype, Element, Text, Comment, ProcessingInstruction }
+
+/// `svg` and `math` elements and their descendants are foreign content.
+@derive(Copy, Eq, Show)
+pub enum Namespace { Html, Svg, MathMl }
+
+/// One node. Nodes refer to each other by index into `Tree.nodes`.
+pub struct Node {
+    pub kind: NodeKind
+    /// An element's lowercase tag name, a doctype's name or an instruction's target.
+    pub name: str
+    /// The text of a text node, a comment's data or an instruction's data.
+    pub text: str
+    pub attrs: Vec<Attribute>
+    pub ns: Namespace
+    pub parent: u64
+    pub children: Vec<u64>
+    /// Whether the parser added the element itself, for a start tag the
+    /// source leaves out, such as `tbody` around the rows of a table.
+    pub implied: bool
+}
+
+/// A rule of the standard that the builder leaves out.
+@derive(Copy, Eq, Show)
+pub enum Rule { AdoptionAgency, Reconstruction, FosterParenting, Template, ForeignContent, Frameset, DepthLimit }
+
+/// A parsed document. `nodes[0]` is the document itself.
+pub struct Tree {
+    pub nodes: Vec<Node>
+    /// The doctype's identifiers, empty when missing.
+    pub public_id: str
+    pub system_id: str
+    /// Whether the doctype, or the lack of one, selects quirks mode.
+    pub quirks: bool
+    /// The left-out rules this document would have needed. When it is empty
+    /// the tree is the one the standard specifies, with scripting disabled.
+    pub left_out: Vec<Rule>
+}
+
+/// The first attribute of `id` named `name`.
+pub fn Tree.attr(tree: Tree, id: u64, name: str) -> Option<str> {
+    for attr in tree.nodes[id].attrs {
+        if attr.name == name { return .Some(attr.value.clone()) }
+    }
+    .None
+}
+
+/// Whether `id` is an HTML element named `name`.
+pub fn Tree.is_element(tree: Tree, id: u64, name: str) -> bool {
+    let node = tree.nodes[id]
+    node.kind is .Element && node.ns is .Html && node.name == name
+}
+
+/// The first child of `parent` that is an HTML element named `name`.
+pub fn Tree.child(tree: Tree, parent: u64, name: str) -> Option<u64> {
+    for id in tree.nodes[parent].children {
+        if tree.is_element(id, name) { return .Some(id) }
+    }
+    .None
+}
+
+/// The `html` element. Every tree has one, with a `head` and a `body`.
+pub fn Tree.html(tree: Tree) -> u64 {
+    tree.child(0, "html") ?? 0
+}
+
+pub fn Tree.head(tree: Tree) -> u64 {
+    tree.child(tree.html(), "head") ?? 0
+}
+
+pub fn Tree.body(tree: Tree) -> u64 {
+    tree.child(tree.html(), "body") ?? 0
+}
+
+/// The text of `id` and of everything under it, in document order.
+pub fn Tree.text_content(tree: Tree, id: u64) -> str {
+    let out = ""
+    let pending: Vec<u64> = [id]
+    while !pending.is_empty() {
+        let at = pending.pop() ?? 0
+        let node = tree.nodes[at]
+        if node.kind is .Text { out.push(node.text) }
+        let i = node.children.len()
+        while i > 0 {
+            i -= 1
+            pending.push(node.children[i])
+        }
+    }
+    out
+}
+
+/// The tree in the format of the html5lib tree-construction tests: one node
+/// per line after `| `, indented two spaces per level, attributes sorted.
+pub fn Tree.dump(tree: Tree) -> str {
+    let out = ""
+    let pending: Vec<u64> = []
+    let depths: Vec<u64> = []
+    tree_push_children(tree, 0, 0, mut pending, mut depths)
+    while !pending.is_empty() {
+        let at = pending.pop() ?? 0
+        let depth = depths.pop() ?? 0
+        let node = tree.nodes[at]
+        out.push("| ")
+        for _ in 0..depth { out.push("  ") }
+        match node.kind {
+            .Document => (),
+            .Doctype => {
+                out.push("<!DOCTYPE ${node.name}")
+                if !tree.public_id.is_empty() || !tree.system_id.is_empty() { out.push(" \"${tree.public_id}\" \"${tree.system_id}\"") }
+                out.push(">\n")
+            }
+            .Element => {
+                let prefix = match node.ns {
+                    .Html => "",
+                    .Svg => "svg ",
+                    .MathMl => "math ",
+                }
+                out.push("<$prefix${node.name}>\n")
+                let attrs = node.attrs.clone()
+                attrs.sort_by { a, b => a.name.cmp(b.name) }
+                for attr in attrs {
+                    out.push("| ")
+                    for _ in 0..depth + 1 { out.push("  ") }
+                    out.push("${attr.name}=\"${attr.value}\"\n")
+                }
+            }
+            .Text => out.push("\"${node.text}\"\n"),
+            .Comment => out.push("<!-- ${node.text} -->\n"),
+            .ProcessingInstruction => out.push("<?${node.name} ${node.text}?>\n"),
+        }
+        tree_push_children(tree, at, depth + 1, mut pending, mut depths)
+    }
+    out
+}
+
+priv fn tree_push_children(tree: Tree, id: u64, depth: u64, mut pending: Vec<u64>, mut depths: Vec<u64>) {
+    let children = tree.nodes[id].children
+    let i = children.len()
+    while i > 0 {
+        i -= 1
+        pending.push(children[i])
+        depths.push(depth)
+    }
+}
