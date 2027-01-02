@@ -44,7 +44,7 @@ attributes and inlines. It can collect information or edit levels in place.
 
 <!-- Readers in lib/commonmark*.blood, options in cli/main.blood -->
 Choose formats with `-f` (`--from`) and `-t` (`--to`), as in Pandoc. Both
-default to `json`. Transfusion reads `json`, `commonmark` and `gfm` and
+default to `json`. Transfusion reads `json`, `commonmark`, `gfm` and `html` and
 writes `json`, `html`, `latex` and `typst`. None of the commands below runs Pandoc.
 
 ```sh
@@ -60,6 +60,14 @@ In Blood, call `transfusion.read_commonmark(source)` or
 and [GFM support](docs/gfm.md) for the supported syntax, limitations and
 differences from Pandoc. Use trusted input because raw HTML and link
 targets pass through unchanged.
+
+`-f html` reads HTML, parsed as the HTML standard specifies. Its first
+version reads paragraphs, headings, emphasis and line breaks. See
+[HTML input](docs/html-reader.md).
+
+```sh
+printf '<h1>Menu</h1><p>A <em>café</em>.</p>' | ./transfusion -f html -t typst
+```
 
 ## Render HTML fragments
 
@@ -176,6 +184,7 @@ python3 -B -m unittest discover -s tests
 - [Roadmap](docs/roadmap.md) lists released milestones and the formats planned next.
 - [CommonMark support](docs/commonmark.md) lists the syntax the reader accepts.
 - [GFM support](docs/gfm.md) covers tables, task lists and the other GitHub extensions.
+- [HTML input](docs/html-reader.md) lists the elements the HTML reader accepts.
 - [LaTeX output](docs/latex.md) lists the packages a fragment needs and the differences from Pandoc.
 - [Typst output](docs/typst.md) covers Typst markup and how math is written.
 - [Templates](docs/templates.md) covers `--template`, the template syntax and the variables.

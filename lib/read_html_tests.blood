@@ -1,0 +1,73 @@
+namespace transfusion
+
+test "read an HTML heading and a paragraph" {
+    let doc = read_html("<h2 class=\"a b\" data-k=v>Tea &amp; <i>milk</i></h2>\n<p> Served <b>hot</b>.<br>Always. </p>")
+    let heading: Block = .Header { heading: Triple {
+        first: 2,
+        second: Attr { identifier: "tea-milk", classes: ["a", "b"], attributes: [Pair { first: "k", second: "v" }] },
+        third: Inlines { items: [
+            .Str { text: "Tea" }, .Space, .Str { text: "&" }, .Space,
+            .Emph { inlines: Inlines { items: [.Str { text: "milk" }] } },
+        ] },
+    } }
+    let paragraph: Block = .Para { inlines: Inlines { items: [
+        .Str { text: "Served" }, .Space,
+        .Strong { inlines: Inlines { items: [.Str { text: "hot" }] } },
+        .Str { text: "." }, .LineBreak, .Str { text: "Always." },
+    ] } }
+    assert doc.version == [1, 24]
+    assert doc.blocks == [move heading, move paragraph]
+    assert decode(encode(doc))?.blocks == doc.blocks
+}
+
+test "HTML text outside a paragraph is plain unless a paragraph is beside it" {
+    let plain: Vec<Block> = [.Plain { inlines: Inlines { items: [.Str { text: "a" }, .SoftBreak, .Str { text: "b" }] } }]
+    assert read_html(" a\nb ").blocks == plain
+    let beside: Vec<Block> = [
+        .Para { inlines: Inlines { items: [.Str { text: "a" }] } },
+        .Para { inlines: Inlines { items: [.Str { text: "b" }] } },
+    ]
+    assert read_html("a<p>b</p>").blocks == beside
+    assert read_html("<head><title>t</title><style>s</style></head><!-- c --><script>x</script> ").blocks.is_empty()
+}
+
+test "HTML inlines join as Pandoc's builder joins them" {
+    let items: Vec<Inline> = []
+    ih_text("a ", mut items)
+    ih_push(mut items, .SoftBreak)
+    ih_text(" b", mut items)
+    ih_text("c", mut items)
+    ih_push(mut items, .LineBreak)
+    ih_push(mut items, .Space)
+    ih_push(mut items, .LineBreak)
+    assert items == [.Str { text: "a" }, .SoftBreak, .Str { text: "bc" }, .LineBreak, .LineBreak]
+    let emphasis: Vec<Inline> = []
+    ih_wrapped(.Emph, [.Space, .Str { text: "x" }], mut emphasis)
+    ih_wrapped(.Emph, [.Str { text: "y" }, .Space], mut emphasis)
+    ih_wrapped(.Strong, [.Space], mut emphasis)
+    assert emphasis == [
+        .Space,
+        .Emph { inlines: Inlines { items: [.Str { text: "x" }, .Str { text: "y" }] } },
+        .Space,
+        .Strong { inlines: Inlines { items: [] } },
+        .Space,
+    ]
+}
+
+test "HTML heading identifiers are unique" {
+    let doc = read_html("<h1>A b</h1><h1 id=\"a-b-1\">x</h1><h1>A  B!</h1><h1>1.</h1><h1>section</h1><h1>É²_.-</h1>")
+    let identifiers: Vec<str> = []
+    for block in doc.blocks {
+        if block is .Header { heading } { identifiers.push(heading.second.identifier.clone()) }
+    }
+    assert identifiers == ["a-b", "a-b-1", "a-b-2", "section", "section-1", "é²_.-"]
+}
+
+test "HTML that is cut short or deeply nested is read" {
+    let source = "<!DOCTYPE html><h1 id=a class='b c'>T<em>i</em></h1><p>a<b>b<i>c</i></b><br>d&amp;e<!-- f --><foo>g</foo></p><script>h</script>"
+    for end in 0..source.len() + 1 { assert read_html(source[0..end]).version == [1, 24] }
+    let deep = ""
+    for _ in 0..20000 { deep.push("<em><b><h1><p><x>") }
+    deep.push("deep")
+    assert encode(read_html(deep)).contains("\"deep\"")
+}

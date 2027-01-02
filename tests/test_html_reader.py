@@ -1,0 +1,138 @@
+"""Read HTML without Pandoc, then check the stored references against Pandoc 3.15."""
+
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+from pandoc_json import structural_json
+
+
+ROOT = Path(__file__).resolve().parents[1]
+CLI = str(ROOT / "transfusion")
+PANDOC = shutil.which("pandoc")
+FIXTURES = ROOT / "tests/fixtures/html-reader"
+WRITTEN = ".written.html"
+SOURCES = sorted(path for path in FIXTURES.glob("*.html") if not path.name.endswith(WRITTEN))
+
+# Documented in docs/html-reader.md. Expected text is our HTML for the source.
+DIFFERENCES = {
+    # Embedded content inside a paragraph does not end it.
+    "<p>A chart: <canvas>no canvas</canvas> here.</p>": "<p>A chart: no canvas here.</p>\n",
+    "<p>one<script>two()</script>three</p>": "<p>onethree</p>\n",
+    # The tags of an inline element around a block are dropped.
+    "<b>bold<p>paragraph</p>after</b>": "<p>bold</p>\n<p>paragraph</p>\n<p>after</p>\n",
+    # Character references and NUL follow the HTML standard.
+    "<p>&#0; and &#x110000;</p>": "<p>\ufffd and \ufffd</p>\n",
+    "<p>a\0b</p>": "<p>ab</p>\n",
+    # Fallback content for frames is not part of the document.
+    "<p>a<iframe>fallback</iframe>b<noembed>more</noembed></p>": "<p>ab</p>\n",
+    # Malformed markup is read as the HTML standard reads it.
+    "<p>a<em>b</p><p>c</em>d</p>": "<p>a<em>b</em></p>\n<p>cd</p>\n",
+    "<b>one<i>two</b>three</i>": "<strong>one<em>two</em></strong>three\n",
+}
+
+
+def written(source):
+    return source.with_name(source.stem + WRITTEN)
+
+
+def convert(source, to="json"):
+    # An empty environment leaves no PATH on which to find Pandoc.
+    return subprocess.check_output([CLI, "-f", "html", "-t", to, "--wrap=none"], input=source, env={})
+
+
+def pandoc(source, *args):
+    return subprocess.check_output(["pandoc", "-f", "html", *args], input=source)
+
+
+class StandaloneReader(unittest.TestCase):
+    def test_stored_documents(self):
+        self.assertTrue(SOURCES)
+        for source in SOURCES:
+            with self.subTest(fixture=source.name):
+                expected = source.with_suffix(".json").read_bytes()
+                self.assertEqual(structural_json(convert(source.read_bytes())), structural_json(expected))
+
+    def test_stored_fragments(self):
+        for source in SOURCES:
+            with self.subTest(fixture=source.name):
+                html = convert(source.read_bytes(), "html")
+                self.assertEqual(html.decode(), written(source).read_text(encoding="utf-8"))
+
+    def test_intentional_differences_from_pandoc(self):
+        for source, expected in DIFFERENCES.items():
+            with self.subTest(source=source):
+                self.assertEqual(convert(source.encode(), "html").decode(), expected)
+
+    def test_html_files_are_read_as_html(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for name in ("page.html", "page.htm", "page.xhtml"):
+                with self.subTest(name=name):
+                    path = Path(directory) / name
+                    path.write_text("<h1>Tea</h1><p>Hot.</p>", encoding="utf-8")
+                    result = subprocess.run([CLI, str(path), "-t", "json"], capture_output=True, env={})
+                    self.assertEqual(result.stderr, b"")
+                    self.assertEqual(json.loads(result.stdout), json.loads(convert(path.read_bytes())))
+
+    def test_several_files_are_one_document(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for name, text in (("a.html", "<p>one</p>"), ("b.html", "two")):
+                (Path(directory) / name).write_text(text, encoding="utf-8")
+            html = subprocess.check_output([CLI, "-f", "html", "a.html", "b.html"], cwd=directory, env={})
+            self.assertEqual(html, b"<p>one</p>\n<p>two</p>\n")
+
+    def test_invalid_utf8(self):
+        result = subprocess.run([CLI, "-f", "html"], input=b"<p>ok \xff", capture_output=True, env={})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, b"")
+        self.assertIn(b"UTF-8 at byte 6", result.stderr)
+
+    def test_windows_1252_controls(self):
+        # Pandoc reads a C1 control as the Windows-1252 character at its byte.
+        html = convert("<p>a\u0096b \u0080 \u0081</p>".encode(), "html")
+        self.assertEqual(html.decode(), "<p>a\u2013b \u20ac ?</p>\n")
+
+    def test_deep_nesting(self):
+        source = b"<em><b>" * 5000 + b"deep" + b"</b></em>" * 5000
+        result = subprocess.run([CLI, "-f", "html", "-t", "json"], input=source, capture_output=True, env={})
+        self.assertEqual(result.returncode, 0)
+        self.assertIn(b'"deep"', result.stdout)
+
+
+@unittest.skipUnless(PANDOC, "pandoc is not installed")
+class PandocReference(unittest.TestCase):
+    def test_documents_match_the_reader(self):
+        for source in SOURCES:
+            with self.subTest(fixture=source.name):
+                expected = structural_json(source.with_suffix(".json").read_bytes())
+                self.assertEqual(structural_json(pandoc(source.read_bytes(), "-t", "json")), expected)
+
+    def test_fragments_match_the_html5_writer(self):
+        for source in SOURCES:
+            with self.subTest(fixture=source.name):
+                reference = pandoc(source.read_bytes(), "-t", "html5", "--wrap=none", "--syntax-highlighting=none")
+                self.assertEqual(reference.decode(), written(source).read_text(encoding="utf-8"))
+
+    def test_documented_differences_still_differ(self):
+        for source in DIFFERENCES:
+            with self.subTest(source=source):
+                reference = pandoc(source.encode(), "-t", "json")
+                self.assertNotEqual(json.loads(convert(source.encode())), json.loads(reference))
+
+    def test_pandoc_accepts_generated_json(self):
+        for source in SOURCES:
+            with self.subTest(fixture=source.name):
+                generated = convert(source.read_bytes())
+                reread = subprocess.check_output(["pandoc", "-f", "json", "-t", "json"], input=generated)
+                self.assertEqual(json.loads(reread), json.loads(generated))
+
+    def test_windows_1252_controls_match(self):
+        source = "<p>" + " ".join(chr(code) for code in range(0x80, 0xA0)) + "</p>"
+        self.assertEqual(json.loads(convert(source.encode())), json.loads(pandoc(source.encode(), "-t", "json")))
+
+
+if __name__ == "__main__":
+    unittest.main()

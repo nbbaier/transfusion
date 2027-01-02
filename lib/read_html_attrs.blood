@@ -1,0 +1,82 @@
+namespace transfusion
+
+// The HTML 4 attribute names that are not in `HTML_ATTRIBUTES`. Pandoc keeps
+// `data-` in front of a name from either list.
+priv const HTML4_ATTRIBUTES: str = " align alink archive axis background bgcolor border cellpadding cellspacing char charoff classid clear code codebase codetype compact declare face frame frameborder hspace language link longdesc marginheight marginwidth nohref noresize noshade nowrap object profile prompt rules scheme scrolling standby summary text valign valuetype version vlink vspace "
+
+/// An element's attributes as Pandoc reads them: the identifier, the words
+/// of `class`, then the rest in source order. `data-` is dropped from a
+/// name, unless what is left is an HTML attribute name.
+priv fn rh_attr(attrs: [html5.Attribute]) -> Attr {
+    let attr = Attr { identifier: "", classes: [], attributes: [] }
+    for item in attrs {
+        if item.name == "id" {
+            attr.identifier = item.value.clone()
+        } else if item.name == "class" {
+            attr.classes = rh_words(item.value)
+        } else {
+            attr.attributes.push(Pair { first: rh_attribute_key(item.name), second: item.value.clone() })
+        }
+    }
+    attr
+}
+
+priv fn rh_attribute_key(name: str) -> str {
+    if !name.starts_with("data-") { return name.clone() }
+    let rest = name[5..].clone()
+    let known = !rest.is_empty() && !rest.contains(" ") && (HTML_ATTRIBUTES.contains(" $rest ") || HTML4_ATTRIBUTES.contains(" $rest "))
+    if known { name.clone() } else { rest }
+}
+
+/// The words of `text`, split at white space as Haskell's `words` splits.
+priv fn rh_words(text: str) -> Vec<str> {
+    let words: Vec<str> = []
+    let word = ""
+    for c in text.chars() {
+        if is_space_character(c) {
+            if !word.is_empty() { words.push(std.mem.replace(mut word, "")) }
+        } else {
+            std.text.push_char(mut word, c)
+        }
+    }
+    if !word.is_empty() { words.push(move word) }
+    words
+}
+
+/// The identifiers a document has used, for Pandoc's `auto_identifiers`.
+priv struct HtmlIdentifiers {
+    used: Set<str>
+    /// The next suffix to try for each base identifier.
+    next: Map<str, u64>
+}
+
+/// The identifier Pandoc gives a heading without one: the text in lowercase,
+/// without punctuation other than `_`, `-` and `.`, its words joined by
+/// `-`, starting at the first letter. A repeat gets a numeric suffix.
+priv fn rh_heading_identifier(content: [Inline], mut identifiers: HtmlIdentifiers) -> str {
+    let kept = ""
+    for c in stringified(content).chars() {
+        let lower = std.text.lower_char(c)
+        let keep = is_space_character(lower) || is_letter(lower) || is_unicode_number(lower) || lower == '_' || lower == '-' || lower == '.'
+        if keep { std.text.push_char(mut kept, lower) }
+    }
+    let joined = std.text.join(rh_words(kept), "-")
+    let base = ""
+    let started = false
+    for c in joined.chars() {
+        if !started && !is_letter(c) { continue }
+        started = true
+        std.text.push_char(mut base, c)
+    }
+    if base.is_empty() { base = "section" }
+    if !identifiers.used.contains(base) {
+        identifiers.used.insert(base.clone())
+        return base
+    }
+    let n = identifiers.next.lookup(base) ?? 1
+    while identifiers.used.contains("$base-$n") { n += 1 }
+    identifiers.next.insert(base.clone(), n + 1)
+    let unique = "$base-$n"
+    identifiers.used.insert(unique.clone())
+    unique
+}

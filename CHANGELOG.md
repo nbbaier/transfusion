@@ -2,6 +2,16 @@
 
 Changes that affect people who use Transfusion. The newest release is first.
 
+## Unreleased
+
+### Added
+
+- `-f html` reads HTML. The source is parsed as the HTML standard
+  specifies, and paragraphs, headings, emphasis and line breaks become the
+  tree Pandoc's `html` reader builds. A `.html`, `.htm` or `.xhtml` input
+  file is now read as HTML, where it was refused before.
+  See [HTML input](docs/html-reader.md).
+
 ## v0.6.0 — 2027-01-01
 
 ### Changed, and may break scripts

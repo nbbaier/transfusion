@@ -1,0 +1,136 @@
+namespace transfusion
+
+/// Add an inline as Pandoc's builder joins two sequences: text joins text,
+/// adjacent spaces and breaks become the stronger one, and adjacent emphasis
+/// of one kind becomes one.
+priv fn ih_push(mut items: Vec<Inline>, move next: Inline) {
+    if items.is_empty() {
+        items.push(move next)
+        return
+    }
+    let at = items.len() - 1
+    let before = ih_break(items[at])
+    let after = ih_break(next)
+    if before > 0 && after > 0 && !(before == 3 && after == 3) {
+        if after > before { items[at] = move next }
+        return
+    }
+    if items[at] is .Str { text: first } && next is .Str { text: second } {
+        items[at] = .Str { text: "$first$second" }
+        return
+    }
+    let joined: Option<Inline> = match next {
+        .Emph { inlines: more } => if items[at] is .Emph { inlines } { .Some(.Emph { inlines: ih_joined(inlines, more) }) } else { .None },
+        .Strong { inlines: more } => if items[at] is .Strong { inlines } { .Some(.Strong { inlines: ih_joined(inlines, more) }) } else { .None },
+        .Underline { inlines: more } => if items[at] is .Underline { inlines } { .Some(.Underline { inlines: ih_joined(inlines, more) }) } else { .None },
+        .Strikeout { inlines: more } => if items[at] is .Strikeout { inlines } { .Some(.Strikeout { inlines: ih_joined(inlines, more) }) } else { .None },
+        .Superscript { inlines: more } => if items[at] is .Superscript { inlines } { .Some(.Superscript { inlines: ih_joined(inlines, more) }) } else { .None },
+        .Subscript { inlines: more } => if items[at] is .Subscript { inlines } { .Some(.Subscript { inlines: ih_joined(inlines, more) }) } else { .None },
+        _ => .None,
+    }
+    if joined is .Some(inline) {
+        items[at] = inline.clone()
+        return
+    }
+    items.push(move next)
+}
+
+/// 1 for a space, 2 for a soft break, 3 for a line break, 0 for the rest.
+priv fn ih_break(inline: Inline) -> u8 {
+    match inline {
+        .Space => 1,
+        .SoftBreak => 2,
+        .LineBreak => 3,
+        _ => 0,
+    }
+}
+
+/// Two sequences one after the other. Pandoc does not join their ends here.
+priv fn ih_joined(first: Inlines, second: Inlines) -> Inlines {
+    let items = first.items.clone()
+    for inline in second.items { items.push(inline.clone()) }
+    Inlines { items: move items }
+}
+
+/// Add text as Pandoc reads it: runs of spaces, tabs and line ends become
+/// one space, or a soft break when the run has a line end. Other white
+/// space, such as a no-break space, is text.
+priv fn ih_text(text: str, mut items: Vec<Inline>) {
+    let at: u64 = 0
+    while at < text.len() {
+        let start = at
+        if ih_space(text.byte(at)) {
+            let broken = false
+            while at < text.len() && ih_space(text.byte(at)) {
+                if text.byte(at) == '\n' { broken = true }
+                at += 1
+            }
+            ih_push(mut items, if broken { .SoftBreak } else { .Space })
+        } else {
+            while at < text.len() && !ih_space(text.byte(at)) { at += 1 }
+            ih_push(mut items, .Str { text: ih_word(text[start..at].clone()) })
+        }
+    }
+}
+
+// What Pandoc reads for U+0080 to U+009F: the Windows-1252 character at that
+// byte, or `?` where there is none.
+priv const IH_WINDOWS_1252: [u32; 32] = [
+    0x20ac, 0x3f, 0x201a, 0x192, 0x201e, 0x2026, 0x2020, 0x2021, 0x2c6, 0x2030, 0x160, 0x2039, 0x152, 0x3f, 0x17d, 0x3f,
+    0x3f, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014, 0x2dc, 0x2122, 0x161, 0x203a, 0x153, 0x3f, 0x17e, 0x178,
+]
+
+/// A word of text. A C1 control character is what a mislabelled
+/// Windows-1252 page leaves, and Pandoc reads it as that page meant it.
+priv fn ih_word(move word: str) -> str {
+    let found = false
+    for i in 1..word.len() {
+        if word.byte(i - 1) == 0xc2 && word.byte(i) >= 0x80 && word.byte(i) <= 0x9f { found = true }
+    }
+    if !found { return word }
+    let fixed = ""
+    for c in word.chars() {
+        if c >= 0x80 && c <= 0x9f {
+            if std.text.Char.check(IH_WINDOWS_1252[(c - 0x80).to_u64()]) is .Some(mapped) { std.text.push_char(mut fixed, mapped) }
+        } else {
+            std.text.push_char(mut fixed, c)
+        }
+    }
+    fixed
+}
+
+priv fn ih_space(byte: u8) -> bool {
+    byte == ' ' || byte == '\t' || byte == '\n' || byte == '\r'
+}
+
+priv fn ih_blank(inline: Inline) -> bool {
+    inline is .Space || inline is .SoftBreak
+}
+
+/// `items` without the spaces and soft breaks at its ends.
+priv fn ih_trimmed(items: [Inline]) -> Vec<Inline> {
+    let start: u64 = 0
+    let end = items.len()
+    while start < end && ih_blank(items[start]) { start += 1 }
+    while end > start && ih_blank(items[end - 1]) { end -= 1 }
+    let trimmed: Vec<Inline> = []
+    for i in start..end { trimmed.push(items[i].clone()) }
+    trimmed
+}
+
+/// The kinds of emphasis that hold only inlines.
+@derive(Copy, Eq)
+priv enum HtmlWrap { Emph, Strong }
+
+/// Add an emphasis element. Pandoc moves a space or soft break at either
+/// end of the content to outside the element.
+priv fn ih_wrapped(wrap: HtmlWrap, content: Vec<Inline>, mut items: Vec<Inline>) {
+    let count = content.len()
+    if count > 0 && ih_blank(content[0]) { ih_push(mut items, content[0].clone()) }
+    let inlines = Inlines { items: ih_trimmed(content) }
+    ih_push(mut items, match wrap {
+        .Emph => .Emph { inlines: move inlines },
+        .Strong => .Strong { inlines: move inlines },
+    })
+    if count > 0 && ih_blank(content[count - 1]) { ih_push(mut items, content[count - 1].clone()) }
+}

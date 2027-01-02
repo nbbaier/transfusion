@@ -15,7 +15,7 @@ prints the same list.
 <!-- Option parsing in cli/main.blood -->
 | Option | Notes |
 | --- | --- |
-| `-f`, `-r`, `--from`, `--read` | `json`, `commonmark` or `gfm`. Format extensions such as `gfm+emoji` are not read yet |
+| `-f`, `-r`, `--from`, `--read` | `json`, `commonmark`, `gfm` or [`html`](html-reader.md). Format extensions such as `gfm+emoji` are not read yet |
 | `-t`, `-w`, `--to`, `--write` | `json`, `html` (or `html5`), `latex` or `typst` |
 | `-o`, `--output` | A file, or `-` for standard output |
 | `-s`, `--standalone` | A complete HTML page, LaTeX document or Typst document from Pandoc's default template. See [Standalone pages](templates.md#standalone-pages) |
