@@ -1,0 +1,352 @@
+namespace transfusion
+
+// A TeX comment in math: `%` to the end of the line, with the line
+// ending. The math may not end the paragraph there.
+priv fn math_comment(mut p: Markdown, mut text: str) -> bool {
+    let end = p.at
+    while end < p.chars.len() && p.chars[end] != '\n' { end += 1 }
+    if end >= p.chars.len() { return false }
+    text.push(template_text(p.chars[p.at..end + 1]))
+    p.at = end + 1
+    !at_blank_line(p)
+}
+
+// Text between `$` and `$`, or with `width` two, between `$$` and
+// `$$`. A group in braces and a backslash hide a dollar sign. Inline
+// math may not have a space after the opening sign or before the
+// closing one, nor a digit after it, so that `$20 and $30` is text.
+priv fn math_between(mut p: Markdown, width: u64) -> Option<str> {
+    let start = p.at
+    if p.effort > p.budget || p.failed.contains(memo_key(p, start, 4 + width)) { return .None }
+    let found = math_text(mut p, width)
+    p.effort += p.at - start
+    if found is .None {
+        p.failed.insert(memo_key(p, start, 4 + width), true)
+        p.at = start
+    }
+    found
+}
+
+priv fn math_text(mut p: Markdown, width: u64) -> Option<str> {
+    p.at += width
+    let inline = width == 1
+    if inline && peek(p, 0) != NO_CHAR && is_space_code(peek(p, 0)) { return .None }
+    // Math is not empty.
+    if peek(p, 0) == '$' && (inline || peek(p, 1) == '$') { return .None }
+    let text = ""
+    let pieces: u64 = 0
+    loop {
+        let c = peek(p, 0)
+        if pieces > 0 && c == '$' && (inline || peek(p, 1) == '$') {
+            p.at += width
+            break
+        }
+        pieces += 1
+        if c == NO_CHAR || c == '\r' { return .None }
+        if c == '%' {
+            if !math_comment(mut p, mut text) { return .None }
+        } else if c == '{' {
+            // A whole group, in which only braces count.
+            let depth: u64 = 1
+            let escaped = false
+            text.push("{")
+            p.at += 1
+            while depth > 0 {
+                let d = peek(p, 0)
+                if !escaped && d == '%' {
+                    if !math_comment(mut p, mut text) { return .None }
+                    continue
+                }
+                if d == NO_CHAR { return .None }
+                p.at += 1
+                if d == '\n' && at_blank_line(p) { return .None }
+                std.text.push_scalar(mut text, std.text.Char(d))
+                if escaped {
+                    escaped = false
+                } else if d == '\\' {
+                    escaped = true
+                } else if d == '}' {
+                    depth -= 1
+                } else if d == '{' {
+                    depth += 1
+                }
+            }
+        } else if c == '\\' {
+            let d = peek(p, 1)
+            if d == NO_CHAR { return .None }
+            text.push("\\")
+            std.text.push_scalar(mut text, std.text.Char(d))
+            p.at += 2
+        } else if is_blank_char(c) {
+            while is_blank_char(peek(p, 0)) {
+                std.text.push_scalar(mut text, std.text.Char(peek(p, 0)))
+                p.at += 1
+            }
+            if inline && peek(p, 0) == '$' { return .None }
+        } else if c == '\n' {
+            p.at += 1
+            if at_blank_line(p) || (inline && peek(p, 0) == '$') { return .None }
+            text.push("\n")
+        } else {
+            std.text.push_scalar(mut text, std.text.Char(c))
+            p.at += 1
+        }
+    }
+    if inline && is_digit(peek(p, 0)) { return .None }
+    .Some(trimmed_math(text))
+}
+
+priv fn is_tex_white(c: u32) -> bool {
+    c == ' ' || c == '\t' || c == '\n' || c == '\r'
+}
+
+// Pandoc's `trimMath`: no spaces at the ends, at most one line ending
+// there, and a space after a backslash that would otherwise end it.
+priv fn trimmed_math(text: str) -> str {
+    let chars = tex_chars(text)
+    let from: u64 = 0
+    let to = chars.len()
+    while to > 0 && is_blank_char(chars[to - 1]) { to -= 1 }
+    let line_after = to > 0 && chars[to - 1] == '\n'
+    if line_after {
+        while to > 0 && is_tex_white(chars[to - 1]) { to -= 1 }
+    }
+    while from < to && is_blank_char(chars[from]) { from += 1 }
+    let line_before = from < to && chars[from] == '\n'
+    if line_before {
+        while from < to && is_tex_white(chars[from]) { from += 1 }
+    }
+    let out = ""
+    if line_before { out.push("\n") }
+    out.push(template_text(chars[from..to]))
+    if line_after { out.push("\n") }
+    if out.ends_with("\\") { out.push(" ") }
+    out
+}
+
+// Math at a dollar sign, with the macros defined so far applied to it.
+priv fn markdown_math(mut p: Markdown, mut out: Vec<Inline>) -> bool {
+    if peek(p, 0) != '$' { return false }
+    p.tex.chunk = p.chunk
+    p.tex.origin = p.at
+    let kind: MathType = .DisplayMath
+    let found: Option<str> = .None
+    if peek(p, 1) == '$' { found = math_between(mut p, 2) }
+    if found is .None {
+        kind = .InlineMath
+        found = math_between(mut p, 1)
+    }
+    let .Some(text) = found else { return false }
+    let applied = tex_applied(mut p.tex, text)
+    p.effort += p.tex.steps
+    if p.macro_loop.is_empty() { p.macro_loop = p.tex.looping.clone() }
+    add_inline(mut out, .Math { content: Pair { first: kind, second: move applied } })
+    // An apostrophe right after math, as in `$x$'s`.
+    let c = peek(p, 0)
+    if c == '\'' || c == 0x2019 {
+        let next = peek(p, 1)
+        if next == NO_CHAR || !(is_space_code(next) || is_punctuation(next)) {
+            p.at += 1
+            add_inline(mut out, .Str { text: "\u{2019}" })
+        }
+    }
+    true
+}
+
+// Whether math starts here. Nothing is read or changed.
+priv fn skip_math(mut p: Markdown) -> bool {
+    if peek(p, 0) != '$' { return false }
+    if peek(p, 1) == '$' {
+        if math_between(mut p, 2) is .Some(_) { return true }
+    }
+    math_between(mut p, 1) is .Some(_)
+}
+
+// `\startname … \stopname`, as ConTeXt writes an environment. Gives
+// where it ends.
+priv fn context_environment(mut p: Markdown, start: u64, depth: u64) -> Option<u64> {
+    // One that does not end is found out once, not once for each
+    // environment around it.
+    if p.effort > p.budget || p.failed.contains(memo_key(p, start, 7)) { return .None }
+    let found = context_environment_end(mut p, start, depth)
+    if found is .None {
+        p.failed.insert(memo_key(p, start, 7), true)
+        // All the rest of the text was looked at.
+        p.effort += p.chars.len() - start
+    }
+    found
+}
+
+priv fn context_environment_end(mut p: Markdown, start: u64, depth: u64) -> Option<u64> {
+    let word = "\\start"
+    let at = start
+    for c in word.chars() {
+        if at >= p.chars.len() || p.chars[at] != c { return .None }
+        at += 1
+    }
+    let from = at
+    if at < p.chars.len() && p.chars[at] == '[' {
+        at += 1
+        while at < p.chars.len() && (is_letter_code(p.chars[at]) || is_digit(p.chars[at]) || is_blank_char(p.chars[at])) { at += 1 }
+        if at >= p.chars.len() || p.chars[at] != ']' { return .None }
+        at += 1
+    } else {
+        while at < p.chars.len() && is_letter_code(p.chars[at]) { at += 1 }
+        if at == from { return .None }
+    }
+    let name = p.chars[from..at].clone()
+    if depth > 100 { return .None }
+    while at < p.chars.len() {
+        if p.chars[at] == '\\' {
+            // `\stop` and the same name end it.
+            let stop = "\\stop"
+            let i = at
+            let same = true
+            for c in stop.chars() {
+                if i >= p.chars.len() || p.chars[i] != c { same = false }
+                i += 1
+            }
+            if same {
+                for c in name {
+                    if i >= p.chars.len() || p.chars[i] != c { same = false }
+                    i += 1
+                }
+                if same { return .Some(i) }
+            }
+            if context_environment(mut p, at, depth + 1) is .Some(end) {
+                at = end
+                continue
+            }
+        }
+        at += 1
+    }
+    .None
+}
+
+// A TeX command in a paragraph, kept as raw TeX. Macros defined so far
+// are expanded in it.
+priv fn raw_tex_inline(mut p: Markdown) -> Option<Inline> {
+    let start = p.at
+    let end = raw_tex_inline_end(mut p)
+    if end == start { return .None }
+    let text = raw_tex_text(mut p, start, end)
+    // A line ending that the command took with it is dropped.
+    if text.ends_with("\n") && !text.ends_with("\n\n") { text = text[0..text.len() - 1].clone() }
+    // Empty groups after it belong to it.
+    while peek_at(p, end) == '{' && peek_at(p, end + 1) == '}' {
+        text.push("{}")
+        end += 2
+    }
+    p.at = end
+    .Some(.RawInline { content: Pair { first: "tex", second: move text } })
+}
+
+// Where the TeX command that starts here ends, or `p.at` when there is
+// none. Nothing is read or changed.
+priv fn raw_tex_inline_end(mut p: Markdown) -> u64 {
+    let start = p.at
+    if peek(p, 0) != '\\' || !is_letter_code(peek(p, 1)) || p.effort > p.budget { return start }
+    if context_environment(mut p, start, 0) is .Some(_) { return start }
+    tex_start(mut p.tex, start, p.chars.len())
+    p.tex.verbatim = true
+    let found = false
+    if tex_control(mut p.tex, p.chars, "input") {
+        while tex_option(mut p.tex, p.chars) {}
+        found = tex_braced(mut p.tex, p.chars) is .Some(_)
+    }
+    if !found {
+        tex_start(mut p.tex, start, p.chars.len())
+        p.tex.verbatim = true
+        found = tex_inline_command(mut p.tex, p.chars)
+    }
+    p.effort += p.tex.steps
+    if found && p.tex.steps <= p.tex.budget { p.tex.source_end } else { start }
+}
+
+// The source between `start` and `end` as raw TeX: macro definitions
+// in it take effect, and macros are expanded.
+priv fn raw_tex_text(mut p: Markdown, start: u64, end: u64) -> str {
+    p.tex.chunk = p.chunk
+    p.tex.origin = TEX_END
+    tex_start(mut p.tex, start, end)
+    let text = tex_expanded(mut p.tex, p.chars, true)
+    p.effort += p.tex.steps
+    if p.macro_loop.is_empty() { p.macro_loop = p.tex.looping.clone() }
+    // An expansion that is too long is left as it was written.
+    if p.tex.steps > p.tex.budget || !p.tex.looping.is_empty() { return template_text(p.chars[start..end]) }
+    // A command that ended with a space still does.
+    let last = p.tex.tokens.len()
+    if last > 0 {
+        let token = p.tex.tokens[last - 1]
+        if token.kind == TEX_CTRL && token.text.ends_with(" ") && !text.ends_with(" ") { text.push(" ") }
+    }
+    text
+}
+
+// Spaces, and one line ending with the spaces after it unless a blank
+// line follows.
+priv fn spaces_and_line(p: Markdown, at: u64) -> u64 {
+    let end = at
+    while is_blank_char(peek_at(p, end)) { end += 1 }
+    if peek_at(p, end) == '\n' {
+        let after = end + 1
+        while is_blank_char(peek_at(p, after)) { after += 1 }
+        if peek_at(p, after) != '\n' { end = after }
+    }
+    end
+}
+
+// Where the raw TeX block that starts here ends, or `p.at` when there
+// is none: ConTeXt environments, or macro definitions, environments and
+// block commands of LaTeX, one after another. Nothing is read.
+priv fn raw_tex_block_end(mut p: Markdown) -> u64 {
+    let start = p.at
+    if peek(p, 0) != '\\' || p.effort > p.budget { return start }
+    let end = start
+    loop {
+        let .Some(after) = context_environment(mut p, end, 0) else { break }
+        end = spaces_and_line(p, after)
+    }
+    p.tex_pieces.clear()
+    if end > start { return end }
+    loop {
+        if peek_at(p, end) != '\\' || !is_letter_code(peek_at(p, end + 1)) { break }
+        tex_start(mut p.tex, end, p.chars.len())
+        p.tex.verbatim = true
+        let found = tex_block(mut p.tex, p.chars)
+        p.effort += p.tex.steps
+        if !found || p.tex.steps > p.tex.budget || p.tex.source_end == end { break }
+        p.tex_pieces.push(p.tex.source_end)
+        end = spaces_and_line(p, p.tex.source_end)
+        p.tex_pieces.push(end)
+    }
+    end
+}
+
+// A block of raw TeX.
+priv fn raw_tex_block(mut p: Markdown, mut blocks: Vec<Block>) -> bool {
+    let start = p.at
+    let end = raw_tex_block_end(mut p)
+    if end == start { return false }
+    // Each command or environment is expanded by itself, and the space
+    // between two of them is kept.
+    let pieces = p.tex_pieces.clone()
+    let text = ""
+    if pieces.is_empty() { text = template_text(p.chars[start..end]) }
+    let from = start
+    let index: u64 = 0
+    while index + 1 < pieces.len() {
+        text.push(raw_tex_text(mut p, from, pieces[index]))
+        text.push(template_text(p.chars[pieces[index]..pieces[index + 1]]))
+        from = pieces[index + 1]
+        index += 2
+    }
+    p.at = end
+    let from: u64 = 0
+    let chars = tex_chars(text)
+    let to = chars.len()
+    while from < to && is_tex_white(chars[from]) { from += 1 }
+    while to > from && is_tex_white(chars[to - 1]) { to -= 1 }
+    if to > from { blocks.push(.RawBlock { content: Pair { first: "tex", second: template_text(chars[from..to]) } }) }
+    true
+}

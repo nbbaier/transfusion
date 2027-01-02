@@ -32,6 +32,14 @@ priv fn markdown_inline(mut p: Markdown, mut out: Vec<Inline>) -> bool {
             add_inline(mut out, .Str { text: move text })
             return true
         }
+        if raw_tex_inline(mut p) is .Some(raw) {
+            add_inline(mut out, move raw)
+            return true
+        }
+        // A backslash that starts a block of raw TeX ends the paragraph.
+        if raw_tex_block_end(mut p) > p.at { return false }
+    } else if c == '$' {
+        if markdown_math(mut p, mut out) { return true }
     } else if c == '&' {
         if character_reference(mut p) is .Some(decoded) {
             add_inline(mut out, .Str { text: move decoded })
@@ -390,9 +398,23 @@ priv fn add_inline(mut out: Vec<Inline>, move item: Inline) {
         out.push(move item)
         return
     }
+    if item is .Str { text: more } {
+        let end = out.len() - 1
+        if out[end] is .Str { text: _ } {
+            let grown = out.pop() ?? .Space
+            let joined = match move grown {
+                .Str { text } => move text,
+                _ => "",
+            }
+            joined.push(more)
+            out.push(.Str { text: move joined })
+            return
+        }
+    }
     let last = out.pop() ?? .Space
     match last {
         .Str { text } => if item is .Str { text: more } {
+            // Added in place: a long run of text is joined piece by piece.
             out.push(.Str { text: "$text$more" })
             return
         },

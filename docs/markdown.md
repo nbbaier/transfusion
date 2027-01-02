@@ -7,7 +7,8 @@
 printf '# Menu {#menu .short}\n\nA *café* with snake_case, see the [menu].\n' | ./transfusion -f markdown -t html
 ```
 
-In Blood, call `transfusion.read_markdown(source)`.
+In Blood, call `transfusion.read_markdown(source)`. It fails with
+`MacroLoop` when a TeX macro expands to itself without end.
 
 **The reader is being built in slices and reads only part of the grammar
 so far.** Syntax from a later slice is read as plain text. A Markdown file
@@ -50,6 +51,9 @@ grammars differ. For example, `a_b_c` has no emphasis here, and
 | Indented code | Lines indented by four spaces or a tab, after a blank line |
 | Fenced code | Between lines of three or more backticks or tildes. The closing line must be at least as long. The opening line may name a language, give `{#id .class key=value}`, or both. A backtick fence ends a paragraph without a blank line. A fence that is never closed is not code |
 | Raw content | `{=format}` on a fenced block or after inline code passes the text through as raw content in that format |
+| Math | `$…$` in a line and `$$…$$` for display. The opening `$` has no space after it, the closing one no space before it and no digit after it, so `$5 and $10` is text. Braces hide a `$`, and `\$` is not a delimiter. Math does not cross a blank line |
+| Raw TeX | A command such as `\foo[option]{argument}` in a paragraph, and `\begin{name} … \end{name}` or a command alone as a block, pass through as raw TeX. ConTeXt's `\startname … \stopname` does too. Nothing inside is read as Markdown |
+| TeX macros | `\newcommand`, `\renewcommand`, `\providecommand`, `\def`, `\let`, `\DeclareMathOperator`, `\DeclareRobustCommand` and `\newenvironment` define macros. They are expanded in math and in raw TeX from there on. The definition stays in the output as raw TeX. A macro that expands to itself without end is an error, with exit code 91 as in Pandoc |
 | Smart punctuation | Straight quotes become quotations, `--` an en dash, `---` an em dash and `...` an ellipsis. A quote that opens nothing is an apostrophe or a closing mark. A space after an abbreviation such as `Mr.` or `e.g.` becomes a non-breaking space |
 
 Pandoc's extensions for these are `auto_identifiers`, `header_attributes`,
@@ -59,13 +63,14 @@ Pandoc's extensions for these are `auto_identifiers`, `header_attributes`,
 `bracketed_spans`, `implicit_figures`, `strikeout`, `superscript`,
 `subscript`, `smart`, `fancy_lists`, `startnum`, `task_lists`,
 `blank_before_blockquote`, `fenced_code_blocks`, `backtick_code_blocks`,
-`fenced_code_attributes` and `raw_attribute`. They cannot be switched off
+`fenced_code_attributes`, `raw_attribute`, `tex_math_dollars`, `raw_tex`
+and `latex_macros`. They cannot be switched off
 yet.
 
 ## What is not read yet
 
-Definition lists, example lists, line blocks, footnotes, citations, math, raw HTML and TeX, divisions, HTML spans,
-metadata and tables. Each has an issue in the
+Definition lists, example lists, line blocks, footnotes, citations, raw
+HTML, divisions, HTML spans, metadata and tables. Each has an issue in the
 [v0.7 milestone](https://github.com/nbbaier/transfusion/milestone/7).
 
 ## Differences from Pandoc
@@ -83,6 +88,37 @@ All differences are also listed in [Testing Pandoc compatibility](compatibility.
   amount of such work, about 64 times the size of the document, and reads
   the remaining brackets as plain text. Ordinary documents stay far below
   the limit.
+
+- Pandoc finds where raw TeX ends with its whole LaTeX reader, which
+  knows the arguments of about 500 commands. Transfusion has those
+  commands in a table made from Pandoc's answers, and a command that is
+  not in it takes its options and the groups right after it, as in
+  Pandoc. About 40 commands with arguments of their own kind end in a
+  different place: `\edef`, `\xdef`, `\expandafter`, `\xspace`,
+  `\documentclass`, `\rule`, `\si`, `\unit`, `\titleformat`,
+  `\iftoggle`, `\ifstrequal`, the `xparse` commands such as
+  `\NewDocumentEnvironment` and `\IfBooleanTF`, and `\fpeval` and its
+  relatives. So does a command that takes one argument, such as
+  `\textbf`, right before a line break `\\` or an accent.
+- Of TeX's ways to define a macro, those in the table above are read.
+  `\edef`, `\newif`, `\NewDocumentCommand` and macros that TeX itself
+  gives a meaning, such as `\iftrue` and `\xspace`, are not.
+- A macro definition inside a group or an environment holds to the end of
+  the outermost one, where Pandoc ends it with the innermost. Pandoc does
+  not read a definition at all inside the arguments of a command it does
+  not know, or inside a math environment such as `equation`. Transfusion
+  reads it there like any other.
+- One use of a macro that takes more than 200,000 steps to expand is left
+  as it was written. Pandoc expands it however long it is, and runs out
+  of memory on a loop that grows as it goes round, such as
+  `\newcommand{\a}{x\a}` used in raw TeX.
+- More than 200 commands inside each other without braces, such as
+  `\emph\emph\emph…`, are read as text.
+- When Pandoc gives up on a stretch of text, such as `~~` that is never
+  closed, it forgets the macros defined in it and reads it again.
+  Transfusion keeps them, but not for the text before the definition, and
+  keeps only the last definition a macro had before. A macro defined
+  three times in such a stretch can so expand differently.
 
 ## Test against Pandoc
 

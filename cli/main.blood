@@ -434,7 +434,7 @@ priv fn without_mark(source: str) -> str {
 // Several JSON documents join as in Pandoc: blocks follow one another and
 // a later document's metadata fields replace an earlier one's. Several
 // Markdown or HTML files are read as one text with a blank line after each.
-priv fn read_document(options: Options, sources: Vec<str>) -> transfusion.Document fails { std.json.Bad } {
+priv fn read_document(options: Options, sources: Vec<str>) -> transfusion.Document fails { std.json.Bad, transfusion.MacroLoop } {
     if options.from == "json" {
         let doc = transfusion.decode(without_mark(sources[0]))?
         for i in 1..sources.len() {
@@ -463,7 +463,7 @@ priv fn read_document(options: Options, sources: Vec<str>) -> transfusion.Docume
         "commonmark" => transfusion.read_commonmark(source),
         "gfm" => transfusion.read_gfm(source),
         "html" => transfusion.read_html(source),
-        _ => transfusion.read_markdown(source),
+        _ => transfusion.read_markdown(source)?,
     }
 }
 
@@ -546,6 +546,10 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std
             let place = if field is .Some(name) { " in field $name" } else { "" }
             std.sys.Stdio.eprintln("JSON parse error at byte $at$place: expected $expected")
             return 64
+        }
+        transfusion.MacroLoop { name } => {
+            std.sys.Stdio.eprintln("Loop encountered in expanding macro $name")
+            return 91
         }
     }
     if doc.version != [1, 24] {

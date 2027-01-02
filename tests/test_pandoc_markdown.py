@@ -179,6 +179,73 @@ class PandocMarkdown(unittest.TestCase):
         self.assertEqual(blocks("`<b>`{=html}\n")[0]["c"], [{"t": "RawInline", "c": ["html", "<b>"]}])
         self.assertEqual(blocks("`a`{.b}\n")[0]["c"], [{"t": "Code", "c": [["", ["b"], []], "a"]}])
 
+    def test_math(self):
+        math = lambda kind, text: {"t": "Math", "c": [{"t": kind}, text]}
+        self.assertEqual(blocks("$a + b$\n")[0]["c"], [math("InlineMath", "a + b")])
+        self.assertEqual(blocks("$$\na\n$$\n")[0]["c"], [math("DisplayMath", "\na\n")])
+        # A dollar before a space, or a closing one before a digit, is money.
+        self.assertNotIn("Math", json.dumps(blocks("$5 and $10, $ a$, $a$5\n")))
+        # A group hides a dollar, and a backslash escapes one.
+        self.assertEqual(blocks("$a{$}b\\$c$\n")[0]["c"], [math("InlineMath", "a{$}b\\$c")])
+        self.assertEqual(blocks("\\$a$\n")[0]["c"], [{"t": "Str", "c": "$a$"}])
+        # Math is not empty, and does not cross a blank line.
+        self.assertNotIn("Math", json.dumps(blocks("$$$$\n\n$a\n\nb$\n")))
+        self.assertEqual(blocks("$x$'s\n")[0]["c"], [math("InlineMath", "x"), {"t": "Str", "c": "\u2019s"}])
+
+    def test_raw_tex(self):
+        raw = lambda text: {"t": "RawInline", "c": ["tex", text]}
+        block = lambda text: {"t": "RawBlock", "c": ["tex", text]}
+        self.assertEqual(blocks("a \\foo[o]{b}{c} d\n")[0]["c"][2], raw("\\foo[o]{b}{c}"))
+        # A command Pandoc knows takes the arguments it has, and no more.
+        self.assertEqual(blocks("\\textbf{a}{b}\n")[0]["c"], [raw("\\textbf{a}"), {"t": "Str", "c": "{b}"}])
+        self.assertEqual(blocks("\\LaTeX{} x\n")[0]["c"][0], raw("\\LaTeX{}"))
+        # A backslash before something else is not a command.
+        self.assertEqual(blocks("a \\1 b\n")[0]["c"][2], {"t": "Str", "c": "\\1"})
+        self.assertEqual(blocks("\\begin{center}\n*a*\n\\end{center}\n"), [block("\\begin{center}\n*a*\n\\end{center}")])
+        self.assertEqual(blocks("\\section{A}\\label{a}\n"), [block("\\section{A}\\label{a}")])
+        # An unknown command is a block only when it stands alone.
+        self.assertEqual(blocks("\\unknown{a}\n\nb\n")[0], block("\\unknown{a}"))
+        self.assertEqual(blocks("\\unknown{a} b\n")[0]["t"], "Para")
+        # A block command ends a paragraph. A math environment does not.
+        self.assertEqual([item["t"] for item in blocks("a\n\\item\nb\n")], ["Plain", "RawBlock", "Para"])
+        self.assertEqual([item["t"] for item in blocks("a \\begin{equation} b \\end{equation} c\n")], ["Para"])
+        self.assertEqual(blocks("\\startitemize\n\\item a\n\\stopitemize\n"), [block("\\startitemize\n\\item a\n\\stopitemize")])
+        # An environment that never ends is not raw TeX.
+        self.assertEqual(blocks("\\begin{a}\n\nb\n")[0]["t"], "Para")
+
+    def test_macros(self):
+        math = lambda text: blocks(text)[-1]["c"][0]["c"][1]
+        self.assertEqual(math("\\newcommand{\\R}{\\mathbb{R}}\n\n$x \\in \\R$\n"), "x \\in \\mathbb{R}")
+        self.assertEqual(math("\\newcommand{\\p}[2]{(#1, #2)}\n\n$\\p{a}{b}$\n"), "(a, b)")
+        self.assertEqual(math("\\newcommand{\\o}[2][x]{#1#2}\n\n$\\o{1}\\o[y]{2}$\n"), "x1y2")
+        self.assertEqual(math("\\def\\s#1#2{#2#1}\n\n$\\s ab$\n"), "ba")
+        # `\newcommand` keeps a definition, `\renewcommand` replaces it.
+        self.assertEqual(math("\\newcommand{\\a}{1}\n\\newcommand{\\a}{2}\n\n$\\a$\n"), "1")
+        self.assertEqual(math("\\newcommand{\\a}{1}\n\\renewcommand{\\a}{2}\n\n$\\a$\n"), "2")
+        self.assertEqual(math("\\DeclareMathOperator{\\tr}{tr}\n\n$\\tr$\n"), "\\mathop{\\mathrm{tr}}")
+        # A definition does not reach back, and is kept in the output.
+        document = blocks("$\\a$\n\n\\newcommand{\\a}{1}\n\n\\a{} b\n")
+        self.assertEqual(document[0]["c"][0]["c"][1], "\\a")
+        self.assertEqual(document[1], {"t": "RawBlock", "c": ["tex", "\\newcommand{\\a}{1}"]})
+        self.assertEqual(document[2]["c"][0], {"t": "RawInline", "c": ["tex", "1{}"]})
+
+    def test_macro_loops_fail(self):
+        # A macro that never stops expanding is an error, as in Pandoc.
+        for text, name in (("\\newcommand{\\a}{\\a}\n\n$\\a$\n", "a"),
+                           ("\\newcommand{\\a}{\\b}\n\\newcommand{\\b}{\\a x}\n\n\\a{}\n", "a"),
+                           ("\\def\\small{\\foo\\small}\n\n$\\small$\n", "small")):
+            with self.subTest(text=text):
+                result = read(text)
+                self.assertEqual(result.returncode, 91)
+                self.assertEqual(result.stdout, b"")
+                self.assertEqual(result.stderr.decode(), f"Loop encountered in expanding macro {name}\n")
+        # A macro that is never used does no harm.
+        self.assertEqual(read("\\newcommand{\\a}{\\a}\n\nx\n").returncode, 0)
+        # One that loops is found at once, however often it is used.
+        start = time.monotonic()
+        self.assertEqual(read("\\newcommand{\\a}{\\a}\n\n" + "x " * 200000 + "$\\a$\n").returncode, 91)
+        self.assertLess(time.monotonic() - start, 5)
+
     def test_line_endings_and_tabs(self):
         self.assertEqual(blocks("a\r\nb\r\n"), blocks("a\nb\n"))
         self.assertEqual(blocks("a\tb"), blocks("a b\n"))
@@ -237,6 +304,22 @@ class PandocMarkdown(unittest.TestCase):
             "fences after items": "- a\n```a\n" * 20000,
             "fences in brackets": "[a\n```b\n] " * 20000,
             "long code": "```\n" + "line\n" * 100000 + "```\n",
+            "dollars": "$a " * 60000,
+            "dollars and braces": "${" * 300000,
+            "math comments": "$a %\n" * 30000,
+            "unclosed commands": "\\foo{" * 300000,
+            "unclosed options": "\\foo[" * 300000,
+            "commands in commands": "\\emph\\textbf" * 300000,
+            "commands on lines": "\\textbf\n" * 300000,
+            "commands in brackets": "[\\foo{" * 300000,
+            "unclosed environments": "\\begin{a}\n" * 100000,
+            "environments inside each other": "".join("\\begin{a%d}\n" % index for index in range(50000)),
+            "unclosed ConTeXt": "\\startfoo\n" * 100000,
+            "headings with labels": "\\section{a}\n" * 100000,
+            "macros used often": "\\newcommand{\\y}{Y}\n\n" + "$\\y$ \\y{} " * 100000,
+            "macros that double": "".join("\\newcommand{\\m%s}{\\m%s\\m%s}\n\n" % (chr(98 + index), chr(97 + index), chr(97 + index)) for index in range(14))
+                                  + "\\newcommand{\\ma}{x}\n\n" + "$\\mo$ \\mo{}\n\n" * 200,
+            "long text with braces": "a{" * 900000,
             "many links": 'A [link](https://example.com/a "title"), *emphasis* and "a quotation". ' * 5000,
         }
         for name, text in cases.items():
@@ -250,7 +333,10 @@ class PandocMarkdown(unittest.TestCase):
     def test_odd_input_does_not_crash(self):
         for text in ("\x00", "\\", "&", "`", "#", "# {", "{#", "*\n", "_", "a\n=", "\n\n\n", " ", "\t", "\ufffe", "\u2028", "# \\", "``` `", "&#x110000;", "&#;",
                      "[", "]", "[]", "[]()", "![", "![]", "[a](", "[a]:", "[]:", "<", "<a@", "<http:", "\"", "'", "~~", "^", "[a]{", "[a][", "[\n\n]", "```", "```\n", "```\n```", "~~~a", "```{", "```{=", "`a`{=", "`a`{=x",
-                     "-", "- ", "-\n-", "1.", "1. ", "(", "(1", "#.", ">", "> ", ">\n>", "    ", "    a", "- >", "> -", "- - -", "-   \n\n\n    a"):
+                     "-", "- ", "-\n-", "1.", "1. ", "(", "(1", "#.", ">", "> ", ">\n>", "    ", "    a", "- >", "> -", "- - -", "-   \n\n\n    a",
+                     "$", "$$", "$$$", "${", "$a", "$\\", "$%", "$a%", "\\a", "\\a{", "\\a[", "\\begin", "\\begin{", "\\begin{a}", "\\end{a}", "\\newcommand", "\\newcommand{", "\\newcommand{\\a}",
+                     "\\def", "\\def\\a", "\\def\\a#", "\\let", "\\let\\a", "\\start", "\\start[", "\\startx", "\\verb", "\\verb|", "\\hskip", "\\textbf\\", "\\newcommand{\\a}[9]{#9}\n\n$\\a$",
+                     "\\newenvironment{a}{", "\\newcommand{\\a}{#1}\n\n\\a", "\\def\\a#1#3{}\n\n\\a"):
             with self.subTest(text=text):
                 result = read(text)
                 self.assertEqual(result.returncode, 0, result.stderr[:200])

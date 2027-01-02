@@ -1,0 +1,143 @@
+namespace transfusion
+
+// How Pandoc's LaTeX reader treats the commands it knows: whether a
+// command belongs in a paragraph, is a block, or both, and what
+// arguments it takes. This decides how much of the source a command in
+// Markdown takes with it as raw TeX. The table was made by giving each
+// command to Pandoc 3.15 with a fixed set of arguments.
+
+priv const TEX_ANY: u64 = 0       // options, a length, and groups
+priv const TEX_NONE: u64 = 1      // nothing
+priv const TEX_BRACED: u64 = 2    // options, then groups that must be there
+priv const TEX_TOKEN: u64 = 3     // options, then groups or single characters
+priv const TEX_SOME: u64 = 4      // options, then one group or more
+priv const TEX_OPTIONS: u64 = 5   // options only
+priv const TEX_REST: u64 = 6      // everything up to the end of the paragraph
+priv const TEX_NEVER: u64 = 7     // the command is not raw TeX by itself
+
+@derive(Copy)
+priv struct TexShape {
+    // Whether the command may stand in a paragraph, and whether it is a
+    // block. A command that is neither is not known.
+    inline: bool,
+    block: bool,
+    arguments: u64,
+    options: u64,
+    groups: u64,
+    // The last group may be missing.
+    lenient: bool,
+}
+
+priv fn tex_shape(name: str) -> TexShape {
+    let code: u64 = match name {
+        "AA" | "AE" | "BooleanFalse" | "BooleanTrue" | "L" | "LaTeX" | "NoValue" | "O" | "OE" |
+            "P" | "S" | "TeX" | "aa" | "abstractname" | "addabbrvspace" | "adddot" |
+            "adddotspace" | "ae" | "backslash" | "bar" | "bibname" | "bshyp" | "ccname" |
+            "chaptername" | "colonhyp" | "contentsname" | "copyright" | "dothyp" | "dots" | "dq" |
+            "enclname" | "euro" | "faCheck" | "faClose" | "figurename" | "flq" | "flqq" | "frq" |
+            "frqq" | "fshyp" | "glossaryname" | "glq" | "glqq" | "grq" | "grqq" | "guillemetleft" |
+            "guillemetright" | "guillemotleft" | "guillemotright" | "guilsinglleft" |
+            "guilsinglright" | "headtoname" | "hyp" | "hyphen" | "i" | "indexname" | "j" | "l" |
+            "ldots" | "listfigurename" | "listtablename" | "lq" | "lstlistingname" | "mdots" |
+            "newline" | "noindent" | "o" | "oe" | "pagename" | "partname" | "pounds" |
+            "prefacename" | "proofname" | "ps" | "qed" | "quotedblbase" | "quotesinglbase" |
+            "refname" | "rq" | "seealsoname" | "seename" | "sep" | "sim" | "slash" | "ss" |
+            "strut" | "tablename" | "textasciicircum" | "textasciitilde" | "textbackslash" |
+            "textbaht" | "textbigcircle" | "textblank" | "textbrokenbar" | "textbullet" |
+            "textcentoldstyle" | "textcopyright" | "textdagger" | "textdegree" | "textdollar" |
+            "textdong" | "textgreater" | "textless" | "textlira" | "textmu" | "textmusicalnote" |
+            "textonehalf" | "textonequarter" | "textparagraph" | "textpertenthousand" |
+            "textpeso" | "textquotedbl" | "textquotedblleft" | "textquotedblright" |
+            "textquoteleft" | "textquoteright" | "textquotesingle" | "textregistered" |
+            "textsection" | "textsterling" | "textthreequarters" | "textthreesuperior" |
+            "texttwosuperior" | "textyen" | "today" | "vdots" => 5,
+        "Ac" | "Acf" | "Acfp" | "Acl" | "Aclp" | "Acp" | "Acrfull" | "Acrlong" | "Acrshort" |
+            "Acs" | "Acsp" | "GLSdesc" | "GLSdescplural" | "Gls" | "Glsdesc" | "Glsdescplural" |
+            "Glspl" | "ac" | "acf" | "acfp" | "acl" | "aclp" | "acp" | "acrfull" | "acrlong" |
+            "acrshort" | "acs" | "acsp" | "bibstring" | "ensuremath" | "footnotetext" | "gls" |
+            "glsdesc" | "glsdescplural" | "glspl" | "includegraphics" | "includesvg" |
+            "lstinline" | "nolinkurl" | "pandocfootnotemark" | "path" | "url" => 137,
+        "Autocite" | "Cite" | "Citeyear" | "Citeyearpar" | "Footcite" | "Footcitetext" |
+            "Parencite" | "Smartcite" | "Supercite" | "Textcite" | "ang" | "autocite" | "cite" |
+            "citeal" | "citealp" | "citealt" | "citeauthor" | "citep" | "citet" | "citeyear" |
+            "citeyearpar" | "footcite" | "footcitetext" | "footnote" | "nocite" | "num" |
+            "numlist" | "parencite" | "smartcite" | "supercite" | "textcite" | "thanks" |
+            "vadjust" => 201,
+        "NoCaseChange" | "autocap" | "emph" | "hl" | "mkbibbold" | "mkbibbrackets" | "mkbibemph" |
+            "mkbibitalic" | "mkbibparens" | "mkbibquote" | "nhttfamily" | "nohyphens" |
+            "pandocbounded" | "passthrough" | "sout" | "st" | "textbf" | "textit" | "textmd" |
+            "textnhtt" | "textnormal" | "textrm" | "textsc" | "textsf" | "textsl" |
+            "textsubscript" | "textsuperscript" | "texttt" | "textup" | "ul" | "uline" |
+            "underline" => 141,
+        "DeclareKeys" | "DeclareUnknownKeyHandler" | "SetKeys" | "addbibresource" | "author" |
+            "bibliography" | "blockquote" | "chapter" | "framesubtitle" | "frametitle" |
+            "institute" | "minisec" | "paragraph" | "part" | "section" | "signature" |
+            "subparagraph" | "subsection" | "subsubsection" | "title" => 202,
+        "Cref" | "adjustbox" | "autoref" | "cref" | "eqref" | "hbox" | "index" | "label" |
+            "lettrine" | "mbox" | "ref" | "reflectbox" | "resizebox" | "rotatebox" | "scalebox" |
+            "vbox" | "vref" | "vrule" => 1,
+        "addcontentsline" | "addtocontents" | "bibliographystyle" | "hyperdef" | "ignore" |
+            "include" | "listoffigures" | "listoftables" | "makeglossary" | "makeindex" |
+            "maketitle" | "pdfannot" | "pdfstringdef" | "special" | "subfile" | "usepackage" => 2,
+        "G" | "H" | "U" | "b" | "c" | "d" | "f" | "h" | "k" | "newtie" | "r" | "t" |
+            "textcircled" | "textogonekcentered" | "u" | "v" => 1165,
+        "DeclareCaseChangeEquivalent" | "RN" | "Rn" | "ShowCommand" | "algnewcommand" |
+            "algrenewcommand" | "citetext" | "font" | "graphicspath" | "ifdim" | "newfam" |
+            "scriptfont" | "scriptscriptfont" | "textfont" => 29,
+        "Autocites" | "Cites" | "Footcites" | "Footcitetexts" | "Parencites" | "Supercites" |
+            "Textcites" | "autocites" | "cites" | "footcites" | "footcitetexts" | "parencites" |
+            "supercites" | "textcites" => 17,
+        "ClassInfo" | "ClassWarning" | "ClassWarningNoLine" | "PackageInfo" | "PackageWarning" |
+            "PackageWarningNoLine" | "SIlist" | "foreignlanguage" | "foreignquote" | "href" |
+            "hyperlink" | "hyphenquote" | "pandocfootnotetext" | "qtylist" => 265,
+        "address" | "closing" | "date" | "dedication" | "extratitle" | "frontispiece" |
+            "lowertitleback" | "opening" | "publishers" | "subject" | "subtitle" | "titlehead" |
+            "uppertitleback" => 206,
+        "DeclareLowercaseMapping" | "DeclareTitlecaseMapping" | "DeclareUppercaseMapping" |
+            "blockcquote" | "newtcbinputlisting" | "newtcblisting" | "newtcbox" | "newtcolorbox" |
+            "parbox" | "renewtcbinputlisting" | "renewtcblisting" | "renewtcbox" |
+            "renewtcolorbox" => 330,
+        "AddToNoCaseChangeList" | "DeclareLowercaseExclusions" | "DeclareTitlecaseExclusions" |
+            "DeclareUppercaseExclusions" | "ShowEnvironment" | "fancybreak" | "lstinputlisting" |
+            "plainbreak" | "setdefaultlanguage" | "setmainlanguage" | "theoremstyle" | "write" => 138,
+        "DeclareMathOperator" | "DeclareRobustCommand" | "def" | "gdef" | "let" | "newcommand" |
+            "newenvironment" | "providecommand" | "provideenvironment" | "renewcommand" |
+            "renewenvironment" => 32,
+        "bf" | "bfseries" | "em" | "it" | "itshape" | "rm" | "scshape" | "sl" | "slshape" | "tt" |
+            "ttfamily" => 25,
+        "addtocounter" | "epigraph" | "foreignblockquote" | "hyphenblockquote" | "inputminted" |
+            "newcolumntype" | "newtheorem" => 266,
+        "MakeLowercase" | "MakeTextLowercase" | "MakeTextUppercase" | "MakeTitlecase" |
+            "MakeUppercase" | "lowercase" | "uppercase" => 173,
+        "expandableinput" | "hspace" | "input" | "markboth" | "markleft" | "markright" | "vspace" => 3,
+        "SI" | "colorbox" | "mintinline" | "numrange" | "qty" | "textcolor" => 329,
+        "ExplSyntaxOff" | "ExplSyntaxOn" | "hrule" | "pfbreak" | "raggedright" => 6,
+        "foreignblockcquote" | "hyphenblockcquote" | "plainfancybreak" => 394,
+        "ProcessKeyOptions" | "item" | "par" => 86,
+        "newtoggle" | "togglefalse" | "toggletrue" => 139,
+        "ClassError" | "PackageError" => 393,
+        "CaseSwitch" | "hyperref" => 525,
+        "alert" | "enquote" => 205,
+        "SIrange" | "qtyrange" => 457,
+        "clearpage" | "newpage" => 7,
+        "endinput" => 26,
+        "caption" => 174,
+        "texorpdfstring" => 269,
+        "footnotemark" => 53,
+        "hypertarget" => 267,
+        "pagebreak" => 87,
+        "centerline" => 207,
+        _ => 0,
+    }
+    if code == 0 { return TexShape { inline: false, block: false, arguments: TEX_ANY, options: 0, groups: 0, lenient: false } }
+    let packed = code - 1
+    let class = packed % 4
+    TexShape {
+        inline: class == 0 || class == 2,
+        block: class == 1 || class == 2,
+        arguments: (packed / 4) % 8,
+        options: (packed / 32) % 4,
+        groups: (packed / 128) % 8,
+        lenient: packed >= 1024,
+    }
+}

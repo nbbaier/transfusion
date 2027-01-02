@@ -63,6 +63,7 @@ Each prints one message on standard error and writes no output.
 | 22 | The same for output formats |
 | 23 | A format extension |
 | 64 | Input that is not a Pandoc JSON document of API version 1.24 |
+| 91 | A TeX macro in Markdown that expands to itself without end |
 | 92 | Input that is not UTF-8. Pandoc reads it as Latin-1 with a warning |
 | 97 | A template file that cannot be found |
 

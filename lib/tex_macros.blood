@@ -1,0 +1,952 @@
+namespace transfusion
+
+// A reader of TeX tokens that expands macros as Pandoc does:
+// `\newcommand`, `\renewcommand`, `\providecommand`,
+// `\DeclareMathOperator`, `\DeclareRobustCommand`, `\def`, `\gdef`, `\let`
+// and `\newenvironment` with its two relatives.
+
+// One piece of a macro's parameter text: `#1`, or tokens that must
+// follow.
+priv struct TexParameter {
+    number: u64,
+    pattern: Vec<TexToken>,
+    is_pattern: bool,
+}
+
+priv struct TexMacro {
+    parameters: Vec<TexParameter>,
+    // The default of a first argument in square brackets.
+    default: Vec<TexToken>,
+    has_default: bool,
+    body: Vec<TexToken>,
+    // A macro made by `\let` is not expanded again where it is used.
+    finished: bool,
+    // Which text defined it, and where. The definition does not hold
+    // before that place, which matters when a stretch of text is read
+    // a second time.
+    chunk: u64,
+    at: u64,
+}
+
+// Tokens are numbered. A number below `TEX_MADE` is a token of the
+// source, and the token after it has the next number. Other tokens were
+// put into the stream by a macro, and each says which token follows it.
+priv const TEX_MADE: u64 = 0x1000000000000
+priv const TEX_END: u64 = 0xffffffffffffffff
+
+priv struct Tex {
+    tokens: Vec<TexToken>,
+    made: Vec<TexToken>,
+    next: Vec<u64>,
+    // The next token to read.
+    at: u64,
+    // The source is cut into tokens only as far as it is read.
+    lexed: u64,
+    limit: u64,
+    letters: TexLetters,
+    // Whether the macros at `at` have been expanded already.
+    expanded: bool,
+    // Macros are not expanded while a definition or an argument is read.
+    verbatim: bool,
+    macros: Map<str, TexMacro>,
+    // The tokens read so far, as they were after expansion.
+    read: Vec<u64>,
+    // Where in the source the last token read ended.
+    source_end: u64,
+    // Work done, and the most that may be done.
+    steps: u64,
+    budget: u64,
+    // The macro expanded last, where, and how often in a row.
+    last_name: str,
+    last_at: u64,
+    repeats: u64,
+    // The name of a macro whose expansion did not end.
+    looping: str,
+    // Which text is read. `origin` is where the tokens stand in it when
+    // they are not cut from it directly, as for math.
+    chunk: u64,
+    origin: u64,
+    // How many commands are open around the one that is read.
+    nesting: u64,
+}
+
+priv fn new_tex() -> Tex {
+    Tex {
+        tokens: [], made: [], next: [], at: 0, lexed: 0, limit: 0,
+        letters: TexLetters { at_sign: false, expl: false },
+        expanded: false, verbatim: false, macros: Map.new(), read: [], source_end: 0,
+        steps: 0, budget: 0, last_name: "", last_at: TEX_END, repeats: 0, looping: "",
+        chunk: 0, origin: TEX_END, nesting: 0,
+    }
+}
+
+// Start reading `source` from `from` up to `limit`. The macros stay.
+// Define a macro. The definition it replaces is kept under another
+// name, for text before this place that is read again.
+priv fn tex_define(mut t: Tex, name: str, made: TexMacro) {
+    if t.macros.lookup_str(name) is .Some(earlier) { t.macros.insert("\n$name", move earlier) }
+    t.macros.insert(name.clone(), made.clone())
+}
+
+priv fn tex_start(mut t: Tex, from: u64, limit: u64) {
+    t.tokens.clear()
+    t.made.clear()
+    t.next.clear()
+    t.read.clear()
+    t.at = 0
+    t.lexed = from
+    t.limit = limit
+    t.letters = TexLetters { at_sign: false, expl: false }
+    t.expanded = false
+    t.verbatim = false
+    t.source_end = from
+    t.steps = 0
+    t.budget = 200000
+    t.last_at = TEX_END
+    t.repeats = 0
+    t.nesting = 0
+    t.looping = ""
+}
+
+// Whether there is a token at `node`. Cuts more of the source into
+// tokens when needed.
+priv fn tex_exists(mut t: Tex, source: [std.text.Char], node: u64) -> bool {
+    if node >= TEX_MADE { return node != TEX_END }
+    while node >= t.tokens.len() {
+        if t.lexed >= t.limit { return false }
+        let token = tex_token(source, t.lexed, t.limit, mut t.letters)
+        t.lexed += token.size
+        t.tokens.push(move token)
+    }
+    true
+}
+
+priv fn tex_kind(t: Tex, node: u64) -> u64 {
+    if node >= TEX_MADE { t.made[node - TEX_MADE].kind } else { t.tokens[node].kind }
+}
+
+priv fn tex_name(t: Tex, node: u64) -> str {
+    if node >= TEX_MADE { t.made[node - TEX_MADE].name.clone() } else { t.tokens[node].name.clone() }
+}
+
+priv fn tex_string(t: Tex, node: u64) -> str {
+    if node >= TEX_MADE { t.made[node - TEX_MADE].text.clone() } else { t.tokens[node].text.clone() }
+}
+
+priv fn tex_copy(t: Tex, node: u64) -> TexToken {
+    if node >= TEX_MADE { t.made[node - TEX_MADE].clone() } else { t.tokens[node].clone() }
+}
+
+priv fn tex_after(t: Tex, node: u64) -> u64 {
+    if node >= TEX_MADE { t.next[node - TEX_MADE] } else { node + 1 }
+}
+
+// Put `token` into the stream before `rest`. Returns its number.
+priv fn tex_put(mut t: Tex, move token: TexToken, rest: u64) -> u64 {
+    t.made.push(move token)
+    t.next.push(rest)
+    TEX_MADE + t.made.len() - 1
+}
+
+// A place in the stream to come back to.
+@derive(Copy)
+priv struct TexMark {
+    at: u64,
+    expanded: bool,
+    read: u64,
+    source_end: u64,
+}
+
+priv fn tex_mark(t: Tex) -> TexMark {
+    TexMark { at: t.at, expanded: t.expanded, read: t.read.len(), source_end: t.source_end }
+}
+
+priv fn tex_back(mut t: Tex, mark: TexMark) {
+    t.at = mark.at
+    t.expanded = mark.expanded
+    t.read.truncate(mark.read)
+    t.source_end = mark.source_end
+}
+
+// The next token, with macros expanded, without reading it. `TEX_END`
+// at the end.
+priv fn tex_peek(mut t: Tex, source: [std.text.Char]) -> u64 {
+    if !t.expanded && !t.verbatim && !t.macros.is_empty() {
+        if tex_exists(mut t, source, t.at) && tex_kind(t, t.at) == TEX_CTRL {
+            tex_expand(mut t, source)
+            t.expanded = true
+        }
+    }
+    if tex_exists(mut t, source, t.at) { t.at } else { TEX_END }
+}
+
+// Read the next token.
+priv fn tex_take(mut t: Tex, source: [std.text.Char]) -> u64 {
+    let node = tex_peek(mut t, source)
+    if node == TEX_END { return TEX_END }
+    t.steps += 1
+    if t.steps > t.budget { return TEX_END }
+    if node < TEX_MADE { t.source_end = t.tokens[node].at + t.tokens[node].size }
+    t.at = tex_after(t, node)
+    t.expanded = false
+    t.read.push(node)
+    node
+}
+
+priv fn tex_next_is(mut t: Tex, source: [std.text.Char], kind: u64) -> bool {
+    let node = tex_peek(mut t, source)
+    node != TEX_END && tex_kind(t, node) == kind
+}
+
+// Read the next token if it is of `kind`.
+priv fn tex_take_kind(mut t: Tex, source: [std.text.Char], kind: u64) -> bool {
+    if !tex_next_is(mut t, source, kind) { return false }
+    tex_take(mut t, source) != TEX_END
+}
+
+// Read the next token if it is the symbol `c`.
+priv fn tex_symbol(mut t: Tex, source: [std.text.Char], c: str) -> bool {
+    let node = tex_peek(mut t, source)
+    if node == TEX_END || tex_kind(t, node) != TEX_SYMBOL || tex_string(t, node) != c { return false }
+    tex_take(mut t, source) != TEX_END
+}
+
+// Read the next token if it is the control sequence `name`.
+priv fn tex_control(mut t: Tex, source: [std.text.Char], name: str) -> bool {
+    let node = tex_peek(mut t, source)
+    if node == TEX_END || tex_kind(t, node) != TEX_CTRL || tex_name(t, node) != name { return false }
+    tex_take(mut t, source) != TEX_END
+}
+
+// Spaces to the end of the line, and the line ending.
+priv fn tex_blank_line(mut t: Tex, source: [std.text.Char]) -> bool {
+    let mark = tex_mark(t)
+    while tex_take_kind(mut t, source, TEX_SPACES) {}
+    if tex_take_kind(mut t, source, TEX_NEWLINE) { return true }
+    tex_back(mut t, mark)
+    false
+}
+
+// A line ending that is not the end of a paragraph or of the text.
+priv fn tex_line_end(mut t: Tex, source: [std.text.Char]) -> bool {
+    let mark = tex_mark(t)
+    if tex_take_kind(mut t, source, TEX_NEWLINE) && tex_peek(mut t, source) != TEX_END {
+        let here = tex_mark(t)
+        let blank = tex_blank_line(mut t, source)
+        tex_back(mut t, here)
+        if !blank { return true }
+    }
+    tex_back(mut t, mark)
+    false
+}
+
+priv fn tex_blanks(mut t: Tex, source: [std.text.Char], comments: bool) {
+    loop {
+        if tex_take_kind(mut t, source, TEX_SPACES) { continue }
+        if comments && tex_take_kind(mut t, source, TEX_COMMENT) { continue }
+        break
+    }
+}
+
+// Spaces and comments, with at most one line ending among them.
+priv fn tex_space(mut t: Tex, source: [std.text.Char]) {
+    tex_blanks(mut t, source, true)
+    if tex_line_end(mut t, source) { tex_blanks(mut t, source, true) }
+}
+
+// Spaces, comments and line endings, any number.
+priv fn tex_spaces(mut t: Tex, source: [std.text.Char]) {
+    loop {
+        if tex_take_kind(mut t, source, TEX_SPACES) { continue }
+        if tex_take_kind(mut t, source, TEX_COMMENT) { continue }
+        if tex_take_kind(mut t, source, TEX_NEWLINE) { continue }
+        break
+    }
+}
+
+// The tokens read since `mark`.
+priv fn tex_read_since(t: Tex, from: u64) -> Vec<TexToken> {
+    let out: Vec<TexToken> = []
+    for i in from..t.read.len() { out.push(tex_copy(t, t.read[i])) }
+    out
+}
+
+// The rest of a group whose `{` has been read, up to its `}`. The
+// tokens between them are left in `read`; `false` when the group does
+// not end.
+priv fn tex_group_rest(mut t: Tex, source: [std.text.Char]) -> bool {
+    let depth: u64 = 1
+    loop {
+        let node = tex_take(mut t, source)
+        if node == TEX_END { return false }
+        if tex_kind(t, node) == TEX_SYMBOL {
+            let text = tex_string(t, node)
+            if text == "{" { depth += 1 }
+            if text == "}" {
+                depth -= 1
+                if depth == 0 { return true }
+            }
+        }
+    }
+    false
+}
+
+// `{…}` right here. Gives the tokens between the braces.
+priv fn tex_group(mut t: Tex, source: [std.text.Char]) -> Option<Vec<TexToken>> {
+    let mark = tex_mark(t)
+    if tex_symbol(mut t, source, "{") {
+        let from = t.read.len()
+        if tex_group_rest(mut t, source) {
+            let inner: Vec<TexToken> = []
+            for i in from..t.read.len() - 1 { inner.push(tex_copy(t, t.read[i])) }
+            return .Some(move inner)
+        }
+    }
+    tex_back(mut t, mark)
+    .None
+}
+
+// `{…}` after optional space.
+priv fn tex_braced(mut t: Tex, source: [std.text.Char]) -> Option<Vec<TexToken>> {
+    let mark = tex_mark(t)
+    tex_space(mut t, source)
+    let found = tex_group(mut t, source)
+    if found is .None { tex_back(mut t, mark) }
+    found
+}
+
+// `[…]` after optional space. A group inside may hold a `]`.
+priv fn tex_bracketed(mut t: Tex, source: [std.text.Char]) -> Option<Vec<TexToken>> {
+    let mark = tex_mark(t)
+    tex_space(mut t, source)
+    if tex_symbol(mut t, source, "[") {
+        let from = t.read.len()
+        loop {
+            let here = t.read.len()
+            if tex_symbol(mut t, source, "]") { return .Some(tex_read_since_to(t, from, here)) }
+            if tex_group(mut t, source) is .Some(_) { continue }
+            if tex_take(mut t, source) == TEX_END { break }
+        }
+    }
+    tex_back(mut t, mark)
+    .None
+}
+
+priv fn tex_read_since_to(t: Tex, from: u64, to: u64) -> Vec<TexToken> {
+    let out: Vec<TexToken> = []
+    for i in from..to { out.push(tex_copy(t, t.read[i])) }
+    out
+}
+
+priv fn is_tex_special(text: str) -> bool {
+    text == "#" || text == "$$" || text == "%" || text == "&" || text == "~" || text == "_" || text == "^" || text == "\\" || text == "{" || text == "}"
+}
+
+// One character: a symbol that means nothing special to TeX, or the
+// first character of a word, which is then split.
+priv fn tex_single(mut t: Tex, source: [std.text.Char]) -> Option<TexToken> {
+    let node = tex_peek(mut t, source)
+    if node == TEX_END { return .None }
+    let token = tex_copy(t, node)
+    if token.kind == TEX_SYMBOL && !is_tex_special(token.text) {
+        tex_take(mut t, source)
+        return .Some(move token)
+    }
+    if token.kind != TEX_WORD { return .None }
+    let chars = tex_chars(token.text)
+    if chars.len() > 1 {
+        // Split the word in the stream, and read its first half.
+        let rest = tex_after(t, node)
+        let tail = TexToken { kind: TEX_WORD, name: "", text: template_text(chars[1..chars.len()]), number: 0, at: token.at + 1, size: if token.size > 0 { token.size - 1 } else { 0 } }
+        let second = tex_put(mut t, move tail, rest)
+        let head = TexToken { kind: TEX_WORD, name: "", text: template_text(chars[0..1]), number: 0, at: token.at, size: if token.size > 0 { 1 } else { 0 } }
+        t.at = tex_put(mut t, head.clone(), second)
+        let first = tex_take(mut t, source)
+        if first == TEX_END { return .None }
+        // A made token does not move the end in the source by itself.
+        if head.size > 0 { t.source_end = head.at + 1 }
+        return .Some(move head)
+    }
+    tex_take(mut t, source)
+    .Some(move token)
+}
+
+// A group, a control sequence or a single character.
+priv fn tex_braced_or_token(mut t: Tex, source: [std.text.Char]) -> Option<Vec<TexToken>> {
+    if tex_braced(mut t, source) is .Some(inner) { return .Some(move inner) }
+    let node = tex_peek(mut t, source)
+    if node != TEX_END && tex_kind(t, node) == TEX_CTRL {
+        let token = tex_copy(t, node)
+        tex_take(mut t, source)
+        return .Some([move token])
+    }
+    if tex_single(mut t, source) is .Some(token) { return .Some([move token]) }
+    .None
+}
+
+// The tokens in `pattern`, as a macro's parameter text asks for them.
+priv fn tex_match(mut t: Tex, source: [std.text.Char], pattern: [TexToken]) -> bool {
+    let mark = tex_mark(t)
+    for wanted in pattern {
+        let ok = false
+        if wanted.kind == TEX_SPACES {
+            if tex_take_kind(mut t, source, TEX_SPACES) {
+                tex_blanks(mut t, source, false)
+                if tex_line_end(mut t, source) { tex_blanks(mut t, source, false) }
+                ok = true
+            } else if tex_line_end(mut t, source) {
+                tex_blanks(mut t, source, false)
+                ok = true
+            }
+        } else if wanted.kind == TEX_CTRL {
+            ok = tex_control(mut t, source, wanted.name)
+        } else if wanted.kind == TEX_WORD {
+            ok = tex_match_word(mut t, source, wanted.text)
+        } else {
+            let node = tex_peek(mut t, source)
+            if node != TEX_END && tex_kind(t, node) == wanted.kind && tex_string(t, node) == wanted.text {
+                ok = tex_take(mut t, source) != TEX_END
+            }
+        }
+        if !ok {
+            tex_back(mut t, mark)
+            return false
+        }
+    }
+    true
+}
+
+// A word of the parameter text may be the start of a longer word in the
+// stream, or be spread over several words there.
+priv fn tex_match_word(mut t: Tex, source: [std.text.Char], word: str) -> bool {
+    let wanted = tex_chars(word)
+    let from: u64 = 0
+    while from < wanted.len() {
+        let node = tex_peek(mut t, source)
+        if node == TEX_END || tex_kind(t, node) != TEX_WORD { return false }
+        let token = tex_copy(t, node)
+        let found = tex_chars(token.text)
+        if found.is_empty() { return false }
+        let same: u64 = 0
+        while same < found.len() && from + same < wanted.len() && found[same] == wanted[from + same] { same += 1 }
+        if same < found.len() && from + same < wanted.len() { return false }
+        if same < found.len() {
+            // The word in the stream is longer. Its rest stays there.
+            let rest = tex_after(t, node)
+            let tail = TexToken { kind: TEX_WORD, name: "", text: template_text(found[same..found.len()]), number: 0, at: token.at + same, size: if token.size > same { token.size - same } else { 0 } }
+            let second = tex_put(mut t, move tail, rest)
+            let head = TexToken { kind: TEX_WORD, name: "", text: template_text(found[0..same]), number: 0, at: token.at, size: if token.size > 0 { same } else { 0 } }
+            t.at = tex_put(mut t, move head, second)
+            if tex_take(mut t, source) == TEX_END { return false }
+            if token.size > 0 { t.source_end = token.at + same }
+            return true
+        }
+        if tex_take(mut t, source) == TEX_END { return false }
+        from += same
+    }
+    true
+}
+
+// The arguments of a macro call, by number. `false` when the tokens
+// after the call do not fit the macro's parameters.
+priv fn tex_arguments(mut t: Tex, source: [std.text.Char], called: TexMacro, mut arguments: Vec<Vec<TexToken>>) -> bool {
+    let first: u64 = 0
+    if called.has_default {
+        if tex_bracketed(mut t, source) is .Some(given) {
+            tex_set_argument(mut arguments, 1, move given)
+        } else {
+            tex_set_argument(mut arguments, 1, called.default.clone())
+        }
+        first = 1
+    }
+    let i = first
+    while i < called.parameters.len() {
+        let parameter = called.parameters[i]
+        if parameter.is_pattern {
+            if !tex_match(mut t, source, parameter.pattern) { return false }
+            i += 1
+            continue
+        }
+        if i + 1 < called.parameters.len() && called.parameters[i + 1].is_pattern {
+            // Everything up to the tokens that must follow.
+            let pattern = called.parameters[i + 1].pattern
+            let value: Vec<TexToken> = []
+            let pieces: u64 = 0
+            let lone_group = false
+            loop {
+                if tex_match(mut t, source, pattern) { break }
+                let from = t.read.len()
+                if tex_group(mut t, source) is .Some(inner) {
+                    pieces += 1
+                    lone_group = pieces == 1
+                    if lone_group {
+                        value = move inner
+                    } else {
+                        for token in tex_read_since(t, from) { value.push(token.clone()) }
+                    }
+                    continue
+                }
+                let taken: Option<TexToken> = .None
+                if pattern[0].kind == TEX_WORD && tex_next_is(mut t, source, TEX_WORD) {
+                    taken = tex_single(mut t, source)
+                } else {
+                    let node = tex_take(mut t, source)
+                    if node != TEX_END { taken = .Some(tex_copy(t, node)) }
+                }
+                let .Some(token) = taken else { return false }
+                if pieces == 1 && lone_group {
+                    // More follows the group, so its braces are kept.
+                    let again: Vec<TexToken> = [tex_made(TEX_SYMBOL, "", "{", token.at)]
+                    for inner in value { again.push(inner.clone()) }
+                    again.push(tex_made(TEX_SYMBOL, "", "}", token.at))
+                    value = move again
+                }
+                pieces += 1
+                lone_group = false
+                // The letters of a word are joined again.
+                let joined = false
+                if token.kind == TEX_WORD && !value.is_empty() {
+                    let last = value.len() - 1
+                    if value[last].kind == TEX_WORD {
+                        value[last].text.push(token.text)
+                        joined = true
+                    }
+                }
+                if !joined { value.push(move token) }
+            }
+            tex_set_argument(mut arguments, parameter.number, move value)
+            i += 2
+            continue
+        }
+        tex_space(mut t, source)
+        let .Some(value) = tex_braced_or_token(mut t, source) else { return false }
+        tex_set_argument(mut arguments, parameter.number, move value)
+        i += 1
+    }
+    true
+}
+
+priv fn tex_set_argument(mut arguments: Vec<Vec<TexToken>>, number: u64, move value: Vec<TexToken>) {
+    if number > 99 { return }
+    while arguments.len() <= number { arguments.push([]) }
+    arguments[number] = move value
+}
+
+// Expand the macro call at `t.at`, and what it leaves there, until the
+// stream starts with something that is no macro call.
+priv fn tex_expand(mut t: Tex, source: [std.text.Char]) {
+    let depth: u64 = 1
+    loop {
+        if !tex_exists(mut t, source, t.at) || tex_kind(t, t.at) != TEX_CTRL { return }
+        let head = t.at
+        let name = tex_name(t, head)
+        let rest = tex_after(t, head)
+        if name == "begin" || name == "end" {
+            // `\begin{name}` calls the macro `name`, and `\end{name}` the
+            // macro `endname`.
+            let brace = rest
+            if tex_exists(mut t, source, brace) && tex_kind(t, brace) == TEX_SYMBOL && tex_string(t, brace) == "{" {
+                let word = tex_after(t, brace)
+                if tex_exists(mut t, source, word) && tex_kind(t, word) == TEX_WORD {
+                    let close = tex_after(t, word)
+                    if tex_exists(mut t, source, close) && tex_kind(t, close) == TEX_SYMBOL && tex_string(t, close) == "}" {
+                        let environment = tex_string(t, word)
+                        rest = tex_after(t, close)
+                        if name == "begin" {
+                            name = move environment
+                        } else {
+                            if !t.macros.contains_str(environment) { return }
+                            name = "end$environment"
+                            if !t.macros.contains_str(name) {
+                                t.at = rest
+                                continue
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if !t.macros.contains_str(name) { return }
+        let spot = tex_copy(t, head).at
+        let called = t.macros.lookup_str(name) ?? TexMacro { parameters: [], default: [], has_default: false, body: [], finished: false, chunk: t.chunk, at: t.source_end }
+        if head < TEX_MADE {
+            // A definition further on in the same text does not hold
+            // yet. The one it replaced does.
+            let used = if t.origin == TEX_END { spot } else { t.origin }
+            if called.chunk == t.chunk && called.at > used {
+                let .Some(earlier) = t.macros.lookup_str("\n$name") else { return }
+                if earlier.chunk == t.chunk && earlier.at > used { return }
+                called = move earlier
+            }
+        }
+        if depth > 20 {
+            t.looping = move name
+            return
+        }
+        if t.last_name == name && t.last_at == spot {
+            t.repeats += 1
+        } else {
+            t.last_name = name.clone()
+            t.last_at = spot
+            t.repeats = 1
+        }
+        t.steps += 1
+        if t.steps > t.budget { return }
+        if t.repeats > 1000 {
+            t.looping = move name
+            return
+        }
+        // Arguments are read as they stand. They are expanded later, in
+        // the place the macro puts them.
+        let mark = tex_mark(t)
+        let verbatim = t.verbatim
+        t.verbatim = !called.finished
+        t.at = rest
+        t.expanded = false
+        let arguments: Vec<Vec<TexToken>> = []
+        let fits = tex_arguments(mut t, source, called, mut arguments)
+        let after = t.at
+        t.verbatim = verbatim
+        tex_back(mut t, mark)
+        if !fits { return }
+        // Build the body in front of what follows the call, from its
+        // last token back to its first.
+        let front = after
+        let missing = false
+        let i = called.body.len()
+        while i > 0 {
+            i -= 1
+            let token = called.body[i]
+            if token.kind == TEX_DEFERRED {
+                front = tex_put(mut t, TexToken { kind: TEX_ARG, name: "", text: token.text.clone(), number: token.number, at: spot, size: 0 }, front)
+            } else if token.kind == TEX_ARG {
+                if token.number >= arguments.len() {
+                    missing = true
+                    break
+                }
+                let j = arguments[token.number].len()
+                while j > 0 {
+                    j -= 1
+                    front = tex_put_before(mut t, source, arguments[token.number][j], spot, front)
+                }
+            } else {
+                front = tex_put_before(mut t, source, token, spot, front)
+            }
+        }
+        if missing { return }
+        t.at = front
+        if called.finished { return }
+        depth += 1
+    }
+}
+
+// Put a copy of `token` before `front`. A control word gets a space
+// when a word follows it, so that the two do not run together.
+priv fn tex_put_before(mut t: Tex, source: [std.text.Char], token: TexToken, spot: u64, front: u64) -> u64 {
+    let text = token.text.clone()
+    if token.kind == TEX_CTRL && ends_with_letter(text) && tex_exists(mut t, source, front) && tex_kind(t, front) == TEX_WORD {
+        text.push(" ")
+    }
+    tex_put(mut t, TexToken { kind: token.kind, name: token.name.clone(), text: move text, number: token.number, at: spot, size: 0 }, front)
+}
+
+priv fn is_tex_definition(name: str) -> bool {
+    name == "newcommand" || name == "renewcommand" || name == "providecommand" || name == "DeclareMathOperator" || name == "DeclareRobustCommand" || name == "def" || name == "gdef" || name == "let" || name == "newenvironment" || name == "renewenvironment" || name == "provideenvironment"
+}
+
+// The number in `[2]`, or nothing.
+priv fn tex_count(mut t: Tex, source: [std.text.Char]) -> u64 {
+    let mark = tex_mark(t)
+    let .Some(inner) = tex_bracketed(mut t, source) else { return 0 }
+    let text = tex_text(inner).trim()
+    let count: Option<i64> = try std.num.parse_i64(text)
+    if count is .Some(found) {
+        if found >= 0 && found <= 9 { return found.to_u64() }
+        return 0
+    }
+    // Not a number: Pandoc reads it as zero, and the brackets are gone.
+    let _ = mark
+    0
+}
+
+priv fn tex_numbered(count: u64) -> Vec<TexParameter> {
+    let out: Vec<TexParameter> = []
+    for i in 0..count { out.push(TexParameter { number: i + 1, pattern: [], is_pattern: false }) }
+    out
+}
+
+// A macro definition at `t.at`. It is read without expanding anything,
+// and the macro is defined when `define` is set. `false`, with nothing
+// read, when this is no definition that is understood.
+priv fn tex_definition(mut t: Tex, source: [std.text.Char], define: bool) -> bool {
+    let mark = tex_mark(t)
+    let verbatim = t.verbatim
+    t.verbatim = true
+    let done = tex_definition_body(mut t, source, define)
+    t.verbatim = verbatim
+    if !done { tex_back(mut t, mark) }
+    done
+}
+
+priv fn tex_definition_body(mut t: Tex, source: [std.text.Char], define: bool) -> bool {
+    let node = tex_peek(mut t, source)
+    if node == TEX_END || tex_kind(t, node) != TEX_CTRL { return false }
+    let kind = tex_name(t, node)
+    if !is_tex_definition(kind) { return false }
+    let spot = tex_copy(t, node).at
+    tex_take(mut t, source)
+    if kind == "let" {
+        let named = tex_peek(mut t, source)
+        if named == TEX_END || tex_kind(t, named) != TEX_CTRL { return false }
+        let name = tex_name(t, named)
+        tex_take(mut t, source)
+        tex_symbol(mut t, source, "=")
+        tex_space(mut t, source)
+        let target = tex_peek(mut t, source)
+        if target == TEX_END { return false }
+        let body: Vec<TexToken> = []
+        let copied: Option<TexMacro> = .None
+        if tex_kind(t, target) == TEX_CTRL {
+            let token = tex_copy(t, target)
+            tex_take(mut t, source)
+            if t.macros.lookup_str(token.name) is .Some(found) { copied = .Some(found.clone()) }
+            body.push(move token)
+        } else {
+            let .Some(token) = tex_single(mut t, source) else { return false }
+            body.push(move token)
+        }
+        if define {
+            tex_define(mut t, name, copied ?? TexMacro { parameters: [], default: [], has_default: false, body: move body, finished: true, chunk: t.chunk, at: t.source_end })
+        }
+        return true
+    }
+    if kind == "def" || kind == "gdef" {
+        tex_space(mut t, source)
+        let named = tex_peek(mut t, source)
+        if named == TEX_END || tex_kind(t, named) != TEX_CTRL { return false }
+        let name = tex_name(t, named)
+        tex_take(mut t, source)
+        if is_control_word(name) { tex_space(mut t, source) }
+        // With a group ahead, anything but a brace may be parameter
+        // text. Without one, only words and symbols are.
+        let here = tex_mark(t)
+        let parameters = tex_parameters(mut t, source, true)
+        if !tex_next_symbol(mut t, source, "{") {
+            tex_back(mut t, here)
+            parameters = tex_parameters(mut t, source, false)
+        }
+        let .Some(body) = tex_braced_or_token(mut t, source) else { return false }
+        if define { tex_define(mut t, name, TexMacro { parameters: move parameters, default: [], has_default: false, body: move body, finished: false, chunk: t.chunk, at: t.source_end }) }
+        return true
+    }
+    if kind == "newenvironment" || kind == "renewenvironment" || kind == "provideenvironment" {
+        tex_symbol(mut t, source, "*")
+        let .Some(named) = tex_braced(mut t, source) else { return false }
+        let name = tex_text(named)
+        let count = tex_count(mut t, source)
+        let default = tex_bracketed(mut t, source)
+        tex_space(mut t, source)
+        let .Some(opening) = tex_braced_or_token(mut t, source) else { return false }
+        tex_space(mut t, source)
+        let .Some(closing) = tex_braced_or_token(mut t, source) else { return false }
+        let known = t.macros.contains_str(name)
+        if define && (!known || kind == "renewenvironment") {
+            // The environment is a group, so that macros defined in it
+            // end with it.
+            let start: Vec<TexToken> = [tex_made(TEX_CTRL, "bgroup", "\\bgroup ", spot)]
+            for token in opening { start.push(token.clone()) }
+            closing.push(tex_made(TEX_CTRL, "egroup", "\\egroup ", spot))
+            let has_default = default is .Some(_)
+            tex_define(mut t, name.clone(), TexMacro { parameters: tex_numbered(count), default: default ?? [], has_default, body: move start, finished: false, chunk: t.chunk, at: t.source_end })
+            tex_define(mut t, "end$name", TexMacro { parameters: [], default: [], has_default: false, body: move closing, finished: false, chunk: t.chunk, at: t.source_end })
+        }
+        return true
+    }
+    // `\newcommand` and its relatives.
+    tex_symbol(mut t, source, "*")
+    tex_space(mut t, source)
+    let name = ""
+    let named = tex_peek(mut t, source)
+    if named != TEX_END && tex_kind(t, named) == TEX_CTRL {
+        name = tex_name(t, named)
+        tex_take(mut t, source)
+    } else {
+        // The name in braces, which may be doubled.
+        let depth: u64 = 0
+        while tex_symbol(mut t, source, "{") {
+            depth += 1
+            tex_spaces(mut t, source)
+        }
+        let inner = tex_peek(mut t, source)
+        if depth == 0 || inner == TEX_END || tex_kind(t, inner) != TEX_CTRL { return false }
+        name = tex_name(t, inner)
+        tex_take(mut t, source)
+        for _ in 0..depth {
+            tex_spaces(mut t, source)
+            if !tex_symbol(mut t, source, "}") { return false }
+        }
+    }
+    let count = tex_count(mut t, source)
+    let default = tex_bracketed(mut t, source)
+    tex_space(mut t, source)
+    let .Some(given) = tex_braced_or_token(mut t, source) else { return false }
+    let body = move given
+    if kind == "DeclareMathOperator" {
+        let wrapped: Vec<TexToken> = [tex_made(TEX_CTRL, "mathop", "\\mathop", spot), tex_made(TEX_SYMBOL, "", "{", spot), tex_made(TEX_CTRL, "mathrm", "\\mathrm", spot), tex_made(TEX_SYMBOL, "", "{", spot)]
+        for token in body { wrapped.push(token.clone()) }
+        wrapped.push(tex_made(TEX_SYMBOL, "", "}", spot))
+        wrapped.push(tex_made(TEX_SYMBOL, "", "}", spot))
+        body = move wrapped
+    }
+    // Only `\renewcommand` replaces a macro that exists.
+    let known = t.macros.contains_str(name)
+    if define && (!known || kind == "renewcommand") {
+        let has_default = default is .Some(_)
+        tex_define(mut t, name, TexMacro { parameters: tex_numbered(count), default: default ?? [], has_default, body: move body, finished: false, chunk: t.chunk, at: t.source_end })
+    }
+    true
+}
+
+priv fn tex_next_symbol(mut t: Tex, source: [std.text.Char], c: str) -> bool {
+    let node = tex_peek(mut t, source)
+    node != TEX_END && tex_kind(t, node) == TEX_SYMBOL && tex_string(t, node) == c
+}
+
+priv fn is_control_word(name: str) -> bool {
+    if name.is_empty() { return false }
+    for c in name.chars() {
+        if !(is_letter(c) || c == '@') { return false }
+    }
+    true
+}
+
+// The parameter text of a `\def`: `#1`, `#2` and the tokens between
+// and after them. With `full`, spaces, comments and control sequences
+// may be among those tokens.
+priv fn tex_parameters(mut t: Tex, source: [std.text.Char], full: bool) -> Vec<TexParameter> {
+    let out: Vec<TexParameter> = []
+    loop {
+        let node = tex_peek(mut t, source)
+        if node == TEX_END { break }
+        if tex_kind(t, node) == TEX_ARG {
+            let number = tex_copy(t, node).number
+            tex_take(mut t, source)
+            out.push(TexParameter { number, pattern: [], is_pattern: false })
+            continue
+        }
+        let found: Vec<TexToken> = []
+        loop {
+            let next = tex_peek(mut t, source)
+            if next == TEX_END { break }
+            let token = tex_copy(t, next)
+            let fits = false
+            if token.kind == TEX_SYMBOL {
+                fits = token.text != "{" && token.text != "}" && token.text != "\\"
+            } else if token.kind == TEX_WORD {
+                fits = true
+            } else if token.kind == TEX_SPACES || token.kind == TEX_COMMENT || token.kind == TEX_CTRL {
+                fits = full
+            }
+            if !fits { break }
+            tex_take(mut t, source)
+            let comment = token.kind == TEX_COMMENT
+            found.push(move token)
+            // The text goes on to the next line only after a comment.
+            if comment && tex_next_is(mut t, source, TEX_NEWLINE) {
+                let line = tex_take(mut t, source)
+                if line != TEX_END { found.push(tex_copy(t, line)) }
+            }
+        }
+        if found.is_empty() { break }
+        let pattern = tex_pattern(found)
+        if !pattern.is_empty() { out.push(TexParameter { number: 0, pattern: move pattern, is_pattern: true }) }
+    }
+    out
+}
+
+// Parameter text as TeX sees it: a run of spaces is one space, and
+// spaces after a control word and comments with their line do not count.
+priv fn tex_pattern(found: [TexToken]) -> Vec<TexToken> {
+    let out: Vec<TexToken> = []
+    let i: u64 = 0
+    while i < found.len() {
+        let token = found[i]
+        let white = token.kind == TEX_SPACES || token.kind == TEX_NEWLINE
+        if token.kind == TEX_COMMENT {
+            i += 1
+            if i < found.len() && found[i].kind == TEX_NEWLINE {
+                i += 1
+                while i < found.len() && found[i].kind == TEX_SPACES { i += 1 }
+            }
+        } else if token.kind == TEX_CTRL && is_control_word(token.name) {
+            out.push(token.clone())
+            i += 1
+            while i < found.len() && (found[i].kind == TEX_SPACES || found[i].kind == TEX_NEWLINE) { i += 1 }
+        } else if white {
+            out.push(tex_made(TEX_SPACES, "", " ", token.at))
+            while i < found.len() && (found[i].kind == TEX_SPACES || found[i].kind == TEX_NEWLINE) { i += 1 }
+        } else {
+            out.push(token.clone())
+            i += 1
+        }
+    }
+    out
+}
+
+// Read everything, expanding macros, and give it back as text. With
+// `definitions`, macro definitions are read as such, define their
+// macros, and stay in the text as they are.
+priv fn tex_expanded(mut t: Tex, source: [std.text.Char], definitions: bool) -> str {
+    let from = t.read.len()
+    // A definition inside a group or an environment holds only to its
+    // end. `outer` is the macros as they were before the first such one.
+    let depth: u64 = 0
+    let outer: Option<Map<str, TexMacro>> = .None
+    loop {
+        if definitions {
+            let node = tex_peek(mut t, source)
+            if node != TEX_END {
+                let kind = tex_kind(t, node)
+                if kind == TEX_CTRL {
+                    let name = tex_name(t, node)
+                    if is_tex_definition(name) {
+                        if depth > 0 && outer is .None { outer = .Some(t.macros.clone()) }
+                        if tex_definition(mut t, source, true) { continue }
+                    }
+                    if name == "begin" { depth += 1 }
+                    if name == "end" && depth > 0 { depth -= 1 }
+                } else if kind == TEX_SYMBOL {
+                    let text = tex_string(t, node)
+                    if text == "{" { depth += 1 }
+                    if text == "}" && depth > 0 { depth -= 1 }
+                }
+            }
+        }
+        if tex_take(mut t, source) == TEX_END { break }
+        if depth == 0 {
+            if outer is .Some(before) {
+                t.macros = before.clone()
+                outer = .None
+            }
+        }
+    }
+    if outer is .Some(before) { t.macros = before.clone() }
+    tex_text(tex_read_since(t, from))
+}
+
+// `text` with the macros known to `t` expanded, as in math.
+priv fn tex_applied(mut t: Tex, text: str) -> str {
+    if t.macros.is_empty() { return text.clone() }
+    let source = tex_chars(text)
+    tex_start(mut t, 0, source.len())
+    let out = tex_expanded(mut t, source, false)
+    // A macro that does not stop expanding is left as it was written.
+    if t.steps > t.budget || !t.looping.is_empty() { return text.clone() }
+    out
+}
+
+priv fn tex_chars(text: str) -> Vec<std.text.Char> {
+    let out: Vec<std.text.Char> = []
+    for c in text.chars() { out.push(c) }
+    out
+}
