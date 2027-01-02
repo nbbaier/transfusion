@@ -199,3 +199,8 @@ test "elements between head tags are marked" {
     }
     assert marked == ["title", "base"]
 }
+
+test "one byte-order mark at the start is not part of a document" {
+    assert parse("\u{feff}<title>a</title>").dump() == parse("<title>a</title>").dump()
+    assert parse("\u{feff}\u{feff}x").text_content(parse("\u{feff}\u{feff}x").body()) == "\u{feff}x"
+}

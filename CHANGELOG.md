@@ -17,6 +17,9 @@ Changes that affect people who use Transfusion. The newest release is first.
 
 - `-t html` writes inline code with the class `sample` or `variable` as
   `<samp>` or `<var>`, as Pandoc does, where it wrote `<code>`.
+- A byte-order mark at the start of an input is dropped, as in Pandoc.
+  Before, a JSON document with one was refused, and several Markdown files
+  kept the mark of each file after the first as text.
 
 ## v0.6.0 — 2027-01-01
 

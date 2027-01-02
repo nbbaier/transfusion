@@ -172,6 +172,15 @@ class StandaloneReader(unittest.TestCase):
         self.assertEqual(result.stdout, b"")
         self.assertIn(b"UTF-8 at byte 6", result.stderr)
 
+    def test_a_byte_order_mark_is_dropped(self):
+        source = b"<!DOCTYPE html><html><head><title>T</title></head><body><p>x</p>"
+        self.assertEqual(convert(b"\xef\xbb\xbf" + source), convert(source))
+        with tempfile.TemporaryDirectory() as directory:
+            for name, text in (("a.html", "\ufeff<p>one</p>"), ("b.html", "\ufeff<p>two</p>")):
+                (Path(directory) / name).write_text(text, encoding="utf-8")
+            html = subprocess.check_output([CLI, "-f", "html", "a.html", "b.html"], cwd=directory, env={})
+            self.assertEqual(html, b"<p>one</p>\n<p>two</p>\n")
+
     def test_windows_1252_controls(self):
         # Pandoc reads a C1 control as the Windows-1252 character at its byte.
         html = convert("<p>a\u0096b \u0080 \u0081</p>".encode(), "html")

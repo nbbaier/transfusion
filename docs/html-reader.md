@@ -215,8 +215,8 @@ Attributes of a dropped element are dropped with it.
 - An inline element cannot hold a block. See the differences below. A
   link around a block, as in `<a href="/x"><div>card</div></a>`, loses
   its target.
-- The input must be UTF-8. Other encodings and `<meta charset>` are not
-  read.
+- The input must be UTF-8. A byte-order mark at its start is dropped, as
+  in Pandoc. Other encodings and `<meta charset>` are not read.
 - Format extensions such as `html+raw_html` are not supported, so no raw
   HTML is kept and `-f html+tex_math_dollars` does not exist yet.
 - **Use trusted input.** The reader runs no script and fetches nothing,

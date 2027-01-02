@@ -74,6 +74,18 @@ class InputAndOutputFiles(Files):
         result = self.convert("word.md", "-", "-o", "-")
         self.assertEqual(result.stdout, b"<p>word</p>\n<p>piped</p>\n")
 
+    def test_byte_order_marks_are_dropped(self):
+        for name, text in (("a.md", "# a\n"), ("b.md", "# b\n")):
+            (self.directory / name).write_text("\ufeff" + text, encoding="utf-8")
+        result = self.convert("a.md", "b.md")
+        self.assertEqual(result.stdout, b'<h1 id="a">a</h1>\n<h1 id="b">b</h1>\n')
+        document = (self.directory / "headings.json").read_bytes()
+        (self.directory / "marked.json").write_bytes(b"\xef\xbb\xbf" + document)
+        for inputs in (["marked.json"], ["marked.json", "marked.json"]):
+            with self.subTest(inputs=inputs):
+                unmarked = ["headings.json"] * len(inputs)
+                self.assertEqual(self.convert(*inputs).stdout, self.convert(*unmarked).stdout)
+
     def test_standard_input_alone(self):
         # `-` is an input, not the format name that Pandoc passes to a filter.
         self.assertEqual(self.convert("-").stdout, b"<p>piped</p>\n")

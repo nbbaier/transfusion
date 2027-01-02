@@ -145,6 +145,8 @@ only when `allow_cdata` is set, which `parse` does inside SVG and MathML. Otherw
 ## Input
 
 - `source` is bytes. Invalid UTF-8 becomes U+FFFD before tokenizing.
+- `parse` drops one byte-order mark at the start, as decoding a document
+  does. `tokenize` keeps it.
 - A carriage return, alone or before a line feed, becomes a line feed.
 - NUL stays in `Data` text, where the tree builder decides: `parse` drops
   it in HTML content and makes it U+FFFD in SVG and MathML. Everywhere else

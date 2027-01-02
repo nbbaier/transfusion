@@ -6,7 +6,8 @@ pub const MAX_DEPTH: u64 = 512
 
 /// Build the element tree of `source` with a subset of the WHATWG tree
 /// construction rules. Scripting is disabled. `Tree.left_out` names the rules
-/// of the standard that the document needed and the builder leaves out.
+/// of the standard that the document needed and the builder leaves out. A
+/// byte-order mark at the start is not part of the document.
 pub fn parse(source: [u8]) -> Tree {
     let b = Builder {
         tree: Tree { nodes: [tb_node(.Document, "", "")], public_id: "", system_id: "", quirks: false, left_out: [] },
@@ -22,7 +23,10 @@ pub fn parse(source: [u8]) -> Tree {
         next_mode: .Data,
         head_tags: false,
     }
-    let tokenizer = Tokenizer.new(source)
+    // Decoding a document drops one mark. The tokenizer reads text, and keeps it.
+    let marked = source.len() >= 3 && source[0] == 0xEF && source[1] == 0xBB && source[2] == 0xBF
+    let start: u64 = if marked { 3 } else { 0 }
+    let tokenizer = Tokenizer.new(source[start..source.len()])
     while true {
         tokenizer.allow_cdata = tb_foreign(b, tb_current(b))
         let token = tokenizer.next()
